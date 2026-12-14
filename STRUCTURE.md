@@ -14,9 +14,9 @@
 
 | 层 | 是什么 | 主要位置 |
 | --- | --- | --- |
-| 地基：通用 Agent 平台 | 原开源项目，约 118 万行代码。聊天、主 Agent、子 Agent、后台工作流、沙箱执行、记忆、上下文压缩、MCP 数据插件、运行记录与恢复、前端界面。 | `src/ptc_agent/`、`src/server/`、`web/`、`plugins/`、`mcp_servers/` |
-| 一楼：公司研究功能（第一阶段新增） | 表单入口、研究范围锁定、SEC 取数与计算脚本、两阶段工作流、报告与 Excel 生成、校验接口。 | `src/company_research/`、`workflows/company-research-v1/`、`plugins/finworkbench_research/skills/company-research/`、`src/server/services/company_research.py` |
-| 外部依赖 | DeepSeek 模型（`agent_config.yaml` 里 `llm.name: deepseek-flash`）、SEC EDGAR 公开接口、本地 PostgreSQL / Redis / Docker。 | `.env`、`agent_config.yaml`、`docker-compose.yml` |
+| 地基：通用 Agent 平台 | 原开源项目，约 118 万行代码。聊天、主 Agent、子 Agent、后台工作流、沙箱执行、记忆、上下文压缩、MCP 数据插件、运行记录与恢复、前端界面。 | `src/ptc_agent/`<br/>`src/server/`<br/>`web/`<br/>`plugins/`<br/>`mcp_servers/` |
+| 一楼：公司研究功能（第一阶段新增） | 表单入口、研究范围锁定、SEC 取数与计算脚本、两阶段工作流、报告与 Excel 生成、校验接口。 | `src/company_research/`<br/>`workflows/company-research-v1/`<br/>`plugins/finworkbench_research/skills/company-research/`<br/>`src/server/services/company_research.py` |
+| 外部依赖 | DeepSeek 模型（`agent_config.yaml` 里 `llm.name: deepseek-flash`）、SEC EDGAR 公开接口、本地 PostgreSQL / Redis / Docker。 | `.env`<br/>`agent_config.yaml`<br/>`docker-compose.yml` |
 
 “PTC”是 Programmatic Tool Calling 的缩写：AI 不是一个一个地点工具，而是**写一段 Python 代码在沙箱里跑**，代码里再去调数据工具。这是整个平台的核心思路。
 
@@ -77,42 +77,30 @@ open http://localhost:5173
 
 上面 6 步是“发生了什么”，这一节讲“谁指挥谁”。标 ★ 的是公司研究实际走的路径。
 
-```text
-┌──────────────────────────────────────────────────────────────────────┐
-│ 你：网页前端        提交公司研究表单，或在对话里发消息                  │
-└──────────────────────────────────┬───────────────────────────────────┘
-                                   ▼
-┌──────────────────────────────────────────────────────────────────────┐
-│ 后端服务（FastAPI）                                                   │
-│ 建线程、锁定研究范围、写 scope.json、开一次运行、按角色组装主 Agent    │
-└──────────────┬───────────────────────────────────────┬───────────────┘
-               ▼                                       ▼
-┌──────────────────────────────┐        ┌──────────────────────────────┐
-│ Chief of Staff（总管）        │  派活  │ ★ Analyst（工作区主 Agent）   │◄──┐
-│ 在 Home 工作，看得到所有工作区 │ ─────► │ 研究线程由它负责              │   │
-│ 把工作区的活交给该区分析师     │        │ 读技能说明，决定自己做或派出  │   │
-└──────────────────────────────┘        └───────┬──────────────┬───────┘   │
-                                                ▼              ▼           │
-                         ┌──────────────────────────┐ ┌──────────────────────────┐
-                         │ Task 工具                 │ │ ★ RunWorkflow 工作流引擎  │
-                         │ 一次派一个子 Agent，后台跑│ │ 服务器上跑 JS 脚本：      │
-                         │ 用于临时、零散的分工      │ │ phase/agent/parallel/     │
-                         │                          │ │ pipeline；研究用          │
-                         │                          │ │ company-research-v1       │
-                         └────────────┬─────────────┘ └──────┬───────────┬───────┘
-                                      ▼                      ▼           ▼     │ 完成后
-   ┌──────────┐ ┌───────────────┐ ┌──────────────┐ ┌────────────┐ ┌────────────────┐
-   │ research │ │general-purpose│ │equity-analyst│ │★ data-prep │ │★ report-builder│
-   │ 网页搜索 │ │ 通用，工具最全│ │ 分析与建模   │ │ 研究：跑   │ │ 研究：分析与   │
-   │          │ │               │ │ 仅工作区可用 │ │ 取数脚本   │ │ 复核           │
-   └──────────┘ └───────────────┘ └──────────────┘ └────────────┘ └────────────────┘
-                                   │（所有子 Agent 都通过沙箱干活）
-                                   ▼
-┌──────────────────────────────────────────────────────────────────────┐
-│ 沙箱与工具（Docker）                                                  │
-│ execute_code、bash、读写文件、MCP 数据服务；                           │
-│ 研究模式下关掉网页搜索、行情和下单                                    │
-└──────────────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart TD
+    User["你：网页前端<br/>提交公司研究表单，或在对话里发消息"]
+    Backend["后端服务（FastAPI）<br/>建线程、锁定研究范围、写 scope.json<br/>开一次运行、按角色组装主 Agent"]
+    CoS["Chief of Staff（总管）<br/>在 Home 工作，看得到所有工作区<br/>把工作区的活交给该区分析师"]
+    Analyst["★ Analyst（工作区主 Agent）<br/>研究线程由它负责<br/>读技能说明，决定自己做或派出"]
+    Task["Task 工具<br/>一次派一个子 Agent，后台跑<br/>用于临时、零散的分工"]
+    Workflow["★ RunWorkflow 工作流引擎<br/>服务器上跑 JS 脚本<br/>phase / agent / parallel / pipeline<br/>研究用 company-research-v1"]
+    Research["research<br/>网页搜索"]
+    General["general-purpose<br/>通用，工具最全"]
+    Equity["equity-analyst<br/>分析与建模<br/>仅工作区可用"]
+    Data["★ data-prep<br/>研究：跑取数脚本"]
+    Report["★ report-builder<br/>研究：分析与复核"]
+    Sandbox["沙箱与工具（Docker）<br/>execute_code、bash、读写文件、MCP 数据服务<br/>研究模式下关掉网页搜索、行情和下单"]
+    User --> Backend
+    Backend --> CoS
+    Backend --> Analyst
+    CoS -->|派活| Analyst
+    Analyst --> Task
+    Analyst --> Workflow
+    Task --> Research & General & Equity
+    Workflow --> Data --> Report
+    Research & General & Equity & Data & Report --> Sandbox
+    Report -. 完成后 .-> Analyst
 ```
 
 子 Agent 做完后，结果回到主 Agent（后台任务结束会重新唤醒它）。子 Agent 手里没有 Task 和 RunWorkflow，所以不能再往下派，层次最多两层。
@@ -173,8 +161,8 @@ open http://localhost:5173
 | `observations.json`、`quarterly.json` | 审计 | 选中的原始财务数值 |
 | `metrics.json` | 审计 | 计算出的指标 |
 | `analysis.json` | 审计 | AI 写的文字分析和引用 |
-| `calculate.py`、`research_core.py`、`requirements.txt` | 复算 | 不联网、不调模型就能离线重算指标 |
-| `request.json`、`scope.json`、`manifest.json`、`snapshot.json` | 系统 | 研究范围、文件指纹、抓取时间 |
+| `calculate.py`<br/>`research_core.py`<br/>`requirements.txt` | 复算 | 不联网、不调模型就能离线重算指标 |
+| `request.json`<br/>`scope.json`<br/>`manifest.json`<br/>`snapshot.json` | 系统 | 研究范围、文件指纹、抓取时间 |
 
 正常情况下状态是 **partial、errors 为空**，缺口写着“历史行情/估值未验证”。这代表研究是成功的，只是估值这块数据还没接上。
 
