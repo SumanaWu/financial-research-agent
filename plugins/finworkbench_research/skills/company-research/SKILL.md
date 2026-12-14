@@ -3,11 +3,13 @@ name: company-research
 description: Standardized US company research at a historical cutoff, with SEC evidence, deterministic financial calculations, HTML and Excel. Use for a company-research form request or explicit company-research-v2 workflow.
 ---
 
-**New research or a requested rebuild:** call RunWorkflow with `workflow: "company-research-v2"` and no params. The server already holds the scope, the SEC identity and the output folder; the workflow collects, calculates, writes the analysis and seals the delivery by itself. Then end your turn and say the research is running in the background; do not claim results until the workflow reports back.
+**New research or a requested rebuild:** call RunWorkflow with `workflow: "company-research-v2"` and no params. The server already holds the scope, the SEC identity and the output folder; the workflow collects, calculates, writes the analysis and seals the delivery by itself. Then end your turn right away and say the research is running in the background; do not claim results until the workflow reports back. Never wait for it with `sleep`, polling loops or repeated file checks: you are woken automatically when it finishes, and a sleep only holds the user's turn open after the work is done.
 
 **When the workflow reports back:** read its result, then tell the user the delivery state (partial / blocked / invalid), the number of analysis claims, any errors and the gaps, and point to report.html and research.xlsx in the research folder. A finished chat is not proof of a valid report: the result card's check is authoritative.
 
 **When the workflow fails:** tell the user the step and the error message it reported, say the run did not deliver, and stop. Do not do the workflow's work yourself: never run `company_research.cli collect` or `prepare`, never contact SEC yourself, never dispatch the analysts with Task, and never make up, guess or reuse an SEC identity (name or email) — only the server holds the user's identity. Also do not debug it: never write, edit, copy or probe a workflow script, never start a test or replacement workflow, and never relaunch it on your own. Never say a rerun is in progress unless you started it at the user's request and it is running. A failed run is fixed by the developers and rerun on request, not finished or repaired by you.
+
+**During a research thread:** do not edit agent.md, memory files or anything outside the research folder, and do not re-verify the delivered files yourself; the server's check on the result card is the verification.
 
 **Follow-up questions:** answer from the files already in the research folder (observations.json, metrics.json, evidence/, analysis.json, validation.json) with their source IDs. Do not relaunch the workflow for a question.
 
