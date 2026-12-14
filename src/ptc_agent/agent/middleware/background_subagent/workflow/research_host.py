@@ -182,3 +182,75 @@ async def run_research_action(
     result["wall_s"] = elapsed
     result["root"] = root
     return result
+
+
+# Steps the result card shows, in order. "analysis" spans the gap between the
+# end of prepare and the start of finalize, where the evidence analysts work.
+PROGRESS_STEPS = ("collect", "prepare", "analysis", "finalize")
+
+
+class ResearchProgress:
+    """progress.json in the research folder: what runs now and how long each step took.
+
+    The result card reads it to tell "still running" from "delivered" — the
+    folder's files alone look finished as soon as prepare has sealed them.
+    """
+
+    def __init__(self, backend: Any, thread_id: str, run_id: str) -> None:
+        self.backend = backend
+        self.path = f"{research_root(thread_id)}/progress.json"
+        self.state: dict[str, Any] = {
+            "run_id": run_id,
+            "status": "running",
+            "started_at": time.time(),
+            "ended_at": None,
+            "current": None,
+            "error": None,
+            "steps": {name: {"status": "waiting"} for name in PROGRESS_STEPS},
+        }
+
+    def _mark(self, name: str, status: str) -> None:
+        step = self.state["steps"].setdefault(name, {"status": "waiting"})
+        now = time.time()
+        if status == "running":
+            step.update(status="running", started_at=now)
+            self.state["current"] = name
+        else:
+            step["status"] = status
+            step["ended_at"] = now
+            if step.get("started_at"):
+                step["duration_s"] = round(now - step["started_at"], 1)
+
+    async def save(self) -> None:
+        try:
+            await self.backend.awrite_text(self.path, json.dumps(self.state, ensure_ascii=False))
+        except Exception:  # noqa: BLE001 - progress is advisory; the run goes on
+            pass
+
+    async def started(self, action: str) -> None:
+        if action == "finalize" and self.state["steps"]["analysis"]["status"] == "running":
+            self._mark("analysis", "done")
+        self._mark(action, "running")
+        await self.save()
+
+    async def finished(self, action: str, ok: bool) -> None:
+        self._mark(action, "done" if ok else "failed")
+        if ok and action == "prepare":
+            self._mark("analysis", "running")
+        if not ok:
+            self.state["error"] = action
+        await self.save()
+
+    async def ended(self, status: str, error: str | None = None) -> None:
+        for step in self.state["steps"].values():
+            if step["status"] == "running":
+                step["status"] = "done" if status == "completed" else "failed"
+                step["ended_at"] = time.time()
+                if step.get("started_at"):
+                    step["duration_s"] = round(step["ended_at"] - step["started_at"], 1)
+        self.state["status"] = status
+        self.state["ended_at"] = time.time()
+        self.state["current"] = None
+        if error and not self.state["error"]:
+            self.state["error"] = error[:300]
+        await self.save()

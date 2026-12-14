@@ -175,3 +175,26 @@ async def test_research_binding_is_frozen_and_raw_binding_hidden() -> None:
         WorkflowLimits(),
     )
     assert outcome.result == ["undefined", "function"]
+
+
+@pytest.mark.asyncio
+async def test_progress_tracks_steps_and_the_analysis_gap() -> None:
+    from ptc_agent.agent.middleware.background_subagent.workflow.research_host import (
+        ResearchProgress,
+    )
+
+    backend = ExecBackend()
+    progress = ResearchProgress(backend, "t-1", "run-1")
+    await progress.started("collect")
+    await progress.finished("collect", ok=True)
+    await progress.started("prepare")
+    await progress.finished("prepare", ok=True)
+    state = json.loads(backend.writes["research/t-1/progress.json"])
+    assert state["current"] == "analysis" and state["steps"]["analysis"]["status"] == "running"
+    await progress.started("finalize")
+    await progress.finished("finalize", ok=False)
+    await progress.ended("failed", "research('finalize') failed")
+    state = json.loads(backend.writes["research/t-1/progress.json"])
+    assert state["status"] == "failed" and state["error"] == "finalize"
+    assert state["steps"]["analysis"]["status"] == "done"
+    assert all("duration_s" in state["steps"][s] for s in ("collect", "prepare", "analysis", "finalize"))

@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import json
 import re
+import time
 
 from fastapi import HTTPException
 
@@ -9,6 +10,7 @@ from src.company_research.cli import get_json
 from src.company_research.core import (
     ResearchRequest,
     fold_delivery,
+    quarter_source_ids,
     validate_analysis,
     validate_bundle,
 )
@@ -33,6 +35,19 @@ async def resolve_company(request):
         "candidates": matches,
         "note": "Ticker mapping is current; use CIK to identify a historical issuer.",
     }
+
+
+_STALE_RUN_S = 6 * 3600
+
+
+def run_progress(progress):
+    """Normalize progress.json; a run "running" for hours was interrupted."""
+    if not isinstance(progress, dict) or "status" not in progress:
+        return None
+    started = progress.get("started_at") or 0
+    if progress["status"] == "running" and time.time() - started > _STALE_RUN_S:
+        progress = {**progress, "status": "interrupted", "error": progress.get("current") or "interrupted"}
+    return progress
 
 
 async def base_research_scope(base_thread_id, user_id, *, workspace_id, spec):
@@ -137,14 +152,24 @@ async def research_result(thread_id, user_id, *, acquire=False):
             data = await read(name)
             return default if data is None else json.loads(data)
 
-        progress = await read_json("progress.json")
+        progress = run_progress(await read_json("progress.json"))
+        if progress and progress["status"] == "running":
+            # Files sealed by an earlier step look finished; the run is not.
+            return {"spec": spec, "state": "running", "root": root, "progress": progress, **version}
         observations, metrics, manifest = (
             await read("observations.json"),
             await read("metrics.json"),
             await read("manifest.json"),
         )
         if not observations or not metrics or not manifest:
-            return {"spec": spec, "state": "pending", "root": root, "progress": progress, **version}
+            failed = bool(progress) and progress["status"] != "completed"
+            return {
+                "spec": spec,
+                "state": "failed" if failed else "pending",
+                "root": root,
+                "progress": progress,
+                **version,
+            }
         try:
             observations = json.loads(observations)
             checks = validate_bundle(
@@ -171,13 +196,19 @@ async def research_result(thread_id, user_id, *, acquire=False):
                     checks["errors"].append("file_changed:" + name)
             sources = await read_json("sources.json", [])
             analysis = await read_json("analysis.json")
+            quarters = await read_json("quarters.json")
             if analysis is not None:
-                ids = await read_json("evidence/ids.json", [])
+                ids = set(await read_json("evidence/ids.json", [])) | quarter_source_ids(quarters)
                 checks["errors"].extend(
                     validate_analysis(analysis, observations, sources, ids)
                 )
+            if progress and progress["status"] != "completed":
+                checks["gaps"].append(
+                    "Workflow did not finish: " + (progress.get("error") or progress["status"])
+                )
             fold_delivery(
                 checks,
+                quarters=quarters,
                 workbook=await read_json("workbook_check.json"),
                 analysis=analysis,
             )

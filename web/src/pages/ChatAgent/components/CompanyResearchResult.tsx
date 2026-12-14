@@ -12,7 +12,7 @@ export default function CompanyResearchResult({ threadId, workspaceId }: { threa
     queryKey: queryKeys.companyResearch.detail(threadId),
     queryFn: () => getResearchDelivery(threadId),
     enabled: Boolean(threadId && threadId !== '__default__'),
-    refetchInterval: q => q.state.data?.state === 'pending' ? 10000 : false,
+    refetchInterval: q => (q.state.data?.state === 'pending' || q.state.data?.state === 'running') ? 10000 : false,
     retry: false,
   });
   const data = query.data;

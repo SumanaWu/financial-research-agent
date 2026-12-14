@@ -121,9 +121,27 @@ def test_manifest_path_escape_is_rejected(tmp_path, monkeypatch):
     assert getattr(caught.value, "status_code", None) == 422
 
 
-def test_pending_until_metrics_exist(tmp_path, monkeypatch):
-    write(tmp_path / "progress.json", {"step": "collect"})
+def test_pending_until_the_workflow_starts(tmp_path, monkeypatch):
     service = _install_fakes(monkeypatch, tmp_path)
     result = asyncio.run(service.research_result(THREAD, "u"))
     assert result["state"] == "pending"
-    assert result["progress"] == {"step": "collect"}
+    assert result["progress"] is None
+
+
+def test_running_progress_hides_sealed_intermediate_files(tmp_path, monkeypatch):
+    import time
+
+    _sealed(tmp_path)
+    write(tmp_path / "progress.json", {"status": "running", "started_at": time.time(), "current": "analysis"})
+    service = _install_fakes(monkeypatch, tmp_path)
+    result = asyncio.run(service.research_result(THREAD, "u"))
+    assert result["state"] == "running"
+    assert result["progress"]["current"] == "analysis"
+
+
+def test_failed_run_without_files_is_failed_and_stale_runs_are_interrupted(tmp_path, monkeypatch):
+    write(tmp_path / "progress.json", {"status": "running", "started_at": 1, "current": "collect"})
+    service = _install_fakes(monkeypatch, tmp_path)
+    result = asyncio.run(service.research_result(THREAD, "u"))
+    assert result["state"] == "failed"
+    assert result["progress"]["status"] == "interrupted"

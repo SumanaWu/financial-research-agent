@@ -3,7 +3,7 @@
 import hashlib
 import json
 import math
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field, field_validator
@@ -289,8 +289,17 @@ def validate_analysis(analysis, observations, sources, evidence_ids=()):
     return errors
 
 
-def fold_delivery(checks, *, workbook=None, analysis=None):
-    """Add workbook recalculation and narrative status to bundle checks."""
+def fold_delivery(checks, *, workbook=None, analysis=None, quarters=None):
+    """Add quarterly coverage, workbook recalculation and narrative status to bundle checks."""
+    if quarters is not None:
+        found = len(quarters.get("quarters", []))
+        if found < 8:
+            checks["gaps"].append(f"Only {found} fiscal quarters available before the cutoff")
+        if quarters.get("gaps"):
+            checks["gaps"].append(
+                "Quarterly values unavailable: " + ", ".join(quarters["gaps"][:12])
+                + (" …" if len(quarters["gaps"]) > 12 else "")
+            )
     if workbook is not None:
         if workbook.get("recalc") == "errors_found":
             checks["errors"].append("workbook_formula_errors")
@@ -308,3 +317,231 @@ def fold_delivery(checks, *, workbook=None, analysis=None):
     if checks["errors"]:
         checks["state"] = "invalid"
     return checks
+
+
+DURATION_METRICS = ("revenue", "net_income", "operating_cashflow", "capex")
+INSTANT_METRICS = ("assets", "liabilities", "equity")
+
+
+def _eligible_filings(filings, end):
+    eligible = {}
+    for filing in filings:
+        accepted = filing.get("acceptanceDateTime")
+        if not accepted:
+            continue
+        stamp = datetime.fromisoformat(accepted)
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=ZoneInfo("America/New_York"))
+        if stamp <= end and filing.get("form") in ("10-K", "10-K/A", "10-Q", "10-Q/A"):
+            eligible[filing["accessionNumber"]] = filing
+    return eligible
+
+
+def _days(start, end):
+    return (date.fromisoformat(end) - date.fromisoformat(start)).days
+
+
+def _fact_versions(companyfacts, eligible, end):
+    """(metric, start, end) -> list of fact versions from eligible filings, oldest first."""
+    versions = {}
+    for metric, tags in TAGS.items():
+        for rank, tag in enumerate(tags):
+            records = (
+                companyfacts.get("facts", {})
+                .get("us-gaap", {})
+                .get(tag, {})
+                .get("units", {})
+                .get("USD", [])
+            )
+            for fact in records:
+                filing = eligible.get(fact.get("accn"))
+                value = fact.get("val")
+                if (
+                    not filing
+                    or fact.get("end", "") > end.date().isoformat()
+                    or isinstance(value, bool)
+                    or not isinstance(value, (int, float))
+                    or not math.isfinite(value)
+                ):
+                    continue
+                key = (metric, fact.get("start"), fact["end"])
+                versions.setdefault(key, []).append(
+                    {
+                        "value": value,
+                        "tag": tag,
+                        "rank": rank,
+                        "accession": fact["accn"],
+                        "form": filing["form"],
+                        "published_at": filing["acceptanceDateTime"],
+                        "source_id": fact["accn"] + ":" + tag + ":" + fact["end"],
+                    }
+                )
+    for items in versions.values():
+        items.sort(key=lambda v: (v["published_at"], -v["rank"]))
+    return versions
+
+
+def _part(fact, start, end):
+    return {
+        "source_id": fact["source_id"],
+        "value": fact["value"],
+        "start": start,
+        "end": end,
+        "accession": fact["accession"],
+    }
+
+
+def quarterly_series(companyfacts, filings, end, count=8):
+    """The last ``count`` fiscal quarters, each value reported or derived.
+
+    A 10-Q reports income-statement items for the quarter, but cash-flow items
+    only year-to-date, and no filing reports a fourth quarter on its own. A
+    quarter is therefore taken as reported when a 60-120 day fact exists, and
+    otherwise derived as year-to-date minus the previous year-to-date with the
+    same fiscal-year start (Q4 = annual minus nine months). Only filings
+    accepted before the cutoff are used; when a later eligible filing restates
+    a value, the latest is kept and the change is listed under revisions.
+    """
+    eligible = _eligible_filings(filings, end)
+    versions = _fact_versions(companyfacts, eligible, end)
+    latest = {key: items[-1] for key, items in versions.items()}
+    revisions = []
+    for (metric, start, period_end), items in versions.items():
+        distinct = {item["value"] for item in items}
+        if len(distinct) > 1:
+            revisions.append(
+                {
+                    "metric": metric,
+                    "start": start,
+                    "end": period_end,
+                    "from": items[0]["value"],
+                    "to": items[-1]["value"],
+                    "from_source": items[0]["source_id"],
+                    "to_source": items[-1]["source_id"],
+                }
+            )
+
+    # Quarter windows: every discrete 60-120 day duration, and every step
+    # between consecutive cumulative periods that share a fiscal-year start.
+    windows = {}
+    cumulative = {}
+    for (metric, start, period_end) in latest:
+        if metric not in DURATION_METRICS or not start:
+            continue
+        days = _days(start, period_end)
+        if 60 <= days <= 120:
+            windows[(start, period_end)] = start
+        if 60 <= days <= 380:
+            cumulative.setdefault(start, set()).add(period_end)
+    for fy_start, ends in cumulative.items():
+        ordered = sorted(ends)
+        previous = None
+        for period_end in ordered:
+            days = _days(fy_start, period_end)
+            if previous is None and 60 <= days <= 120:
+                windows.setdefault((fy_start, period_end), fy_start)
+            elif previous is not None and 60 <= _days(previous, period_end) <= 120:
+                # Window starts the day after the previous cumulative end.
+                step_start = (date.fromisoformat(previous) + timedelta(days=1)).isoformat()
+                windows.setdefault((step_start, period_end), fy_start)
+            previous = period_end
+    # One window per quarter end: prefer the one with an explicit fiscal start.
+    by_end = {}
+    for (start, period_end), fy_start in sorted(windows.items()):
+        by_end.setdefault(period_end, (start, fy_start))
+    ends = sorted(by_end)[-count:]
+
+    def fiscal_start_for(period_end, start):
+        best = None
+        for fy_start, cum_ends in cumulative.items():
+            if period_end in cum_ends and fy_start <= start and _days(fy_start, period_end) <= 380:
+                # The earliest start that still spans at most a year is the
+                # fiscal year's; a later one is just this quarter itself.
+                if best is None or fy_start < best:
+                    best = fy_start
+        return best or start
+
+    quarters, gaps = [], []
+    for period_end in ends:
+        start, _ = by_end[period_end]
+        fy_start = fiscal_start_for(period_end, start)
+        number = max(1, min(4, round(_days(fy_start, period_end) / 91.3)))
+        fiscal_year = (date.fromisoformat(fy_start) + timedelta(days=364)).year
+        values = {}
+        for metric in DURATION_METRICS:
+            direct = next(
+                (
+                    latest[(metric, s, period_end)]
+                    for s in sorted({k[1] for k in latest if k[0] == metric and k[2] == period_end and k[1]})
+                    if 60 <= _days(s, period_end) <= 120
+                ),
+                None,
+            )
+            if direct:
+                values[metric] = {
+                    "value": direct["value"],
+                    "basis": "reported",
+                    "sources": [direct["source_id"]],
+                    "accession": direct["accession"],
+                    "parts": [_part(direct, start, period_end)],
+                }
+                continue
+            ytd = latest.get((metric, fy_start, period_end))
+            prior_end = (date.fromisoformat(start) - timedelta(days=1)).isoformat()
+            prior = latest.get((metric, fy_start, prior_end))
+            if ytd and prior and fy_start < start:
+                values[metric] = {
+                    "value": ytd["value"] - prior["value"],
+                    "basis": "derived",
+                    "sources": [ytd["source_id"], prior["source_id"]],
+                    "accession": ytd["accession"],
+                    "parts": [
+                        _part(ytd, fy_start, period_end),
+                        _part(prior, fy_start, prior_end),
+                    ],
+                }
+            else:
+                gaps.append(f"{period_end}:{metric}")
+        for metric in INSTANT_METRICS:
+            fact = latest.get((metric, None, period_end))
+            if fact:
+                values[metric] = {
+                    "value": fact["value"],
+                    "basis": "reported",
+                    "sources": [fact["source_id"]],
+                    "accession": fact["accession"],
+                    "parts": [_part(fact, None, period_end)],
+                }
+            else:
+                gaps.append(f"{period_end}:{metric}")
+        quarters.append(
+            {
+                "start": start,
+                "end": period_end,
+                "fiscal_year_start": fy_start,
+                "label": f"FY{fiscal_year} Q{number}",
+                "values": values,
+            }
+        )
+    shown = {q["end"] for q in quarters}
+    revisions = [r for r in revisions if r["end"] in shown]
+    tags = {}
+    for (metric, _start, period_end), item in latest.items():
+        if period_end in shown and metric == "revenue":
+            tags.setdefault(item["tag"], []).append(period_end)
+    notes = []
+    if len(tags) > 1:
+        notes.append(
+            "Revenue tag changes across quarters: "
+            + "; ".join(f"{tag} ({min(ends_)}–{max(ends_)})" for tag, ends_ in sorted(tags.items()))
+        )
+    return {"quarters": quarters, "revisions": revisions, "gaps": gaps, "notes": notes}
+
+
+def quarter_source_ids(series):
+    return {
+        source
+        for quarter in (series or {}).get("quarters", [])
+        for value in quarter["values"].values()
+        for source in value["sources"]
+    }

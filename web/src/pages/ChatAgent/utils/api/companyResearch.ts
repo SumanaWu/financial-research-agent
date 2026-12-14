@@ -4,7 +4,7 @@ export async function resolveResearchCompany(symbol: string, identity: string) {
   return data.candidates;
 }
 export interface ResearchDelivery {
-  state: 'pending' | 'partial' | 'blocked' | 'invalid';
+  state: 'pending' | 'running' | 'failed' | 'partial' | 'blocked' | 'invalid';
   root: string;
   spec: { cik: string; as_of: string };
   gaps?: string[];

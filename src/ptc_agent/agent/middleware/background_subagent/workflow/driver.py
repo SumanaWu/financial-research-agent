@@ -229,6 +229,7 @@ class WorkflowDriver:
         # Set once the run starts tearing down, so a child unwinding afterwards
         # is read as part of that teardown rather than as a child-alone stop.
         self._stopping = False
+        self._progress: Any = None
 
     async def run(self, _request: Any = None) -> str:
         """Drive the run to a terminal state.
@@ -412,13 +413,30 @@ class WorkflowDriver:
     def log(self, message: str) -> None:
         self._emitter.log(message)
 
+    def _research_progress(self) -> Any:
+        """The research folder's progress file, for a shipped research run only."""
+        if self.spec.research_scope is None or self.spec.source != "builtin":
+            return None
+        if getattr(self, "_progress", None) is None:
+            from ptc_agent.agent.middleware.background_subagent.workflow.research_host import (
+                ResearchProgress,
+            )
+
+            self._progress = ResearchProgress(
+                self.spec.backend, self.spec.thread_id, self.wf_task_id
+            )
+        return self._progress
+
     async def research(self, action: str, opts: dict[str, Any]) -> Any:
         """Run one fixed company-research program step in the sandbox."""
         from ptc_agent.agent.middleware.background_subagent.workflow.research_host import (
             run_research_action,
         )
 
+        progress = self._research_progress()
         self._emitter.log(f"[research] {action} started")
+        if progress is not None:
+            await progress.started(action)
         try:
             result = await run_research_action(
                 backend=self.spec.backend,
@@ -431,7 +449,11 @@ class WorkflowDriver:
             )
         except WorkflowHostError:
             self._emitter.log(f"[research] {action} failed")
+            if progress is not None:
+                await progress.finished(action, ok=False)
             raise
+        if progress is not None:
+            await progress.finished(action, ok=True)
         self._emitter.log(
             f"[research] {action} done in {result.get('wall_s')}s · state {result.get('state', '-')}"
         )
@@ -772,6 +794,9 @@ class WorkflowDriver:
                 else None
             ),
         )
+        progress = getattr(self, "_progress", None)
+        if progress is not None:
+            await progress.ended(status, error)
         payload = {
             "run_id": self.wf_task_id,
             "status": status,

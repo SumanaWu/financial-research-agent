@@ -24,6 +24,8 @@ from .core import (
     digest,
     filter_analysis,
     fold_delivery,
+    quarter_source_ids,
+    quarterly_series,
     select_facts,
     validate_analysis,
     validate_bundle,
@@ -145,8 +147,16 @@ def collect(spec, root, identity):
     latest_quarter = max((o["end"] for o in quarterly), default=None)
     quarterly = [o for o in quarterly if o["end"] == latest_quarter]
     write(root / "quarterly.json", quarterly)
+    series = quarterly_series(facts, filings, cutoff(spec))
+    write(root / "quarters.json", series)
+    accessions = {o["accession"] for o in observations + quarterly} | {
+        part["accession"]
+        for q in series["quarters"]
+        for value in q["values"].values()
+        for part in value["parts"]
+    }
     sources = []
-    for accession in sorted({o["accession"] for o in observations + quarterly}):
+    for accession in sorted(accessions):
         filing = next(f for f in filings if f["accessionNumber"] == accession)
         base = f"https://www.sec.gov/Archives/edgar/data/{int(spec.cik)}/{accession.replace('-', '')}/"
         sources.append(
@@ -180,7 +190,83 @@ def collect(spec, root, identity):
         "sources": len(sources),
         "observations": len(observations),
         "quarterly": len(quarterly),
+        "quarters": len(series["quarters"]),
     }
+
+
+def load_quarters(root):
+    path = root / "quarters.json"
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+def analysis_references(root, observations, sources):
+    return allowed_references(
+        observations,
+        sources,
+        evidence_ids(root) | quarter_source_ids(load_quarters(root)),
+    )
+
+
+QUARTER_LABELS = {
+    "revenue": "Revenue",
+    "net_income": "Net income",
+    "operating_cashflow": "Operating cash flow",
+    "capex": "Capital expenditure",
+    "assets": "Total assets",
+    "liabilities": "Total liabilities",
+    "equity": "Shareholders' equity",
+}
+
+
+def quarter_sheet(wb, series):
+    """Quarterly sheet: reported facts as sourced inputs, quarters as formulas."""
+    from openpyxl.comments import Comment
+
+    ws = wb.create_sheet("Quarterly")
+    quarters = series["quarters"]
+    ws.append(["Metric", *[q["label"] + " (" + q["end"] + ")" for q in quarters]])
+    grid_first = 2
+    inputs_header = grid_first + len(QUARTER_LABELS) + 2
+    rows = {}
+    input_rows = []
+    for q in quarters:
+        for value in q["values"].values():
+            for part in value["parts"]:
+                if part["source_id"] + str(part["start"]) not in rows:
+                    rows[part["source_id"] + str(part["start"])] = None
+                    input_rows.append(part)
+    for offset, part in enumerate(input_rows):
+        rows[part["source_id"] + str(part["start"])] = inputs_header + 1 + offset
+    for r, (metric, label) in enumerate(QUARTER_LABELS.items(), grid_first):
+        ws.cell(r, 1, label)
+        for c, q in enumerate(quarters, 2):
+            value = q["values"].get(metric)
+            if not value:
+                continue
+            refs = [f"E{rows[p['source_id'] + str(p['start'])]}" for p in value["parts"]]
+            cell = ws.cell(r, c, "=" + "-".join(refs))
+            cell.comment = Comment(
+                ("Derived: year-to-date minus prior year-to-date\n" if value["basis"] == "derived" else "")
+                + "\n".join(value["sources"]),
+                "Source",
+            )
+    ws.cell(inputs_header, 1, "Reported fact")
+    for c, title in enumerate(["Metric", "Start", "End", "Value (USD)"], 2):
+        ws.cell(inputs_header, c, title)
+    metric_of = {}
+    for q in quarters:
+        for metric, value in q["values"].items():
+            for part in value["parts"]:
+                metric_of[part["source_id"]] = metric
+    for part in input_rows:
+        r = rows[part["source_id"] + str(part["start"])]
+        ws.cell(r, 1, part["source_id"])
+        ws.cell(r, 2, metric_of.get(part["source_id"], ""))
+        ws.cell(r, 3, part["start"] or "")
+        ws.cell(r, 4, part["end"])
+        cell = ws.cell(r, 5, part["value"])
+        cell.comment = Comment(part["source_id"], "Source")
+    return ws
 
 
 def build(root, *, preserve_workbook=False):
@@ -222,7 +308,7 @@ def build(root, *, preserve_workbook=False):
         if (root / "analysis.json").exists()
         else {}
     )
-    known_paragraphs = evidence_ids(root)
+    known_paragraphs = evidence_ids(root) | quarter_source_ids(load_quarters(root))
     if validate_analysis(analysis, observations, sources, known_paragraphs):
         raise ValueError(
             "Analysis claim references missing evidence or invalid content"
@@ -300,15 +386,19 @@ def build(root, *, preserve_workbook=False):
         ws.append(["Accession", "URL", "Published"])
         for s in sources:
             ws.append([s["id"], s["url"], s["acceptanceDateTime"]])
-        quarter_sheet = wb.create_sheet("Quarterly")
-        quarter_sheet.append(["Period", "Metric", "Value", "Source"])
-        quarter_path = root / "quarterly.json"
-        for item in (
-            json.loads(quarter_path.read_text()) if quarter_path.exists() else []
-        ):
-            quarter_sheet.append(
-                [item["end"], item["metric"], item["value"], item["source_id"]]
-            )
+        series = load_quarters(root)
+        if series is not None:
+            quarter_sheet(wb, series)
+        else:
+            legacy = wb.create_sheet("Quarterly")
+            legacy.append(["Period", "Metric", "Value", "Source"])
+            quarter_path = root / "quarterly.json"
+            for item in (
+                json.loads(quarter_path.read_text()) if quarter_path.exists() else []
+            ):
+                legacy.append(
+                    [item["end"], item["metric"], item["value"], item["source_id"]]
+                )
         ws = wb.create_sheet("Checks")
         ws.append(["State", checks["state"]])
         for gap in checks["gaps"]:
@@ -382,6 +472,13 @@ def build(root, *, preserve_workbook=False):
                 for row in sheet.iter_rows(min_row=2, min_col=2):
                     for cell in row:
                         cell.font = Font(color="0000FF")
+            if sheet.title == "Quarterly" and series is not None:
+                # Reported facts are declared inputs (blue); quarters are formulas.
+                for row in sheet.iter_rows(min_row=2):
+                    for cell in row:
+                        if isinstance(cell.value, (int, float)) and not isinstance(cell.value, bool):
+                            cell.font = Font(color="0000FF")
+                            cell.number_format = "#,##0"
         overview.column_dimensions["A"].width = 30
         overview.column_dimensions["B"].width = 75
         for row in overview:
@@ -389,11 +486,16 @@ def build(root, *, preserve_workbook=False):
         for row in wb["Sources"].iter_rows(min_row=2):
             wb["Sources"].row_dimensions[row[0].row].height = 65
         wb["Sources"].column_dimensions["B"].width = 70
-        for row in wb["Quarterly"].iter_rows(min_row=2):
-            wb["Quarterly"].row_dimensions[row[0].row].height = 60
-            row[2].font = Font(color="0000FF")
-            row[2].comment = Comment(str(row[3].value), "Source")
-        wb["Quarterly"].column_dimensions["D"].width = 70
+        if series is None:
+            for row in wb["Quarterly"].iter_rows(min_row=2):
+                wb["Quarterly"].row_dimensions[row[0].row].height = 60
+                row[2].font = Font(color="0000FF")
+                row[2].comment = Comment(str(row[3].value), "Source")
+            wb["Quarterly"].column_dimensions["D"].width = 70
+        else:
+            quarterly_ws = wb["Quarterly"]
+            quarterly_ws.column_dimensions["A"].width = 48
+            quarterly_ws.freeze_panes = "B2"
         wb.save(root / "research.xlsx")
     esc = html.escape
     body = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>公司研究</title><style>body{max-width:1100px;margin:40px auto;font:16px system-ui;padding:16px}table{border-collapse:collapse;width:100%}p{overflow-wrap:anywhere}td,th{border:1px solid #ccc;padding:8px}a{overflow-wrap:anywhere}</style>'
@@ -455,8 +557,17 @@ def build(root, *, preserve_workbook=False):
     for ref, paragraph in paragraph_lookup(root).items():
         citation_urls[ref] = paragraph["url"] or source_urls.get(ref.split("#")[0], "")
         citation_titles[ref] = paragraph["text"][:300]
-    body += "<h2>最近 10-Q 的独立季度字段</h2>"
-    if not quarterly:
+    series = load_quarters(root)
+    if series is not None:
+        for q in series["quarters"]:
+            for value in q["values"].values():
+                for part in value["parts"]:
+                    citation_urls[part["source_id"]] = source_urls.get(part["accession"], "")
+        body += render_quarters(series, source_urls, esc)
+        quarterly = []
+    else:
+        body += "<h2>最近 10-Q 的独立季度字段</h2>"
+    if series is None and not quarterly:
         body += "<p>缺少可核实的独立季度数据，累计期间未当作单季使用。</p>"
     for item in quarterly:
         body += (
@@ -516,6 +627,58 @@ def build(root, *, preserve_workbook=False):
     return checks
 
 
+QUARTER_NAMES = {
+    "revenue": "营业收入",
+    "net_income": "净利润",
+    "operating_cashflow": "经营现金流",
+    "capex": "资本开支",
+    "assets": "总资产",
+    "liabilities": "总负债",
+    "equity": "股东权益",
+}
+
+
+def render_quarters(series, source_urls, esc):
+    quarters = series["quarters"]
+    if not quarters:
+        return "<h2>季度数据</h2><p>截止日前没有可核实的季度数据。</p>"
+    out = (
+        "<h2>季度数据（最近 "
+        + str(len(quarters))
+        + " 个财季）</h2><p>金额单位：百万 USD。带 † 的数值由累计值相减推导（如 Q4 = 全年 − 前三季累计），"
+        "其余为申报中的单季数值。点击数字可打开来源申报。</p><table><tr><th>指标</th>"
+        + "".join(
+            f"<th>{esc(q['label'])}<br><small>{esc(q['end'])}</small></th>" for q in quarters
+        )
+        + "</tr>"
+    )
+    for metric, label in QUARTER_NAMES.items():
+        out += "<tr><th>" + label + "</th>"
+        for q in quarters:
+            value = q["values"].get(metric)
+            if not value:
+                out += "<td>缺失</td>"
+                continue
+            text = f"{value['value'] / 1e6:,.2f}" + (" †" if value["basis"] == "derived" else "")
+            url = source_urls.get(value["accession"], "")
+            out += (
+                f'<td><a href="{esc(url, quote=True)}" title="{esc(" − ".join(value["sources"]), quote=True)}">{esc(text)}</a></td>'
+                if url
+                else f"<td>{esc(text)}</td>"
+            )
+        out += "</tr>"
+    out += "</table>"
+    notes = []
+    for r in series.get("revisions", []):
+        notes.append(
+            f"{QUARTER_NAMES.get(r['metric'], r['metric'])} {r['end']}：后续申报将 {r['from']:,} 修订为 {r['to']:,}（{r['to_source']}）"
+        )
+    notes.extend(series.get("notes", []))
+    if notes:
+        out += "<p>修订与口径说明：</p><ul>" + "".join(f"<li>{esc(n)}</li>" for n in notes) + "</ul>"
+    return out
+
+
 def seal(root):
     """Hash every delivered file, including raw evidence, into manifest.json."""
     entries = {
@@ -539,6 +702,7 @@ def apply_delivery_checks(root, checks, *, rebuilt_workbook=False):
     analysis_file = root / "analysis.json"
     return fold_delivery(
         checks,
+        quarters=load_quarters(root),
         workbook=json.loads(workbook_file.read_text()) if workbook_file.exists() else None,
         analysis=json.loads(analysis_file.read_text()) if analysis_file.exists() else None,
     )
@@ -607,7 +771,7 @@ def finalize(root):
     started = time.monotonic()
     observations = json.loads((root / "observations.json").read_text())
     sources = json.loads((root / "sources.json").read_text())
-    allowed = allowed_references(observations, sources, evidence_ids(root))
+    allowed = analysis_references(root, observations, sources)
     drafts, missing = {}, []
     for section in ANALYSIS_SECTIONS:
         path = root / "analysis" / f"{section}.json"
