@@ -145,3 +145,32 @@ def test_failed_run_without_files_is_failed_and_stale_runs_are_interrupted(tmp_p
     result = asyncio.run(service.research_result(THREAD, "u"))
     assert result["state"] == "failed"
     assert result["progress"]["status"] == "interrupted"
+
+
+def _versions(monkeypatch, root, progress):
+    if progress is not None:
+        write(root / "progress.json", progress)
+    service = _install_fakes(monkeypatch, root)
+    threads = sys.modules["src.server.database.conversation.threads_read"]
+
+    async def get_research_versions(workspace_id, cik):
+        return [{"conversation_thread_id": THREAD, "title": "AAPL", "created_at": None, "metadata": {"company_research": SPEC}}]
+
+    threads.get_research_versions = get_research_versions
+    return asyncio.run(service.research_versions(THREAD, "u"))["versions"]
+
+
+def test_versions_mark_a_sealed_completed_run_as_delivered(monkeypatch, tmp_path):
+    _sealed(tmp_path)
+    import time
+
+    versions = _versions(monkeypatch, tmp_path, {"status": "completed", "started_at": time.time()})
+    assert versions[0]["status"] == "delivered"
+
+
+def test_versions_mark_a_failed_run(monkeypatch, tmp_path):
+    _sealed(tmp_path)
+    import time
+
+    versions = _versions(monkeypatch, tmp_path, {"status": "failed", "started_at": time.time(), "error": "x"})
+    assert versions[0]["status"] == "failed"

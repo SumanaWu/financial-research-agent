@@ -238,7 +238,8 @@ function VersionMenu({ threadId, current }: { threadId: string; current?: number
   const { t } = useTranslation();
   const navigate = useNavigate();
   const versions = useQuery({ queryKey: queryKeys.companyResearch.versions(threadId), queryFn: () => getResearchVersions(threadId), staleTime: 60_000, retry: false });
-  const list = versions.data ?? [];
+  // A failed or abandoned run is not a version; the thread on screen always is.
+  const list = (versions.data ?? []).filter(v => v.thread_id === threadId || v.status === 'delivered' || v.status === 'running' || v.status === undefined);
   if (list.length < 2) return <span className="rounded-full bg-(--color-bg-tag) px-2 py-0.5 text-xs text-(--color-text-secondary)">v{current ?? 1}</span>;
   return (
     <DropdownMenu>
@@ -251,7 +252,7 @@ function VersionMenu({ threadId, current }: { threadId: string; current?: number
         <DropdownMenuLabel>{t('companyResearch.versions')}</DropdownMenuLabel>
         {list.map(v => (
           <DropdownMenuItem key={v.thread_id} disabled={v.thread_id === threadId} onSelect={() => navigate(`/chat/t/${v.thread_id}`)}>
-            v{v.version} · {v.as_of}
+            v{v.version} · {v.as_of}{v.status === 'running' ? ` · ${t('companyResearch.running')}` : ''}
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>

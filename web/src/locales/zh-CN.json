@@ -47,7 +47,8 @@
       "dateAfterBase": "截止日需要晚于上一版的 {{date}}。",
       "focusPlaceholder": "例如：服务业务的增长能否持续",
       "startReview": "开始复核",
-      "identityInherited": "沿用上一版的 SEC 访问身份"
+      "identityInherited": "沿用上一版的 SEC 访问身份",
+      "openingMessage": "请对 {{company}} 运行 company-research-v2，截止日 {{date}}。用中文汇报结果。"
     },
     "step": {
       "collect": "收集资料",

@@ -248,7 +248,22 @@ async def research_versions(thread_id, user_id):
     spec = ((thread or {}).get("metadata") or {}).get("company_research")
     if not spec:
         raise HTTPException(404, "Not a company research thread")
+    from src.server.database.workspace import get_workspace
+    from src.server.services.artifacts.reader import ReadMode, snapshot_reader
+
     rows = await get_research_versions(str(owner["workspace_id"]), spec["cik"])
+    workspace = await get_workspace(str(owner["workspace_id"]))
+    require_workspace_owner(workspace, user_id=user_id)
+    statuses = {}
+    try:
+        async with snapshot_reader(workspace, user_id, ReadMode.WARM_OR_STORED) as reader:
+            for row in rows:
+                tid = str(row["conversation_thread_id"])
+                statuses[tid] = await _version_status(reader, f"research/{tid}")
+    except HTTPException:
+        raise
+    except Exception:  # noqa: BLE001 - a listing without status beats no listing
+        statuses = {}
     versions = []
     for row in rows:
         metadata = row.get("metadata") or {}
@@ -261,10 +276,24 @@ async def research_versions(thread_id, user_id):
                 "version": int(metadata.get("company_research_version") or 1),
                 "base_thread_id": metadata.get("company_research_base"),
                 "created_at": row["created_at"].isoformat() if row.get("created_at") else None,
+                "status": statuses.get(str(row["conversation_thread_id"]), "unknown"),
             }
         )
     versions.sort(key=lambda v: (v["as_of"] or "", v["created_at"] or ""))
     return {"cik": spec["cik"], "current": str(thread_id), "versions": versions}
+
+
+async def _version_status(reader, root):
+    """delivered / running / failed / pending, from progress.json and the seal."""
+    raw = await reader.files.read(root + "/progress.json")
+    progress = run_progress(json.loads(raw)) if raw else None
+    if progress and progress["status"] == "running":
+        return "running"
+    if progress and progress["status"] != "completed":
+        return "failed"
+    if await reader.files.read(root + "/manifest.json") is None:
+        return "pending"
+    return "delivered"
 
 
 def _judgment_view(judgments, metadata):

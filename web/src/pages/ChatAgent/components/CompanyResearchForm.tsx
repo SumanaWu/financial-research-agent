@@ -85,7 +85,7 @@ export function CompanyResearchDialog({ workspaceId, onOpenChange, base }: Dialo
         ...(base ? { companyResearchBase: base.threadId } : {}),
       });
       onOpenChange(false);
-      navigate(`/chat/t/${thread.thread_id}`, { state: { workspaceId, skills: ['company-research'], initialMessage: `Run company-research-v2 for ${named} as of ${asOf}.` } });
+      navigate(`/chat/t/${thread.thread_id}`, { state: { workspaceId, skills: ['company-research'], initialMessage: t('companyResearch.form.openingMessage', { company: named, date: asOf }) } });
     } catch (err) {
       setError({ field: 'form', text: err instanceof Error ? err.message : String(err) });
     } finally { setBusy(null); }

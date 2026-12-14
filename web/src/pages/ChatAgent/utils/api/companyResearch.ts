@@ -86,6 +86,7 @@ export interface ResearchVersion {
   version: number;
   base_thread_id?: string | null;
   created_at?: string | null;
+  status?: 'delivered' | 'running' | 'failed' | 'pending' | 'unknown';
 }
 
 function isNotFound(error: unknown) {
