@@ -10,11 +10,25 @@
 
 ## 先理解三层结构
 
-| 层 | 是什么 | 主要位置 |
-| --- | --- | --- |
-| 地基：通用 Agent 平台 | 原开源项目：聊天、主 Agent、子 Agent、后台工作流、沙箱执行、记忆、MCP 数据插件、运行记录与恢复、前端界面。 | `src/ptc_agent/`<br/>`src/server/`<br/>`web/`<br/>`plugins/` |
-| 一楼：公司研究功能 | 研究表单和结果卡片、研究范围锁定、研究程序（取数、计算、证据、对照、渲染、封存）、研究工作流、研究专用子 Agent、校验接口。 | `src/company_research/`<br/>`workflows/company-research-v2/`<br/>`plugins/finworkbench_research/skills/company-research/`<br/>`src/server/services/company_research.py` |
-| 外部依赖 | DeepSeek 模型（`agent_config.yaml` 里 `llm.name: deepseek-flash`）、SEC EDGAR 公开接口、本地 PostgreSQL / Redis / Docker。 | `.env`<br/>`agent_config.yaml`<br/>`docker-compose.yml` |
+**地基：通用 Agent 平台。** 原开源项目：聊天、主 Agent、子 Agent、后台工作流、沙箱执行、记忆、MCP 数据插件、运行记录与恢复、前端界面。位置：
+
+- `src/ptc_agent/`
+- `src/server/`
+- `web/`
+- `plugins/`
+
+**一楼：公司研究功能。** 研究表单和结果卡片、研究范围锁定、研究程序（取数、计算、证据、对照、渲染、封存）、研究工作流、研究专用子 Agent、校验接口。位置：
+
+- `src/company_research/`
+- `workflows/company-research-v2/`
+- `plugins/finworkbench_research/skills/company-research/`
+- `src/server/services/company_research.py`
+
+**外部依赖。** DeepSeek 模型（`agent_config.yaml` 里 `llm.name: deepseek-flash`）、SEC EDGAR 公开接口、本地 PostgreSQL / Redis / Docker。配置位置：
+
+- `.env`
+- `agent_config.yaml`
+- `docker-compose.yml`
 
 “PTC”是 Programmatic Tool Calling：AI 不是一个个点工具，而是写一段代码在沙箱里跑。这是平台的核心思路。
 
@@ -146,18 +160,33 @@ flowchart TD
 
 都在工作区的 `research/<线程ID>/` 目录下：
 
-| 文件 | 给谁看 | 内容 |
-| --- | --- | --- |
-| `report.html` | 你 | 研究报告：业务、财务趋势、8 个季度、风险、核心判断；复核版还有“本次变化摘要”和“新旧对照”。每句话可点回 SEC 原文，悬停看到引用的段落 |
-| `research.xlsx` | 你 | 工作簿：Overview（公式联动核心指标）、Financials、Metrics、Quarterly（季度值用公式由来源数据推出）、Changes（复核版）、来源、Checks |
-| `judgments.json` | 你 / 下一版 | 核心判断候选和复核建议 |
-| `comparison.json` | 你 / 审计 | 新旧对照：新申报、修订、新期间、不可比项目、核心指标对比 |
-| `validation.json`、`workbook_check.json` | 你 / 校验 | 状态、错误、缺口；Excel 重算和审计结果 |
-| `analysis.json`、`analysis/` | 审计 | 合并后的文字分析和各段原稿 |
-| `evidence/` | 审计 | 申报原文切出的编号段落，分析引用的就是这些编号 |
-| `sources.json`、`raw/` | 审计 | SEC 来源清单和原始文件 |
-| `observations.json`、`quarters.json`、`metrics.json` | 审计 | 选中的原始数值、8 个季度、计算出的指标 |
-| `calculate.py`<br/>`research_core.py`<br/>`requirements.txt` | 复算 | 不联网、不调模型就能离线重算指标 |
-| `request.json`<br/>`scope.json`<br/>`manifest.json`<br/>`snapshot.json`<br/>`progress.json` | 系统 | 研究范围、文件指纹、抓取时间、运行进度 |
+**给你看的：**
+
+- `report.html`：研究报告。业务、财务趋势、8 个季度、风险、核心判断；复核版还有“本次变化摘要”和“新旧对照”。每句话可点回 SEC 原文，悬停看到引用的段落。
+- `research.xlsx`：工作簿。Overview（公式联动核心指标）、Financials、Metrics、Quarterly（季度值用公式由来源数据推出）、Changes（复核版）、来源、Checks。
+- `judgments.json`：核心判断候选和复核建议，也是下一版复核的依据。
+- `comparison.json`：新旧对照。新申报、修订、新期间、不可比项目、核心指标对比。
+- `validation.json`：状态、错误列表、缺口列表。
+- `workbook_check.json`：Excel 重算和审计结果。
+
+**给审计和复算用的：**
+
+- `analysis.json`：合并后的文字分析和引用。
+- `analysis/`：各段分析的原稿。
+- `evidence/`：申报原文切出的编号段落，分析引用的就是这些编号。
+- `sources.json`：SEC 来源清单。
+- `raw/`：SEC 原始文件。
+- `observations.json`：选中的原始财务数值。
+- `quarters.json`：8 个财季的数值。
+- `metrics.json`：计算出的指标。
+- `calculate.py`、`research_core.py`、`requirements.txt`：不联网、不调模型就能离线重算指标。
+
+**系统用的：**
+
+- `request.json`：研究范围。
+- `scope.json`：锁定的研究范围。
+- `manifest.json`：所有文件的 SHA-256 指纹。
+- `snapshot.json`：抓取时间。
+- `progress.json`：运行进度，结果卡片据此显示每一步的状态和耗时。
 
 **状态怎么看**：“已交付”（partial）且没有错误就是成功，常见缺口是“未提供估值”（还没有可按截止日核实的历史股价）。“校验未通过”（invalid）说明有文件被改动、引用无效或 Excel 公式出错。“资料不足”（blocked）说明截止日前的 SEC 资料不够做研究。“运行失败”会标出停在哪一步。
