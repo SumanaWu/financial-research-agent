@@ -988,3 +988,18 @@ async def update_thread_sharing(
     except Exception as e:
         logger.error(f"Error updating thread sharing: {e}")
         raise
+
+
+async def set_thread_metadata_key(conversation_thread_id: str, key: str, value: Any) -> bool:
+    """Set one top-level key of a thread's metadata, leaving the others as they are."""
+    async with pool.get_db_connection() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                """
+                UPDATE conversation_threads
+                SET metadata = jsonb_set(COALESCE(metadata, '{}'::jsonb), ARRAY[%s], %s::jsonb)
+                WHERE conversation_thread_id = %s
+                """,
+                (key, Json(value), conversation_thread_id),
+            )
+            return cur.rowcount == 1

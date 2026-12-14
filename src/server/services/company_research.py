@@ -215,6 +215,8 @@ async def research_result(thread_id, user_id, *, acquire=False):
             if checks["errors"]:
                 checks["state"] = "invalid"
             company = (await read_json("snapshot.json", {}) or {}).get("company")
+            judgments = await read_json("judgments.json")
+            comparison = await read_json("comparison.json")
         except (ValueError, KeyError, TypeError):
             raise HTTPException(422, "Research files are invalid")
     return {
@@ -222,8 +224,115 @@ async def research_result(thread_id, user_id, *, acquire=False):
         **checks,
         "root": root,
         "company": company,
+        "judgments": _judgment_view(judgments, metadata),
+        "comparison": _comparison_view(comparison),
         "files": [name for name in entries if "/" not in name],
         "progress": progress,
         "deep_checked": bool(acquire),
         **version,
     }
+
+
+async def research_versions(thread_id, user_id):
+    """The research versions of this thread's company in its workspace."""
+    from src.server.database.conversation.threads_read import (
+        get_research_versions,
+        get_thread_auth_meta,
+        get_thread_by_id,
+    )
+
+    owner = await get_thread_auth_meta(str(thread_id))
+    if not owner or owner["user_id"] != user_id:
+        raise HTTPException(404, "Thread not found")
+    thread = await get_thread_by_id(str(thread_id))
+    spec = ((thread or {}).get("metadata") or {}).get("company_research")
+    if not spec:
+        raise HTTPException(404, "Not a company research thread")
+    rows = await get_research_versions(str(owner["workspace_id"]), spec["cik"])
+    versions = []
+    for row in rows:
+        metadata = row.get("metadata") or {}
+        research = metadata.get("company_research") or {}
+        versions.append(
+            {
+                "thread_id": str(row["conversation_thread_id"]),
+                "title": row.get("title"),
+                "as_of": research.get("as_of"),
+                "version": int(metadata.get("company_research_version") or 1),
+                "base_thread_id": metadata.get("company_research_base"),
+                "created_at": row["created_at"].isoformat() if row.get("created_at") else None,
+            }
+        )
+    versions.sort(key=lambda v: (v["as_of"] or "", v["created_at"] or ""))
+    return {"cik": spec["cik"], "current": str(thread_id), "versions": versions}
+
+
+def _judgment_view(judgments, metadata):
+    if not isinstance(judgments, dict):
+        return None
+    record = metadata.get("company_research_judgments") or {}
+    return {
+        "items": judgments.get("items") or [],
+        "base_judgments": judgments.get("base_judgments") or [],
+        "decisions": record.get("decisions") or {},
+        "confirmed": record.get("confirmed") or [],
+    }
+
+
+def _comparison_view(comparison):
+    if not isinstance(comparison, dict):
+        return None
+    return {
+        "base_as_of": (comparison.get("base") or {}).get("as_of"),
+        "summary": comparison.get("summary") or {},
+        "new_filings": (comparison.get("new_filings") or [])[:20],
+        "headline": comparison.get("headline") or {},
+        "changes": (comparison.get("changes") or [])[:200],
+    }
+
+
+async def decide_judgments(thread_id, user_id, decisions):
+    """Record the user's adopt/reject decisions and the resulting formal judgments."""
+    from datetime import UTC, datetime
+
+    from src.company_research.core import confirmed_judgments
+    from src.server.database.conversation.threads_read import (
+        get_thread_auth_meta,
+        get_thread_by_id,
+    )
+    from src.server.database.conversation.threads_write import set_thread_metadata_key
+    from src.server.database.workspace import get_workspace
+    from src.server.services.artifacts.reader import ReadMode, snapshot_reader
+
+    if not isinstance(decisions, dict) or not decisions:
+        raise HTTPException(422, "No decisions given")
+    if any(value not in ("adopted", "rejected", None) for value in decisions.values()):
+        raise HTTPException(422, "A decision is adopted, rejected or null")
+    owner = await get_thread_auth_meta(str(thread_id))
+    if not owner or owner["user_id"] != user_id:
+        raise HTTPException(404, "Thread not found")
+    thread = await get_thread_by_id(str(thread_id))
+    metadata = (thread or {}).get("metadata") or {}
+    if not metadata.get("company_research"):
+        raise HTTPException(404, "Not a company research thread")
+    workspace = await get_workspace(str(owner["workspace_id"]))
+    require_workspace_owner(workspace, user_id=user_id)
+    async with snapshot_reader(workspace, user_id, ReadMode.OWNER) as reader:
+        data = await reader.files.read(f"research/{thread_id}/judgments.json")
+    if data is None:
+        raise HTTPException(409, "This research has no judgments to decide yet")
+    saved = json.loads(data)
+    items = saved.get("items") or []
+    known = {item["id"] for item in items}
+    if not set(decisions) <= known:
+        raise HTTPException(422, "Unknown judgment")
+    record = metadata.get("company_research_judgments") or {}
+    merged = {**(record.get("decisions") or {}), **decisions}
+    merged = {key: value for key, value in merged.items() if value is not None}
+    updated = {
+        "decisions": merged,
+        "confirmed": confirmed_judgments(items, merged, saved.get("base_judgments") or []),
+        "updated_at": datetime.now(UTC).isoformat(),
+    }
+    await set_thread_metadata_key(str(thread_id), "company_research_judgments", updated)
+    return {"items": items, **updated}

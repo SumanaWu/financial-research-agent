@@ -494,7 +494,15 @@ async def astream_ptc_workflow(
                     "identity": research_meta.get("company_research_identity"),
                     "base_thread_id": research_meta.get("company_research_base"),
                     "version": research_meta.get("company_research_version") or 1,
+                    "base_judgments": [],
                 }
+                if research_scope["base_thread_id"]:
+                    # The base version's confirmed judgments are what this review re-tests.
+                    base_thread = await get_thread_by_id(research_scope["base_thread_id"])
+                    base_meta = (base_thread or {}).get("metadata") or {}
+                    research_scope["base_judgments"] = (
+                        (base_meta.get("company_research_judgments") or {}).get("confirmed") or []
+                    )
                 user_input += (
                     "\nCompany research scope (immutable): "
                     + json.dumps(research_spec)

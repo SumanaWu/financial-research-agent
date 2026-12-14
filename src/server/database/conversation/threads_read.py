@@ -866,3 +866,22 @@ async def get_thread_by_share_token(share_token: str) -> Optional[Dict[str, Any]
     except Exception as e:
         logger.error(f"Error getting thread by share token: {e}")
         raise
+
+
+async def get_research_versions(workspace_id: str, cik: str) -> List[Dict[str, Any]]:
+    """Every active company-research thread for one company in one workspace, oldest first."""
+    async with pool.get_db_connection() as conn:
+        async with conn.cursor(row_factory=dict_row) as cur:
+            await cur.execute(
+                """
+                SELECT conversation_thread_id, title, created_at, metadata
+                FROM conversation_threads
+                WHERE workspace_id = %s
+                  AND archived_at IS NULL
+                  AND metadata->'company_research'->>'cik' = %s
+                ORDER BY created_at ASC
+                LIMIT 200
+                """,
+                (workspace_id, cik),
+            )
+            return [dict(row) for row in await cur.fetchall()]

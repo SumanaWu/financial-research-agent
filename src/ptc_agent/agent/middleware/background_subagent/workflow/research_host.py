@@ -23,10 +23,10 @@ from ptc_agent.agent.middleware.background_subagent.workflow.engine import (
 RESEARCH_ACTIONS: dict[str, int] = {
     "collect": 900,
     "prepare": 600,
-    "compare": 300,
     "finalize": 300,
 }
-ANALYSIS_SECTIONS = ("business", "trends", "risks")
+ANALYSIS_SECTIONS = ("business", "trends", "risks", "changes")
+MAX_JUDGMENTS = 12
 MAX_CLAIMS = 60
 MAX_CLAIM_CHARS = 2000
 MAX_REFS = 12
@@ -55,6 +55,27 @@ def _clean_claims(value: Any) -> list[dict[str, Any]] | None:
             }
         )
     return claims
+
+
+def _clean_judgments(value: Any) -> list[dict[str, Any]]:
+    if not isinstance(value, list):
+        return []
+    cleaned = []
+    for item in value[:MAX_JUDGMENTS]:
+        if not isinstance(item, dict):
+            continue
+        cleaned.append(
+            {
+                key: (
+                    [str(r)[:200] for r in item[key][:MAX_REFS]]
+                    if key == "sources" and isinstance(item.get(key), list)
+                    else str(item[key])[:MAX_CLAIM_CHARS]
+                )
+                for key in ("base_id", "statement", "verdict", "reason", "proposed_statement", "sources")
+                if key in item and item[key] is not None
+            }
+        )
+    return cleaned
 
 
 def _sandbox_paths(backend: Any, project: Any) -> tuple[str | None, str | None, str | None]:
@@ -88,7 +109,7 @@ def build_command(
     argv = ["python3", "-m", "company_research.cli", action, "--root", root]
     if action == "prepare" and xlsx_scripts:
         argv += ["--xlsx-scripts", xlsx_scripts]
-    if action == "compare" and base_root:
+    if action == "prepare" and base_root:
         argv += ["--base-root", base_root]
     parts.append(" ".join(shlex.quote(a) for a in argv))
     return " && ".join(parts)
@@ -128,8 +149,6 @@ async def run_research_action(
         )
     root = research_root(thread_id)
     base_thread = scope.get("base_thread_id")
-    if action == "compare" and not base_thread:
-        raise WorkflowUsageError("research('compare') needs a research thread started from a base version")
 
     if action == "finalize":
         analysis = opts.get("analysis")
@@ -146,6 +165,22 @@ async def run_research_action(
                 )
                 if ok is False:
                     raise WorkflowHostError(f"Could not save the {section} analysis draft")
+
+    if action == "finalize" and isinstance(opts.get("judgments"), dict):
+        draft = opts["judgments"]
+        payload = {
+            "candidates": _clean_judgments(draft.get("candidates")),
+            "reviews": _clean_judgments(draft.get("reviews")),
+        }
+        for name, content in (
+            ("judgments", payload),
+            ("base_judgments", scope.get("base_judgments") or []),
+        ):
+            ok = await backend.awrite_text(
+                f"{root}/analysis/{name}.json", json.dumps(content, ensure_ascii=False, indent=1)
+            )
+            if ok is False:
+                raise WorkflowHostError("Could not save the judgment drafts")
 
     env = ""
     if action == "collect":
@@ -181,6 +216,10 @@ async def run_research_action(
     result.setdefault("duration_s", elapsed)
     result["wall_s"] = elapsed
     result["root"] = root
+    result["version"] = scope.get("version") or 1
+    result["base_thread_id"] = base_thread
+    if action == "prepare":
+        result["base_judgments"] = scope.get("base_judgments") or []
     return result
 
 

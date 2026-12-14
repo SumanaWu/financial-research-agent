@@ -156,6 +156,24 @@ async def test_script_receives_the_step_result() -> None:
 
 
 @pytest.mark.asyncio
+async def test_empty_strings_in_host_results_reach_the_script() -> None:
+    # The native marshaller left the promise pending on a nested "", which
+    # a prepare result with no research focus always contains.
+    outcome = await run_workflow_script(
+        _script(
+            "const r = await research('prepare', { focus: '' });"
+            " const a = await agent('p', {});"
+            " return { focus: r.opts.focus, a };"
+        ),
+        None,
+        ResearchHost(),
+        WorkflowLimits(),
+    )
+    assert outcome.status == "completed", outcome.error
+    assert outcome.result == {"focus": "", "a": "p"}
+
+
+@pytest.mark.asyncio
 async def test_a_failed_step_is_a_catchable_error() -> None:
     outcome = await run_workflow_script(
         _script("try { await research('collect'); } catch (e) { return String(e); }"),

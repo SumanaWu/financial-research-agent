@@ -24,7 +24,7 @@
       throw new NativeTypeError("agent(prompt, opts): prompt must be a non-empty string");
     if (opts !== undefined && (typeof opts !== "object" || opts === null || Array.isArray(opts)))
       throw new NativeTypeError("agent(prompt, opts): opts must be a plain object");
-    const response = await hostAgent(prompt, opts ?? {});
+    const response = JSON.parse(await hostAgent(prompt, opts ?? {}));
     if (!response.ok) {
       // A dispatch the run refused as invalid fails identically every retry —
       // that is the script's bug, thrown in the class the escalation reads.
@@ -42,7 +42,7 @@
       throw new NativeTypeError("research(action, opts): action must be a non-empty string");
     if (opts !== undefined && (typeof opts !== "object" || opts === null || Array.isArray(opts)))
       throw new NativeTypeError("research(action, opts): opts must be a plain object");
-    const response = await hostResearch(action, opts ?? {});
+    const response = JSON.parse(await hostResearch(action, opts ?? {}));
     if (!response.ok) {
       if (response.usage) throw new NativeTypeError(response.error);
       throw new Error(response.error);

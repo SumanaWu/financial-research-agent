@@ -5,7 +5,12 @@ from uuid import UUID
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from src.server.services.company_research import research_result, resolve_company
+from src.server.services.company_research import (
+    decide_judgments,
+    research_result,
+    research_versions,
+    resolve_company,
+)
 from src.server.utils.api import CurrentUserId
 
 router = APIRouter(prefix="/api/v1", tags=["Company research"])
@@ -24,3 +29,17 @@ async def resolve(request: ResolveRequest, user_id: CurrentUserId):
 @router.get("/threads/{thread_id}/company-research")
 async def result(thread_id: UUID, user_id: CurrentUserId):
     return await research_result(str(thread_id), user_id, acquire=True)
+
+
+@router.get("/threads/{thread_id}/company-research/versions")
+async def versions(thread_id: UUID, user_id: CurrentUserId):
+    return await research_versions(str(thread_id), user_id)
+
+
+class JudgmentDecisions(BaseModel):
+    decisions: dict[str, str | None] = Field(min_length=1, max_length=40)
+
+
+@router.post("/threads/{thread_id}/company-research/judgments")
+async def judgments(thread_id: UUID, request: JudgmentDecisions, user_id: CurrentUserId):
+    return await decide_judgments(str(thread_id), user_id, request.decisions)

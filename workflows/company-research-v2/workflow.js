@@ -1,5 +1,6 @@
-export const meta = { name: 'company-research-v2', description: 'SEC point-in-time company research: programs collect, calculate and seal; three evidence analysts write the narrative in parallel' }
+export const meta = { name: 'company-research-v2', description: 'SEC point-in-time company research: programs collect, calculate, compare and seal; evidence analysts write the narrative, core judgments and judgment reviews in parallel' }
 
+const SOURCES = { type: 'array', minItems: 1, maxItems: 6, items: { type: 'string', minLength: 1 } }
 const CLAIMS = {
   type: 'object',
   properties: {
@@ -8,31 +9,55 @@ const CLAIMS = {
       maxItems: 12,
       items: {
         type: 'object',
-        properties: {
-          text: { type: 'string', minLength: 1, maxLength: 600 },
-          sources: { type: 'array', minItems: 1, maxItems: 6, items: { type: 'string', minLength: 1 } },
-        },
+        properties: { text: { type: 'string', minLength: 1, maxLength: 600 }, sources: SOURCES },
         required: ['text', 'sources'],
       },
     },
   },
   required: ['claims'],
 }
+const JUDGMENTS = {
+  type: 'object',
+  properties: {
+    judgments: {
+      type: 'array',
+      maxItems: 5,
+      items: {
+        type: 'object',
+        properties: { statement: { type: 'string', minLength: 1, maxLength: 400 }, sources: SOURCES },
+        required: ['statement', 'sources'],
+      },
+    },
+  },
+  required: ['judgments'],
+}
+const REVIEW = {
+  type: 'object',
+  properties: {
+    verdict: { type: 'string', enum: ['support', 'weaken', 'mixed', 'insufficient'] },
+    reason: { type: 'string', minLength: 1, maxLength: 800 },
+    proposed_statement: { type: 'string', maxLength: 400 },
+    sources: { type: 'array', maxItems: 6, items: { type: 'string', minLength: 1 } },
+  },
+  required: ['verdict', 'reason', 'sources'],
+}
 
-const TASKS = {
+const SECTIONS = {
   business: {
     label: 'Business',
     ask: 'Describe what the company does: segments, products and services, customers, geography and business model, as stated in the latest annual filing. Read the "business" section first; use "mdna" for segment detail. 4-8 claims.',
   },
   trends: {
     label: 'Financial trends',
-    ask: 'Explain the multi-year financial trends: revenue growth, margins, cash flow and capex, balance sheet. Base the numbers on metrics.json and observations.json (cite observation source_ids), and the explanations on "mdna" paragraphs. Do not compute new numbers. 4-8 claims.',
+    ask: 'Explain the financial trends: multi-year revenue growth, margins, cash flow and capex, balance sheet, and the recent quarters in quarters.json. Base numbers on metrics.json, observations.json and quarters.json (cite their source IDs), and explanations on "mdna" paragraphs. Do not compute new numbers. 4-8 claims.',
   },
   risks: {
     label: 'Risks',
     ask: 'Summarize the most material risks disclosed in the "risk" section and any risk visible in the financial data (for example rising liabilities or falling cash conversion). 4-8 claims.',
   },
 }
+
+const CITE = 'Write in Simplified Chinese. Cite only IDs that exist in the folder: paragraph IDs from evidence/*.json, source_ids from observations.json or quarters.json, or accession numbers from sources.json.'
 
 phase('Prepare data')
 const collected = await research('collect')
@@ -44,26 +69,64 @@ if (prepared.state === 'blocked') {
 }
 
 phase('Write analysis')
-const focus = prepared.focus ? ` The user's research focus: "${prepared.focus}". Give it weight where the evidence allows.` : ''
-const sections = Object.keys(TASKS)
-const drafts = await parallel(sections.map((section) => () => agent(
-  `Research folder: ${root}. Company: ${prepared.company || 'see snapshot.json'}; as-of date ${prepared.as_of}.${focus}\n` +
-  `Task (${section}): ${TASKS[section].ask}\n` +
-  'Write every claim in Simplified Chinese. Each claim cites one or more IDs that exist in the folder: paragraph IDs from evidence/*.json, observation source_ids, or accession numbers from sources.json. ' +
-  'Return {"claims": [{"text": "...", "sources": ["..."]}]}.',
-  { agentType: 'sec-analyst', label: TASKS[section].label, schema: CLAIMS },
-)))
+const context = `Research folder: ${root}. Company: ${prepared.company || 'see snapshot.json'}; as-of date ${prepared.as_of}.` +
+  (prepared.focus ? ` The user's research focus: "${prepared.focus}"; give it weight where the evidence allows.` : '')
+const reviewing = Boolean(prepared.base_thread_id)
+const baseJudgments = prepared.base_judgments || []
 
+const tasks = Object.keys(SECTIONS).map((section) => () => agent(
+  `${context}\nTask (${section}): ${SECTIONS[section].ask}\n${CITE}\nReturn {"claims": [{"text": "...", "sources": ["..."]}]}.`,
+  { agentType: 'sec-analyst', label: SECTIONS[section].label, schema: CLAIMS },
+))
+if (reviewing) {
+  tasks.push(() => agent(
+    `${context}\nThis version reviews an earlier version of the same research. comparison.json lists the filings that are new since the base cutoff, restated values, new periods and items that cannot be compared.\n` +
+    'Task (changes): summarize what changed since the base version and why it matters: the new filings, the most significant new-period figures and any restatement. 3-6 claims.\n' +
+    `${CITE}\nReturn {"claims": [{"text": "...", "sources": ["..."]}]}.`,
+    { agentType: 'sec-analyst', label: 'Changes since base', schema: CLAIMS },
+  ))
+}
+if (!reviewing || baseJudgments.length === 0) {
+  tasks.push(() => agent(
+    `${context}\nTask (core judgments): state the 3-5 core investment-research judgments the evidence supports about this company — durable claims about its business quality, growth, profitability, cash generation or risk that a later filing could confirm or contradict. Each is one sentence, specific and testable, with citations.\n` +
+    `${CITE}\nReturn {"judgments": [{"statement": "...", "sources": ["..."]}]}.`,
+    { agentType: 'sec-analyst', label: 'Core judgments', schema: JUDGMENTS },
+  ))
+}
+for (const judgment of reviewing ? baseJudgments.slice(0, 8) : []) {
+  tasks.push(() => agent(
+    `${context}\nThis version reviews an earlier version. comparison.json lists what changed since the base cutoff.\n` +
+    `Task (judgment review ${judgment.id}): test this earlier judgment against the evidence now available, especially the new filings: "${judgment.statement}".\n` +
+    'Give a verdict: "support" (new evidence confirms it), "weaken" (new evidence contradicts part of it), "mixed" (evidence points both ways) or "insufficient" (nothing new bears on it). Explain the reason in one or two sentences. If the verdict is weaken or mixed, propose a revised statement in proposed_statement; otherwise repeat the original.\n' +
+    `${CITE}\nReturn {"verdict": "...", "reason": "...", "proposed_statement": "...", "sources": ["..."]}.`,
+    { agentType: 'sec-analyst', label: `Review ${judgment.id}`, schema: REVIEW },
+  ))
+}
+
+const results = await parallel(tasks)
 const analysis = {}
-sections.forEach((section, i) => { if (drafts[i] && Array.isArray(drafts[i].claims)) analysis[section] = drafts[i].claims })
+const sectionNames = Object.keys(SECTIONS).concat(reviewing ? ['changes'] : [])
+sectionNames.forEach((section, i) => { if (results[i] && Array.isArray(results[i].claims)) analysis[section] = results[i].claims })
+let next = sectionNames.length
+const judgments = { candidates: [], reviews: [] }
+if (!reviewing || baseJudgments.length === 0) {
+  const proposed = results[next++]
+  if (proposed && Array.isArray(proposed.judgments)) judgments.candidates = proposed.judgments
+}
+for (const judgment of reviewing ? baseJudgments.slice(0, 8) : []) {
+  const review = results[next++]
+  if (review) judgments.reviews.push({ ...review, base_id: judgment.id })
+}
 
 phase('Seal delivery')
-const sealed = await research('finalize', { analysis })
+const sealed = await research('finalize', { analysis, judgments })
 return {
   status: sealed.state,
   errors: sealed.errors,
   gaps: sealed.gaps,
   claims: sealed.claims,
+  judgments: sealed.judgments,
   dropped: sealed.dropped,
+  comparison: prepared.comparison,
   timings_s: { collect: collected.wall_s, prepare: prepared.wall_s, finalize: sealed.wall_s },
 }

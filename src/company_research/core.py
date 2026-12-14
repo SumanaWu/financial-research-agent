@@ -219,6 +219,8 @@ def validate_bundle(spec, observations, rows):
 
 
 ANALYSIS_SECTIONS = ("business", "trends", "risks")
+# Written only for a review of a base version.
+OPTIONAL_SECTIONS = ("changes",)
 
 
 def allowed_references(observations, sources, evidence_ids=()):
@@ -245,8 +247,10 @@ def claim_is_supported(claim, allowed):
 def filter_analysis(analysis, allowed):
     """Keep only claims whose every reference exists; count what was dropped."""
     kept, dropped = {}, 0
-    for section in ANALYSIS_SECTIONS:
+    for section in ANALYSIS_SECTIONS + OPTIONAL_SECTIONS:
         claims = analysis.get(section) if isinstance(analysis, dict) else None
+        if section in OPTIONAL_SECTIONS and claims is None:
+            continue
         if not isinstance(claims, list):
             kept[section] = []
             continue
@@ -266,7 +270,7 @@ def validate_analysis(analysis, observations, sources, evidence_ids=()):
     errors = []
     if not isinstance(analysis, dict):
         return ["invalid_analysis_shape"]
-    for section in ANALYSIS_SECTIONS:
+    for section in ANALYSIS_SECTIONS + OPTIONAL_SECTIONS:
         claims = analysis.get(section, [])
         if not isinstance(claims, list) or len(claims) > 100:
             errors.append("invalid_analysis_section:" + section)
@@ -545,3 +549,94 @@ def quarter_source_ids(series):
         for value in quarter["values"].values()
         for source in value["sources"]
     }
+
+
+VERDICTS = ("support", "weaken", "mixed", "insufficient")
+
+
+def _refs(value, allowed):
+    return isinstance(value, list) and all(isinstance(r, str) and r in allowed for r in value)
+
+
+def filter_judgments(candidates, reviews, allowed, base_judgments=()):
+    """Core-judgment candidates and reviews of base judgments, citation-checked.
+
+    Returns (items, dropped). Candidates get ids J<n> numbered after the base
+    judgments, reviews R1.. in order;
+    a review names the base judgment it reviews by ``base_id``.
+    """
+    items, dropped = [], 0
+    # New ids continue after the base set so a confirmed set never repeats one.
+    taken = [int(j["id"][1:]) for j in base_judgments or [] if str(j.get("id", ""))[1:].isdigit()]
+    offset = max(taken, default=0)
+    for candidate in (candidates or [])[:8]:
+        statement = candidate.get("statement") if isinstance(candidate, dict) else None
+        sources = candidate.get("sources") if isinstance(candidate, dict) else None
+        if isinstance(statement, str) and statement.strip() and sources and _refs(sources, allowed):
+            items.append(
+                {
+                    "id": f"J{offset + len([i for i in items if i['kind'] == 'new']) + 1}",
+                    "kind": "new",
+                    "statement": statement.strip(),
+                    "sources": list(dict.fromkeys(sources)),
+                }
+            )
+        else:
+            dropped += 1
+    known = {j["id"]: j for j in base_judgments or []}
+    for review in (reviews or [])[:12]:
+        if not isinstance(review, dict) or review.get("base_id") not in known:
+            dropped += 1
+            continue
+        verdict, sources = review.get("verdict"), review.get("sources") or []
+        if verdict not in VERDICTS or not _refs(sources, allowed) or (verdict != "insufficient" and not sources):
+            dropped += 1
+            continue
+        base = known[review["base_id"]]
+        proposed = review.get("proposed_statement")
+        items.append(
+            {
+                "id": f"R{len([i for i in items if i['kind'] == 'review']) + 1}",
+                "kind": "review",
+                "base_id": base["id"],
+                "statement": base["statement"],
+                "verdict": verdict,
+                "reason": str(review.get("reason") or "")[:1200],
+                "proposed_statement": proposed.strip() if isinstance(proposed, str) and proposed.strip() else base["statement"],
+                "sources": list(dict.fromkeys(sources)),
+            }
+        )
+    return items, dropped
+
+
+def confirmed_judgments(items, decisions, base_judgments=()):
+    """The formal judgment set a version carries once the user has decided.
+
+    A new candidate becomes a judgment when adopted. A review keeps its base
+    judgment: adopted, the suggestion's wording and evidence replace it;
+    rejected, the old wording and evidence stay. A base judgment no review
+    reached carries over unchanged. Undecided items carry nothing yet.
+    """
+    base = {j["id"]: j for j in base_judgments or [] if isinstance(j, dict) and j.get("id")}
+    reviewed = {item["base_id"] for item in items if item["kind"] == "review"}
+    confirmed = [
+        {"id": j["id"], "statement": j["statement"], "sources": list(j.get("sources") or [])}
+        for key, j in base.items()
+        if key not in reviewed
+    ]
+    for item in items:
+        decision = decisions.get(item["id"])
+        if item["kind"] == "new" and decision == "adopted":
+            confirmed.append({"id": item["id"], "statement": item["statement"], "sources": item["sources"]})
+        elif item["kind"] == "review" and decision in ("adopted", "rejected"):
+            previous = base.get(item["base_id"]) or {}
+            adopted = decision == "adopted"
+            confirmed.append(
+                {
+                    "id": item["base_id"],
+                    "statement": item["proposed_statement"] if adopted else item["statement"],
+                    "sources": item["sources"] if adopted else list(previous.get("sources") or []),
+                    "verdict": item["verdict"],
+                }
+            )
+    return confirmed

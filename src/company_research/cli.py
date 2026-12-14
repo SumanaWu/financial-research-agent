@@ -15,14 +15,17 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+from .compare import compare
 from .core import (
     ANALYSIS_SECTIONS,
+    OPTIONAL_SECTIONS,
     ResearchRequest,
     allowed_references,
     calculate,
     cutoff,
     digest,
     filter_analysis,
+    filter_judgments,
     fold_delivery,
     quarter_source_ids,
     quarterly_series,
@@ -399,6 +402,9 @@ def build(root, *, preserve_workbook=False):
                 legacy.append(
                     [item["end"], item["metric"], item["value"], item["source_id"]]
                 )
+        comparison = load_comparison(root)
+        if comparison is not None:
+            changes_sheet(wb, comparison)
         ws = wb.create_sheet("Checks")
         ws.append(["State", checks["state"]])
         for gap in checks["gaps"]:
@@ -584,11 +590,16 @@ def build(root, *, preserve_workbook=False):
             )
             + "</p>"
         )
-    for section, label in [
-        ("business", "业务分析"),
-        ("trends", "财务趋势"),
-        ("risks", "风险"),
-    ]:
+    comparison = load_comparison(root)
+    if comparison is not None:
+        body += render_comparison(comparison, esc)
+    judgments = load_judgments(root)
+    sections = [("business", "业务分析"), ("trends", "财务趋势"), ("risks", "风险")]
+    if "changes" in analysis:
+        sections.insert(0, ("changes", "本次变化摘要"))
+    if judgments is not None:
+        body += render_judgments(judgments, citation_urls, esc)
+    for section, label in sections:
         body += "<h2>" + label + "</h2>"
         for claim in analysis.get(section, []):
             body += (
@@ -625,6 +636,126 @@ def build(root, *, preserve_workbook=False):
     )
     seal(root)
     return checks
+
+
+def load_judgments(root):
+    path = root / "judgments.json"
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+VERDICT_NAMES = {"support": "支持", "weaken": "削弱", "mixed": "混合", "insufficient": "证据不足"}
+
+
+def render_judgments(judgments, citation_urls, esc):
+    def cites(refs):
+        return ", ".join(
+            f'<a href="{esc(citation_urls.get(r, ""), quote=True)}">{esc(r)}</a>' for r in refs
+        )
+
+    items = judgments["items"]
+    out = "<h2>核心判断</h2>"
+    if not items:
+        return out + "<p>本次没有形成有证据支持的核心判断。</p>"
+    out += "<p>以下为 Agent 提出的建议，需你在结果卡片中逐条采纳后才成为正式判断。</p><ol>"
+    for item in items:
+        if item["kind"] == "new":
+            out += f"<li>{esc(item['statement'])} [{cites(item['sources'])}]</li>"
+        else:
+            out += (
+                f"<li><b>{VERDICT_NAMES[item['verdict']]}</b> · 原判断：{esc(item['statement'])}"
+                f"<br>理由：{esc(item['reason'])} [{cites(item['sources'])}]"
+            )
+            if item["proposed_statement"] != item["statement"]:
+                out += f"<br>建议改为：{esc(item['proposed_statement'])}"
+            out += "</li>"
+    return out + "</ol>"
+
+
+def load_comparison(root):
+    path = root / "comparison.json"
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+CHANGE_KINDS = {"revision": "修订", "new_period": "新期间", "incomparable": "不可比"}
+HEADLINE_NAMES = {
+    "revenue": "营业收入",
+    "net_income": "净利润",
+    "operating_cashflow": "经营现金流",
+    "free_cashflow": "自由现金流",
+    "net_margin": "净利率",
+    "revenue_growth": "收入增长率",
+    "debt_ratio": "资产负债率",
+    "cash_conversion": "现金流转化率",
+}
+_RATIOS = {"net_margin", "revenue_growth", "debt_ratio", "cash_conversion"}
+
+
+def _fmt(key, value):
+    if value is None:
+        return "缺失"
+    return f"{value:.2%}" if key in _RATIOS else f"{value / 1e6:,.2f}"
+
+
+def changes_sheet(wb, comparison):
+    ws = wb.create_sheet("Changes")
+    ws.append(["Kind", "Scope", "Metric", "Period", "Base value", "New value", "Sources / reason"])
+    for change in comparison["changes"]:
+        ws.append(
+            [
+                change["kind"],
+                change["scope"],
+                change["metric"],
+                change["end"],
+                change.get("from"),
+                change.get("to"),
+                change.get("reason") or "\n".join(change.get("sources", [])),
+            ]
+        )
+    ws.append([])
+    ws.append(["New filing", "Form", "Report date", "Accepted", "URL"])
+    for filing in comparison["new_filings"]:
+        ws.append([filing["id"], filing["form"], filing["report_date"], filing["accepted"], filing["url"]])
+    return ws
+
+
+def render_comparison(comparison, esc):
+    base = comparison["base"]
+    summary = comparison["summary"]
+    out = (
+        f"<h2>新旧对照（基准：截止 {esc(str(base.get('as_of')))} 的版本）</h2>"
+        f"<p>新增申报 {summary['new_filings']} 份；数值修订 {summary['revisions']} 项；"
+        f"新期间数值 {summary['new_periods']} 项；不可比项目 {summary['incomparable']} 项。</p>"
+    )
+    if comparison["new_filings"]:
+        out += "<p>新增申报：</p><ul>" + "".join(
+            f'<li><a href="{esc(f["url"] or "", quote=True)}">{esc(f["form"] or "")} {esc(f["id"])}</a>'
+            f"（报告期 {esc(str(f['report_date']))}，SEC 接受时间 {esc(str(f['accepted']))}）</li>"
+            for f in comparison["new_filings"]
+        ) + "</ul>"
+    headline = comparison["headline"]
+    out += (
+        f"<table><tr><th>最新财年指标</th><th>基准版本（{esc(str(headline['base_period']))}）</th>"
+        f"<th>本版本（{esc(str(headline['period']))}）</th></tr>"
+    )
+    for key, label in HEADLINE_NAMES.items():
+        value = headline["values"].get(key, {})
+        out += f"<tr><th>{label}</th><td>{_fmt(key, value.get('from'))}</td><td>{_fmt(key, value.get('to'))}</td></tr>"
+    out += "</table>"
+    listed = [c for c in comparison["changes"] if c["kind"] != "new_period"][:60]
+    if listed:
+        out += "<p>修订与不可比项目：</p><ul>"
+        for change in listed:
+            name = QUARTER_NAMES.get(change["metric"], change["metric"])
+            text = f"{CHANGE_KINDS[change['kind']]} · {name} · {change['end']}（{'年度' if change['scope'] == 'annual' else '季度'}）"
+            if "from" in change and change.get("from") is not None:
+                text += f"：{change['from']:,}"
+                if change.get("to") is not None:
+                    text += f" → {change['to']:,}"
+            if change.get("reason"):
+                text += f"；{change['reason']}"
+            out += "<li>" + esc(text) + "</li>"
+        out += "</ul>"
+    return out
 
 
 QUARTER_NAMES = {
@@ -743,10 +874,12 @@ def check_workbook(root, scripts):
     return result
 
 
-def prepare(root, *, xlsx_scripts=None):
-    """Deterministic preparation: metrics, report, workbook check, evidence pack."""
+def prepare(root, *, xlsx_scripts=None, base_root=None):
+    """Deterministic preparation: evidence pack, old-vs-new comparison against a
+    base version, metrics, report, workbook recalculation and audit."""
     started = time.monotonic()
     evidence = build_evidence(root)
+    comparison = compare(root, Path(base_root)) if base_root else None
     checks = build(root)
     workbook = check_workbook(root, xlsx_scripts)
     checks = build(root, preserve_workbook=True)
@@ -762,6 +895,7 @@ def prepare(root, *, xlsx_scripts=None):
         "gaps": checks["gaps"],
         "evidence": evidence,
         "workbook": {k: workbook.get(k) for k in ("recalc", "engine", "total_formulas", "total_errors", "audit")},
+        "comparison": comparison["summary"] if comparison else None,
         "duration_s": round(time.monotonic() - started, 1),
     }
 
@@ -773,14 +907,30 @@ def finalize(root):
     sources = json.loads((root / "sources.json").read_text())
     allowed = analysis_references(root, observations, sources)
     drafts, missing = {}, []
-    for section in ANALYSIS_SECTIONS:
+    for section in ANALYSIS_SECTIONS + OPTIONAL_SECTIONS:
         path = root / "analysis" / f"{section}.json"
         data = json.loads(path.read_text()) if path.is_file() else None
         claims = data.get("claims") if isinstance(data, dict) else None
+        if section in OPTIONAL_SECTIONS:
+            if isinstance(claims, list):
+                drafts[section] = claims
+            continue
         if not isinstance(claims, list):
             missing.append(section)
             claims = []
         drafts[section] = claims
+    judgment_draft = root / "analysis" / "judgments.json"
+    if judgment_draft.is_file():
+        draft = json.loads(judgment_draft.read_text())
+        base_file = root / "analysis" / "base_judgments.json"
+        base_judgments = json.loads(base_file.read_text()) if base_file.is_file() else []
+        items, judgment_dropped = filter_judgments(
+            draft.get("candidates"), draft.get("reviews"), allowed, base_judgments
+        )
+        write(
+            root / "judgments.json",
+            {"items": items, "dropped": judgment_dropped, "base_judgments": base_judgments},
+        )
     if len(missing) == len(ANALYSIS_SECTIONS) and (root / "analysis.json").exists():
         # No new drafts: keep the reviewed narrative already in place.
         kept = json.loads((root / "analysis.json").read_text())
@@ -795,7 +945,8 @@ def finalize(root):
         "state": checks["state"],
         "errors": checks["errors"],
         "gaps": checks["gaps"],
-        "claims": {s: len(kept.get(s, [])) for s in ANALYSIS_SECTIONS},
+        "claims": {s: len(kept.get(s, [])) for s in ANALYSIS_SECTIONS + OPTIONAL_SECTIONS if s in kept},
+        "judgments": len(load_judgments(root)["items"]) if load_judgments(root) else 0,
         "dropped": kept.get("dropped", 0),
         "duration_s": round(time.monotonic() - started, 1),
     }
@@ -813,6 +964,7 @@ def main():
     parser.add_argument("--identity")
     parser.add_argument("--identity-file")
     parser.add_argument("--xlsx-scripts")
+    parser.add_argument("--base-root")
     args = parser.parse_args()
     root = Path(args.root)
     if args.action == "collect":
@@ -827,7 +979,12 @@ def main():
             spec = ResearchRequest(**json.loads((root / "scope.json").read_text()))
         print(json.dumps(collect(spec, root, identity), ensure_ascii=False))
     elif args.action == "prepare":
-        print(json.dumps(prepare(root, xlsx_scripts=args.xlsx_scripts), ensure_ascii=False))
+        print(
+            json.dumps(
+                prepare(root, xlsx_scripts=args.xlsx_scripts, base_root=args.base_root),
+                ensure_ascii=False,
+            )
+        )
     elif args.action == "finalize":
         print(json.dumps(finalize(root), ensure_ascii=False))
     elif args.action == "render":

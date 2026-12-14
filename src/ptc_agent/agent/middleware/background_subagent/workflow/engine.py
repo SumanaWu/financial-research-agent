@@ -439,6 +439,17 @@ def _install_stop_aware_interrupt(
         )
 
 
+def _envelope(response: dict[str, Any]) -> str:
+    """Hand a host response to the VM as JSON text, parsed by the prelude.
+
+    The native object marshaller rejects empty strings nested in a returned
+    value and leaves the awaiting promise unresolved, which surfaces as a
+    DeadlockError far from the cause; a research result with no focus, or a
+    child's empty field, is enough to hit it. JSON text has no such hole.
+    """
+    return json.dumps(response, ensure_ascii=False, default=str)
+
+
 async def run_workflow_script(
     script: str,
     args: Any,
@@ -462,34 +473,36 @@ async def run_workflow_script(
             )
             try:
                 result = await asyncio.wrap_future(future)
-                return {"ok": True, "value": result}
+                return _envelope({"ok": True, "value": result})
             except asyncio.CancelledError:
                 future.cancel()
                 raise
             except WorkflowHostError as error:
-                return {
+                return _envelope({
                     "ok": False,
                     "error": str(error),
                     "usage": isinstance(error, WorkflowUsageError),
-                }
+                })
 
         async def _host_research(action: str, opts: dict[str, Any] | None = None) -> Any:
             run = getattr(host, "research", None)
             if run is None:
-                return {"ok": False, "error": "research() is unavailable in this run", "usage": True}
+                return _envelope(
+                    {"ok": False, "error": "research() is unavailable in this run", "usage": True}
+                )
             future = asyncio.run_coroutine_threadsafe(run(str(action), opts or {}), server_loop)
             try:
                 result = await asyncio.wrap_future(future)
-                return {"ok": True, "value": result}
+                return _envelope({"ok": True, "value": result})
             except asyncio.CancelledError:
                 future.cancel()
                 raise
             except WorkflowHostError as error:
-                return {
+                return _envelope({
                     "ok": False,
                     "error": str(error),
                     "usage": isinstance(error, WorkflowUsageError),
-                }
+                })
 
         def _host_phase(title: Any) -> None:
             host.phase(str(title)[:_HOST_TEXT_LIMIT])
