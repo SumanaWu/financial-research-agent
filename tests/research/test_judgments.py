@@ -91,3 +91,13 @@ def test_finalize_writes_judgments_and_reports_them(tmp_path):
     assert saved["dropped"] == 1 and saved["items"][0]["id"] == "J1"
     assert "Competition pressures margins." in (tmp_path / "report.html").read_text()
     assert "judgments.json" in json.loads((tmp_path / "manifest.json").read_text())
+
+
+def test_a_supported_judgment_keeps_its_wording():
+    items, _ = filter_judgments(
+        [],
+        [{"base_id": "J1", "verdict": "support", "reason": "Holds.", "proposed_statement": "Services grow fast", "sources": [f"{ACC}#mdna-p1"]}],
+        ALLOWED,
+        BASE,
+    )
+    assert items[0]["proposed_statement"] == "Services grow fast."

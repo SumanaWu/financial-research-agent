@@ -113,7 +113,9 @@
         "incomparable": "不可比"
       },
       "baseColumn": "上一版 {{period}}",
-      "nowColumn": "本版 {{period}}"
+      "nowColumn": "本版 {{period}}",
+      "newPeriodsTitle": "新增期间的数值",
+      "annualUnchanged": "年度核心指标没有变化。"
     },
     "verdict": {
       "support": "得到支持",

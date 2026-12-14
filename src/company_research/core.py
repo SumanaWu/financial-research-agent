@@ -602,7 +602,10 @@ def filter_judgments(candidates, reviews, allowed, base_judgments=()):
                 "statement": base["statement"],
                 "verdict": verdict,
                 "reason": str(review.get("reason") or "")[:1200],
-                "proposed_statement": proposed.strip() if isinstance(proposed, str) and proposed.strip() else base["statement"],
+                # Only a weakened or mixed judgment gets new wording; a supported one stays as it was.
+                "proposed_statement": proposed.strip()
+                if verdict in ("weaken", "mixed") and isinstance(proposed, str) and proposed.strip()
+                else base["statement"],
                 "sources": list(dict.fromkeys(sources)),
             }
         )

@@ -116,6 +116,12 @@ function Comparison({ comparison }: { comparison: ResearchComparison }) {
   const summary = comparison.summary;
   const value = (n: number | null | undefined, metric?: string) => (n === null || n === undefined ? '—' : metric && RATIOS.has(metric) ? percent(n, locale) : compactNumber(n, locale));
   const metricName = (metric: string) => t(`companyResearch.metric.${metric}`, { defaultValue: metric });
+  // A quarterly filing changes no annual figure; lead with what is new instead.
+  const newPeriods = comparison.changes.filter(c => c.kind === 'new_period');
+  const periodLabels = [...new Set(newPeriods.map(c => c.label ?? c.end))].slice(-4);
+  const periodMetrics = [...new Set(newPeriods.filter(c => periodLabels.includes(c.label ?? c.end)).map(c => c.metric))];
+  const headlineMoved = Object.values(comparison.headline.values ?? {}).some(pair => pair.from !== pair.to)
+    || comparison.headline.base_period !== comparison.headline.period;
   return (
     <div className="space-y-4">
       <p className="text-sm text-(--color-text-secondary)">{t('companyResearch.compare.since', { date: comparison.base_as_of ?? '—' })}</p>
@@ -127,7 +133,28 @@ function Comparison({ comparison }: { comparison: ResearchComparison }) {
           </div>
         ))}
       </div>
-      {comparison.headline.values && (
+      {newPeriods.length > 0 && (
+        <div className="overflow-x-auto">
+          <p className="mb-1 text-xs text-(--color-text-tertiary)">{t('companyResearch.compare.newPeriodsTitle')}</p>
+          <table className="w-full text-sm">
+            <thead className="text-xs text-(--color-text-tertiary)">
+              <tr><th className="py-1 text-left font-normal">{t('companyResearch.compare.metric')}</th>{periodLabels.map(label => <th key={label} className="py-1 text-right font-normal">{label}</th>)}</tr>
+            </thead>
+            <tbody className="tabular-nums">
+              {periodMetrics.map(metric => (
+                <tr key={metric} className="border-t border-(--color-border-subtle)">
+                  <td className="py-1.5 text-(--color-text-secondary)">{metricName(metric)}</td>
+                  {periodLabels.map(label => {
+                    const change = newPeriods.find(c => c.metric === metric && (c.label ?? c.end) === label);
+                    return <td key={label} className="py-1.5 text-right font-medium">{value(change?.to, metric)}</td>;
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {comparison.headline.values && headlineMoved && (
         <table className="w-full text-sm">
           <thead className="text-xs text-(--color-text-tertiary)">
             <tr><th className="py-1 text-left font-normal">{t('companyResearch.compare.metric')}</th><th className="py-1 text-right font-normal">{t('companyResearch.compare.baseColumn', { period: comparison.headline.base_period ?? '' })}</th><th className="py-1 text-right font-normal">{t('companyResearch.compare.nowColumn', { period: comparison.headline.period ?? '' })}</th></tr>
@@ -139,6 +166,7 @@ function Comparison({ comparison }: { comparison: ResearchComparison }) {
           </tbody>
         </table>
       )}
+      {comparison.headline.values && !headlineMoved && <p className="text-xs text-(--color-text-tertiary)">{t('companyResearch.compare.annualUnchanged')}</p>}
       {comparison.changes.length > 0 && (
         <details className="group">
           <summary className="cursor-pointer text-sm text-(--color-text-secondary) hover:text-(--color-text-primary)">{t('companyResearch.compare.details', { count: comparison.changes.length })}</summary>
@@ -161,7 +189,7 @@ function Comparison({ comparison }: { comparison: ResearchComparison }) {
 function JudgmentCard({ item, decision, busy, onDecide }: { item: JudgmentItem; decision?: Decision; busy: boolean; onDecide: (d: Decision | null) => void }) {
   const { t } = useTranslation();
   const review = item.kind === 'review';
-  const changed = review && item.proposed_statement && item.proposed_statement !== item.statement;
+  const changed = review && (item.verdict === 'weaken' || item.verdict === 'mixed') && item.proposed_statement && item.proposed_statement !== item.statement;
   return (
     <li className={cn('rounded-lg border p-3 transition-colors', decision === 'adopted' ? 'border-(--color-success)/50' : decision === 'rejected' ? 'border-(--color-border-subtle) opacity-70' : 'border-(--color-border-default)')}>
       <div className="mb-1.5 flex flex-wrap items-center gap-2 text-xs">

@@ -113,7 +113,9 @@
         "incomparable": "Not comparable"
       },
       "baseColumn": "Previous {{period}}",
-      "nowColumn": "This version {{period}}"
+      "nowColumn": "This version {{period}}",
+      "newPeriodsTitle": "Values for the new periods",
+      "annualUnchanged": "Annual headline figures are unchanged."
     },
     "verdict": {
       "support": "Supported",
