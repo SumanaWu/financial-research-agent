@@ -127,12 +127,33 @@ async def create_thread_endpoint(
     # since the first message may be no words of the user's at all. Else the
     # same stamp ensure_thread_exists would apply, which is also the CAS
     # expectation the title generator swaps against.
+    research_metadata = None
     if request.company_research:
         from src.company_research.core import cutoff
         from datetime import datetime, timezone
         request.company_research.cutoff_at = min(
             cutoff(request.company_research), datetime.now(timezone.utc)
         )
+        research_metadata = {
+            "company_research": request.company_research.model_dump(mode="json")
+        }
+        identity = request.company_research_identity
+        if request.company_research_base:
+            from src.server.services.company_research import base_research_scope
+
+            base = await base_research_scope(
+                request.company_research_base,
+                x_user_id,
+                workspace_id=str(workspace_id),
+                spec=request.company_research,
+            )
+            research_metadata["company_research_base"] = base["thread_id"]
+            research_metadata["company_research_version"] = base["version"] + 1
+            identity = identity or base.get("identity")
+        else:
+            research_metadata["company_research_version"] = 1
+        if identity:
+            research_metadata["company_research_identity"] = identity.strip()
     named_title = request.title
     title_stamp = named_title if named_title is not None else stamped_title(request.first_query)
 
@@ -144,7 +165,7 @@ async def create_thread_endpoint(
             current_status="completed",
             thread_index=None,
             title=title_stamp,
-            metadata={"company_research": request.company_research.model_dump(mode="json")} if request.company_research else None,
+            metadata=research_metadata,
             platform=request.platform,
             subagents_allowed=request.subagents_allowed,
             reasoning_effort=request.reasoning_effort,

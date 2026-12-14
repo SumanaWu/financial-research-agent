@@ -482,10 +482,31 @@ async def astream_ptc_workflow(
             # Persisted thread scope survives retry and browser reload.
             from src.server.database.conversation.threads_read import get_thread_by_id
             research_thread = await get_thread_by_id(thread_id)
-            research_spec = ((research_thread or {}).get("metadata") or {}).get("company_research")
+            research_meta = (research_thread or {}).get("metadata") or {}
+            research_spec = research_meta.get("company_research")
+            research_scope = None
             if research_spec:
                 query_metadata["company_research"] = research_spec
-                user_input += "\nCompany research scope (immutable): " + json.dumps(research_spec) + "\nUse the company-research skill. Keep all facts within the as_of cutoff. Output directory: research/" + thread_id
+                # Held server-side for the workflow's research() steps; the SEC
+                # identity never enters the conversation.
+                research_scope = {
+                    "spec": research_spec,
+                    "identity": research_meta.get("company_research_identity"),
+                    "base_thread_id": research_meta.get("company_research_base"),
+                    "version": research_meta.get("company_research_version") or 1,
+                }
+                user_input += (
+                    "\nCompany research scope (immutable): "
+                    + json.dumps(research_spec)
+                    + "\nUse the company-research skill. Output directory: research/"
+                    + thread_id
+                    + (
+                        "\nThis research reviews base version thread "
+                        + research_meta["company_research_base"]
+                        if research_meta.get("company_research_base")
+                        else ""
+                    )
+                )
 
 
             # Extract attachment and context metadata for display in history
@@ -843,6 +864,7 @@ async def astream_ptc_workflow(
             # recursion is handled by the outbox's ledger arbitration.
             disable_subagents=bool(request.disable_subagents),
             research_only=bool(query_metadata.get("company_research")),
+            research_scope=research_scope,
             operation_callback=None,
             # I2: the run's fenced session-bound saver when the WriterGuard
             # is active; the global pooled saver otherwise.
@@ -1172,6 +1194,8 @@ async def astream_ptc_workflow(
                 "token_callback": token_callback,
                 "run_handle": run_handle,
                 "artifact_hook": capture_artifacts,
+                # Only research turns re-check a research delivery at finalize.
+                "company_research": bool(query_metadata.get("company_research")),
             },
             completion_callback=on_background_workflow_complete,
             graph=ptc_graph,

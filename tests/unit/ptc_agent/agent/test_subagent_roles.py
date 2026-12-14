@@ -15,9 +15,9 @@ def _roster(registry: SubagentRegistry, role: str | None) -> list[str]:
     return [defn.name for defn in registry.get_enabled(ALL, role=role)]
 
 
-def test_the_chief_of_staff_roster_leaves_out_the_equity_analyst():
+def test_the_chief_of_staff_roster_leaves_out_the_analyst_only_subagents():
     assert _roster(SubagentRegistry(), "chief_of_staff") == [
-        name for name in ALL if name != "equity-analyst"
+        name for name in ALL if name not in ("equity-analyst", "sec-analyst")
     ]
 
 

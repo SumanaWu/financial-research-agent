@@ -86,6 +86,28 @@ BUILTIN_SUBAGENTS: dict[str, SubagentDefinition] = {
             "visualizations": True,
         },
     ),
+    "sec-analyst": SubagentDefinition(
+        name="sec-analyst",
+        description=(
+            "Company-research evidence reader. Reads one research folder's "
+            "SEC evidence pack, observations and metrics, and returns one "
+            "section of analysis (or one judgment review) as JSON whose every "
+            "claim cites paragraph or source IDs. Runs inside the "
+            "company-research workflow; it never fetches data, runs scripts "
+            "or edits deliverables."
+        ),
+        role_prompt_template="roles/sec_analyst.md.j2",
+        tools=["filesystem"],
+        connectors=False,
+        brokerages="off",
+        roles=frozenset({"analyst"}),
+        sections={
+            "workspace_paths": True,
+            "tool_guide": False,
+            "data_processing": False,
+            "visualizations": False,
+        },
+    ),
     "report-builder": SubagentDefinition(
         name="report-builder",
         description=(

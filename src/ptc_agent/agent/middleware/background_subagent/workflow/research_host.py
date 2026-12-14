@@ -1,0 +1,184 @@
+"""The ``research()`` workflow host function: fixed company-research program steps.
+
+A shipped company-research workflow calls ``research('collect')`` and friends
+instead of asking a model to type shell commands. The host owns every argument:
+the research folder comes from the thread, the SEC identity from the thread's
+server-side metadata, and only the actions below can run. A user-saved or
+inline script, or any thread without a research scope, gets a usage error.
+"""
+
+from __future__ import annotations
+
+import json
+import shlex
+import time
+from typing import Any
+
+from ptc_agent.agent.middleware.background_subagent.workflow.engine import (
+    WorkflowHostError,
+    WorkflowUsageError,
+)
+
+# Action -> sandbox timeout in seconds.
+RESEARCH_ACTIONS: dict[str, int] = {
+    "collect": 900,
+    "prepare": 600,
+    "compare": 300,
+    "finalize": 300,
+}
+ANALYSIS_SECTIONS = ("business", "trends", "risks")
+MAX_CLAIMS = 60
+MAX_CLAIM_CHARS = 2000
+MAX_REFS = 12
+_OUTPUT_TAIL = 800
+
+
+def research_root(thread_id: str) -> str:
+    return f"research/{thread_id}"
+
+
+def _clean_claims(value: Any) -> list[dict[str, Any]] | None:
+    """Shape-check one section; content checks happen in ``finalize``."""
+    if not isinstance(value, list):
+        return None
+    claims = []
+    for claim in value[:MAX_CLAIMS]:
+        if not isinstance(claim, dict):
+            continue
+        text, refs = claim.get("text"), claim.get("sources")
+        if not isinstance(text, str) or not isinstance(refs, list):
+            continue
+        claims.append(
+            {
+                "text": text[:MAX_CLAIM_CHARS],
+                "sources": [str(r)[:200] for r in refs[:MAX_REFS]],
+            }
+        )
+    return claims
+
+
+def _sandbox_paths(backend: Any, project: Any) -> tuple[str | None, str | None, str | None]:
+    """(workspace dir, PYTHONPATH, xlsx scripts dir) when a real sandbox backs the run."""
+    sandbox = getattr(backend, "sandbox", None)
+    if sandbox is None or not hasattr(sandbox, "workspace"):
+        return None, None, None
+    try:
+        layout = sandbox.workspace(project)
+        computer = sandbox.layout
+        pythonpath = ":".join(layout.pythonpath(computer))
+        return layout.workspace, pythonpath, f"{computer.skills}/xlsx/scripts"
+    except Exception:  # noqa: BLE001 - no sandbox layout means no paths
+        return None, None, None
+
+
+def build_command(
+    action: str,
+    root: str,
+    *,
+    workspace: str | None,
+    pythonpath: str | None,
+    xlsx_scripts: str | None,
+    base_root: str | None = None,
+) -> str:
+    parts = []
+    if workspace:
+        parts.append(f"cd {shlex.quote(workspace)}")
+    if pythonpath:
+        parts.append(f"export PYTHONPATH={shlex.quote(pythonpath)}${{PYTHONPATH:+:$PYTHONPATH}}")
+    argv = ["python3", "-m", "company_research.cli", action, "--root", root]
+    if action == "prepare" and xlsx_scripts:
+        argv += ["--xlsx-scripts", xlsx_scripts]
+    if action == "compare" and base_root:
+        argv += ["--base-root", base_root]
+    parts.append(" ".join(shlex.quote(a) for a in argv))
+    return " && ".join(parts)
+
+
+def parse_output(output: str) -> dict[str, Any] | None:
+    for line in reversed(output.strip().splitlines()):
+        line = line.strip()
+        if line.startswith("{"):
+            try:
+                value = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(value, dict):
+                return value
+    return None
+
+
+async def run_research_action(
+    *,
+    backend: Any,
+    project: Any,
+    source: str,
+    scope: dict[str, Any] | None,
+    thread_id: str,
+    action: str,
+    opts: dict[str, Any],
+) -> dict[str, Any]:
+    if scope is None or source != "builtin":
+        raise WorkflowUsageError(
+            "research() is only available to shipped workflows in a company-research thread"
+        )
+    if action not in RESEARCH_ACTIONS:
+        raise WorkflowUsageError(
+            f"research(action): unknown action '{action}'. "
+            f"Available: {', '.join(RESEARCH_ACTIONS)}"
+        )
+    root = research_root(thread_id)
+    base_thread = scope.get("base_thread_id")
+    if action == "compare" and not base_thread:
+        raise WorkflowUsageError("research('compare') needs a research thread started from a base version")
+
+    if action == "finalize":
+        analysis = opts.get("analysis")
+        if analysis is not None:
+            if not isinstance(analysis, dict):
+                raise WorkflowUsageError("research('finalize', {analysis}) must be an object of sections")
+            for section in ANALYSIS_SECTIONS:
+                claims = _clean_claims(analysis.get(section))
+                if claims is None:
+                    continue
+                ok = await backend.awrite_text(
+                    f"{root}/analysis/{section}.json",
+                    json.dumps({"claims": claims}, ensure_ascii=False, indent=1),
+                )
+                if ok is False:
+                    raise WorkflowHostError(f"Could not save the {section} analysis draft")
+
+    env = ""
+    if action == "collect":
+        # A cached snapshot needs no identity; a fresh download without one
+        # fails in the collector with a readable message.
+        identity = (scope.get("identity") or "").strip()
+        if identity:
+            env = f"SEC_IDENTITY={shlex.quote(identity)} "
+
+    workspace, pythonpath, xlsx_scripts = _sandbox_paths(backend, project)
+    command = build_command(
+        action,
+        root,
+        workspace=workspace,
+        pythonpath=pythonpath,
+        xlsx_scripts=xlsx_scripts,
+        base_root=research_root(base_thread) if base_thread else None,
+    )
+    if env:
+        # The identity rides in the environment of the last command only.
+        head, _, last = command.rpartition(" && ")
+        command = f"{head} && {env}{last}" if head else env + last
+
+    started = time.monotonic()
+    response = await backend.aexecute(command, timeout=RESEARCH_ACTIONS[action])
+    elapsed = round(time.monotonic() - started, 1)
+    output = getattr(response, "output", "") or ""
+    exit_code = getattr(response, "exit_code", 1)
+    result = parse_output(output)
+    if exit_code != 0 or result is None or "error" in result:
+        detail = (result or {}).get("error") or output.strip()[-_OUTPUT_TAIL:]
+        raise WorkflowHostError(f"research('{action}') failed (exit {exit_code}): {detail}")
+    result.setdefault("duration_s", elapsed)
+    result["wall_s"] = elapsed
+    result["root"] = root
+    return result

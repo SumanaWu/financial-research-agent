@@ -226,6 +226,7 @@ def create_run_workflow_tool(
     store: Any | None = None,
     user_id: str | None = None,
     prebuilt_workflows: PrebuiltWorkflowRegistry | None = None,
+    research_scope: dict[str, Any] | None = None,
 ) -> BaseTool:
     mw = dispatcher.middleware
     registry = dispatcher.registry
@@ -249,6 +250,14 @@ def create_run_workflow_tool(
         them would resolve the user's saved workflow to the shipped builtin of
         the same name and run a different script under that name.
         """
+        # The research pipeline is the shipped one, always: a saved script of
+        # the same name must not take over a research thread's workflow.
+        if (
+            prebuilt_workflows is not None
+            and name.startswith("company-research")
+            and prebuilt_workflows.get(name) is not None
+        ):
+            return prebuilt_workflows.get(name), "builtin"
         if store is not None and bound_user_id:
             item = await asyncio.wait_for(
                 store.aget(workflow_namespace(bound_user_id), workflow_key(name)),
@@ -547,6 +556,7 @@ def create_run_workflow_tool(
             base_configurable=configurable,
             caps=caps,
             project=current_project(),
+            research_scope=research_scope,
         )
         driver = WorkflowDriver(spec)
         try:

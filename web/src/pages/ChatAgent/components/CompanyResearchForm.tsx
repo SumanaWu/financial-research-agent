@@ -25,8 +25,8 @@ export default function CompanyResearchForm({ workspaceId }: { workspaceId: stri
         setCandidate(found[0]);
       } else {
         const spec = { cik: candidate.cik, as_of: asOf, focus };
-        const thread = await createThreadWithTitle({ workspaceId, firstQuery: '', title: `${candidate.ticker} · ${asOf}`, companyResearch: spec });
-        navigate(`/chat/t/${thread.thread_id}`, { state: { workspaceId, skills: ['company-research'], initialMessage: `Run company-research-v1 for ${JSON.stringify(spec)}. SEC access identity: ${identity}. Output root: research/${thread.thread_id}. Use only eligible evidence, list gaps, and produce report.html and research.xlsx.` } });
+        const thread = await createThreadWithTitle({ workspaceId, firstQuery: '', title: `${candidate.ticker} · ${asOf}`, companyResearch: spec, companyResearchIdentity: identity });
+        navigate(`/chat/t/${thread.thread_id}`, { state: { workspaceId, skills: ['company-research'], initialMessage: `Run company-research-v2 for ${candidate.name} (${candidate.ticker}, CIK ${candidate.cik}) as of ${asOf}.` } });
       }
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
     finally { setBusy(false); }

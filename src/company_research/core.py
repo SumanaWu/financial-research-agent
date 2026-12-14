@@ -218,13 +218,55 @@ def validate_bundle(spec, observations, rows):
     }
 
 
-def validate_analysis(analysis, observations, sources):
+ANALYSIS_SECTIONS = ("business", "trends", "risks")
+
+
+def allowed_references(observations, sources, evidence_ids=()):
+    return (
+        {o["source_id"] for o in observations}
+        | {s["id"] for s in sources}
+        | set(evidence_ids)
+    )
+
+
+def claim_is_supported(claim, allowed):
+    if not isinstance(claim, dict):
+        return False
+    text, refs = claim.get("text"), claim.get("sources")
+    return (
+        isinstance(text, str)
+        and bool(text.strip())
+        and isinstance(refs, list)
+        and bool(refs)
+        and all(isinstance(ref, str) and ref in allowed for ref in refs)
+    )
+
+
+def filter_analysis(analysis, allowed):
+    """Keep only claims whose every reference exists; count what was dropped."""
+    kept, dropped = {}, 0
+    for section in ANALYSIS_SECTIONS:
+        claims = analysis.get(section) if isinstance(analysis, dict) else None
+        if not isinstance(claims, list):
+            kept[section] = []
+            continue
+        good = [
+            {"text": c["text"].strip(), "sources": list(dict.fromkeys(c["sources"]))}
+            for c in claims[:100]
+            if claim_is_supported(c, allowed)
+        ]
+        dropped += len(claims) - len(good)
+        kept[section] = good
+    return kept, dropped
+
+
+def validate_analysis(analysis, observations, sources, evidence_ids=()):
     """Check reference integrity; textual support still needs a research review."""
-    allowed = {o["source_id"] for o in observations} | {s["id"] for s in sources}
+    allowed = allowed_references(observations, sources, evidence_ids)
     errors = []
     if not isinstance(analysis, dict):
         return ["invalid_analysis_shape"]
-    for section in ("business", "trends", "risks"):
+    for section in ANALYSIS_SECTIONS:
         claims = analysis.get(section, [])
         if not isinstance(claims, list) or len(claims) > 100:
             errors.append("invalid_analysis_section:" + section)
@@ -245,3 +287,24 @@ def validate_analysis(analysis, observations, sources):
             ):
                 errors.append("missing_evidence:" + section)
     return errors
+
+
+def fold_delivery(checks, *, workbook=None, analysis=None):
+    """Add workbook recalculation and narrative status to bundle checks."""
+    if workbook is not None:
+        if workbook.get("recalc") == "errors_found":
+            checks["errors"].append("workbook_formula_errors")
+        elif workbook.get("recalc") != "success":
+            checks["gaps"].append("Workbook recalculation not verified")
+    if analysis is None:
+        checks["gaps"].append("Narrative analysis not supplied")
+    elif isinstance(analysis, dict):
+        if analysis.get("dropped"):
+            checks["gaps"].append(
+                f"{analysis['dropped']} analysis claims removed: references not found"
+            )
+        for section in analysis.get("missing_sections") or []:
+            checks["gaps"].append("Analysis section unavailable:" + section)
+    if checks["errors"]:
+        checks["state"] = "invalid"
+    return checks

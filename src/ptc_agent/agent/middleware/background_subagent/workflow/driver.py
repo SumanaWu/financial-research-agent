@@ -95,6 +95,9 @@ class WorkflowRunSpec:
     # the driver's task may be created before the project is bound, and a task
     # only inherits the context that existed when it was created.
     project: ProjectContext | None = None
+    # A company-research thread's server-held scope (spec, SEC identity, base
+    # version). Only then, and only for a shipped script, does research() run.
+    research_scope: dict[str, Any] | None = None
 
 
 class WorkflowRunError(RuntimeError):
@@ -408,6 +411,31 @@ class WorkflowDriver:
 
     def log(self, message: str) -> None:
         self._emitter.log(message)
+
+    async def research(self, action: str, opts: dict[str, Any]) -> Any:
+        """Run one fixed company-research program step in the sandbox."""
+        from ptc_agent.agent.middleware.background_subagent.workflow.research_host import (
+            run_research_action,
+        )
+
+        self._emitter.log(f"[research] {action} started")
+        try:
+            result = await run_research_action(
+                backend=self.spec.backend,
+                project=self.spec.project,
+                source=self.spec.source,
+                scope=self.spec.research_scope,
+                thread_id=self.spec.thread_id,
+                action=action,
+                opts=opts,
+            )
+        except WorkflowHostError:
+            self._emitter.log(f"[research] {action} failed")
+            raise
+        self._emitter.log(
+            f"[research] {action} done in {result.get('wall_s')}s · state {result.get('state', '-')}"
+        )
+        return result
 
     async def agent(self, prompt: str, opts: dict[str, Any]) -> Any:
         """Dispatch one subagent for the JavaScript ``agent()`` helper."""

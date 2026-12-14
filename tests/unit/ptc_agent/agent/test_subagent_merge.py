@@ -448,6 +448,7 @@ def test_memory_is_on_for_the_builtins_that_take_open_ended_work():
         "data-prep": False,
         "equity-analyst": True,
         "report-builder": False,
+        "sec-analyst": False,
     }
 
 

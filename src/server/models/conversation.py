@@ -261,6 +261,19 @@ class ThreadCreateRequest(BaseModel):
         None, description="Target workspace; Home's id for the user's Home"
     )
     company_research: Optional[ResearchRequest] = None
+    company_research_identity: Optional[str] = Field(
+        None,
+        min_length=3,
+        max_length=200,
+        description="SEC access identity (name and contact email). Kept in "
+        "server-side thread metadata and handed to the collector directly, "
+        "never to the model.",
+    )
+    company_research_base: Optional[str] = Field(
+        None,
+        description="A prior research thread in the same workspace this "
+        "research reviews as its base version.",
+    )
     first_query: str = Field(
         "",
         description="The user's first message; stamped as the initial title "

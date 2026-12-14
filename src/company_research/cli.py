@@ -1,37 +1,87 @@
 """Run inside the research sandbox: python -m company_research.cli ..."""
 
 import argparse
+import hashlib
 import html
 import json
+import os
+import subprocess
+import sys
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from .core import (
+    ANALYSIS_SECTIONS,
     ResearchRequest,
+    allowed_references,
     calculate,
     cutoff,
     digest,
+    filter_analysis,
+    fold_delivery,
     select_facts,
     validate_analysis,
     validate_bundle,
 )
+from .evidence import build_evidence, evidence_ids, paragraph_lookup
+
+MAX_FILING_BYTES = 20_000_000
+# SEC asks automated clients to stay under 10 requests per second.
+_MIN_INTERVAL = 0.15
+_rate_lock = threading.Lock()
+_last_request = [0.0]
+# Subdirectories whose files are sealed into the manifest alongside top-level files.
+SEALED_DIRS = ("raw", "evidence", "analysis")
+UNSEALED = {"manifest.json", "scope.json", "progress.json"}
+
+
+def _check_identity(identity):
+    if "@" not in identity or "example.com" in identity:
+        raise ValueError("Provide a real SEC identity: name and contact email")
+
+
+def _throttle():
+    with _rate_lock:
+        wait = _last_request[0] + _MIN_INTERVAL - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        _last_request[0] = time.monotonic()
+
+
+def fetch(url, identity, *, limit=None, attempts=4):
+    """GET with SEC throttling and retries on network errors, 429 and 5xx."""
+    _check_identity(identity)
+    for attempt in range(attempts):
+        _throttle()
+        try:
+            with urlopen(
+                Request(url, headers={"User-Agent": identity}), timeout=30
+            ) as response:
+                return response.read() if limit is None else response.read(limit + 1)
+        except HTTPError as error:
+            if error.code not in (429, 500, 502, 503, 504) or attempt == attempts - 1:
+                raise
+        except OSError:
+            if attempt == attempts - 1:
+                raise
+        time.sleep(min(2**attempt, 8))
 
 
 def get_json(url, identity):
-    if "@" not in identity or "example.com" in identity:
-        raise ValueError("Provide a real SEC identity: name and contact email")
-    for attempt in range(3):
-        try:
-            with urlopen(
-                Request(url, headers={"User-Agent": identity}), timeout=25
-            ) as response:
-                return json.load(response)
-        except Exception:
-            if attempt == 2:
-                raise
-            time.sleep(2**attempt)
+    return json.loads(fetch(url, identity))
+
+
+def file_sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def write(path, data):
@@ -62,7 +112,7 @@ def collect(spec, root, identity):
             raise ValueError(
                 "Cached snapshot is incomplete; use a new research directory"
             )
-        return
+        return {"action": "collect", "cached": True}
     spec.cutoff_at = cutoff(spec)
     request = spec.model_dump(mode="json")
     raw = root / "raw"
@@ -102,16 +152,16 @@ def collect(spec, root, identity):
         sources.append(
             {"id": accession, "url": base + filing.get("primaryDocument", ""), **filing}
         )
-    for source in sources:
-        time.sleep(0.25)
-        with urlopen(
-            Request(source["url"], headers={"User-Agent": identity}), timeout=25
-        ) as response:
-            content = response.read(20_000_001)
-        if len(content) > 20_000_000:
+
+    def download(source):
+        content = fetch(source["url"], identity, limit=MAX_FILING_BYTES)
+        if len(content) > MAX_FILING_BYTES:
             raise ValueError("Filing exceeds 20 MB limit")
         (raw / (source["id"] + ".html")).write_bytes(content)
-        source["sha256"] = __import__("hashlib").sha256(content).hexdigest()
+        source["sha256"] = hashlib.sha256(content).hexdigest()
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(download, sources))
     write(root / "sources.json", sources)
     write(root / "observations.json", observations)
     write(
@@ -123,6 +173,14 @@ def collect(spec, root, identity):
         },
     )
     write(root / "request.json", request)  # commit marker after all snapshot files
+    return {
+        "action": "collect",
+        "cached": False,
+        "company": submissions.get("name"),
+        "sources": len(sources),
+        "observations": len(observations),
+        "quarterly": len(quarterly),
+    }
 
 
 def build(root, *, preserve_workbook=False):
@@ -143,8 +201,7 @@ def build(root, *, preserve_workbook=False):
         if snapshot_path.exists()
         else None
     ) or f"CIK {spec.cik}"
-    if not (root / "analysis.json").exists():
-        checks["gaps"].append("Narrative analysis not supplied")
+    apply_delivery_checks(root, checks, rebuilt_workbook=not preserve_workbook)
     write(root / "validation.json", checks)
     fields = [
         "revenue",
@@ -165,7 +222,8 @@ def build(root, *, preserve_workbook=False):
         if (root / "analysis.json").exists()
         else {}
     )
-    if validate_analysis(analysis, observations, sources):
+    known_paragraphs = evidence_ids(root)
+    if validate_analysis(analysis, observations, sources, known_paragraphs):
         raise ValueError(
             "Analysis claim references missing evidence or invalid content"
         )
@@ -391,8 +449,12 @@ def build(root, *, preserve_workbook=False):
     quarter_file = root / "quarterly.json"
     quarterly = json.loads(quarter_file.read_text()) if quarter_file.exists() else []
     citation_urls = dict(source_urls)
+    citation_titles = {}
     for item in [*observations, *quarterly]:
         citation_urls[item["source_id"]] = source_urls[item["accession"]]
+    for ref, paragraph in paragraph_lookup(root).items():
+        citation_urls[ref] = paragraph["url"] or source_urls.get(ref.split("#")[0], "")
+        citation_titles[ref] = paragraph["text"][:300]
     body += "<h2>最近 10-Q 的独立季度字段</h2>"
     if not quarterly:
         body += "<p>缺少可核实的独立季度数据，累计期间未当作单季使用。</p>"
@@ -423,7 +485,7 @@ def build(root, *, preserve_workbook=False):
                 + esc(claim["text"])
                 + " ["
                 + ", ".join(
-                    f'<a href="{esc(citation_urls[ref], quote=True)}">{esc(ref)}</a>'
+                    f'<a href="{esc(citation_urls[ref], quote=True)}" title="{esc(citation_titles.get(ref, ref), quote=True)}">{esc(ref)}</a>'
                     for ref in claim["sources"]
                 )
                 + "]</p>"
@@ -455,34 +517,155 @@ def build(root, *, preserve_workbook=False):
 
 
 def seal(root):
-    write(
-        root / "manifest.json",
-        {
-            p.name: __import__("hashlib").sha256(p.read_bytes()).hexdigest()
-            for p in root.iterdir()
-            if p.is_file() and p.name not in ("manifest.json", "scope.json")
-        },
+    """Hash every delivered file, including raw evidence, into manifest.json."""
+    entries = {
+        p.name: file_sha256(p)
+        for p in sorted(root.iterdir())
+        if p.is_file() and p.name not in UNSEALED
+    }
+    for folder in SEALED_DIRS:
+        if (root / folder).is_dir():
+            for p in sorted((root / folder).iterdir()):
+                if p.is_file():
+                    entries[f"{folder}/{p.name}"] = file_sha256(p)
+    write(root / "manifest.json", entries)
+
+
+def apply_delivery_checks(root, checks, *, rebuilt_workbook=False):
+    """Fold workbook recalculation and narrative status into validation checks."""
+    workbook_file = root / "workbook_check.json"
+    if rebuilt_workbook and workbook_file.exists():
+        workbook_file.unlink()  # the check belonged to the previous workbook
+    analysis_file = root / "analysis.json"
+    return fold_delivery(
+        checks,
+        workbook=json.loads(workbook_file.read_text()) if workbook_file.exists() else None,
+        analysis=json.loads(analysis_file.read_text()) if analysis_file.exists() else None,
     )
+
+
+def _run_json(command, timeout):
+    try:
+        done = subprocess.run(
+            command, capture_output=True, text=True, timeout=timeout, check=False
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return {"status": "error", "message": str(error)}
+    try:
+        return json.loads(done.stdout)
+    except json.JSONDecodeError:
+        return {"status": "error", "message": (done.stderr or done.stdout)[-500:]}
+
+
+def check_workbook(root, scripts):
+    """Recalculate and audit research.xlsx with the xlsx skill's scripts."""
+    folder = Path(scripts) if scripts else None
+    recalc, audit = (folder / "recalc.py", folder / "audit.py") if folder else (None, None)
+    if not recalc or not recalc.is_file():
+        result = {"recalc": "unavailable"}
+    else:
+        report = _run_json([sys.executable, str(recalc), str(root / "research.xlsx"), "120"], 180)
+        result = {
+            "recalc": report.get("status"),
+            "engine": report.get("engine"),
+            "total_formulas": report.get("total_formulas"),
+            "total_errors": report.get("total_errors"),
+            "errors": (report.get("errors") or [])[:10],
+        }
+        if audit.is_file():
+            audited = _run_json([sys.executable, str(audit), str(root / "research.xlsx")], 120)
+            result["audit"] = audited.get("status")
+    write(root / "workbook_check.json", result)
+    return result
+
+
+def prepare(root, *, xlsx_scripts=None):
+    """Deterministic preparation: metrics, report, workbook check, evidence pack."""
+    started = time.monotonic()
+    evidence = build_evidence(root)
+    checks = build(root)
+    workbook = check_workbook(root, xlsx_scripts)
+    checks = build(root, preserve_workbook=True)
+    request = json.loads((root / "request.json").read_text())
+    snapshot = root / "snapshot.json"
+    return {
+        "action": "prepare",
+        "company": json.loads(snapshot.read_text()).get("company") if snapshot.exists() else None,
+        "as_of": request.get("as_of"),
+        "focus": request.get("focus") or "",
+        "state": checks["state"],
+        "errors": checks["errors"],
+        "gaps": checks["gaps"],
+        "evidence": evidence,
+        "workbook": {k: workbook.get(k) for k in ("recalc", "engine", "total_formulas", "total_errors", "audit")},
+        "duration_s": round(time.monotonic() - started, 1),
+    }
+
+
+def finalize(root):
+    """Merge analysis/<section>.json drafts, keep supported claims, render and seal."""
+    started = time.monotonic()
+    observations = json.loads((root / "observations.json").read_text())
+    sources = json.loads((root / "sources.json").read_text())
+    allowed = allowed_references(observations, sources, evidence_ids(root))
+    drafts, missing = {}, []
+    for section in ANALYSIS_SECTIONS:
+        path = root / "analysis" / f"{section}.json"
+        data = json.loads(path.read_text()) if path.is_file() else None
+        claims = data.get("claims") if isinstance(data, dict) else None
+        if not isinstance(claims, list):
+            missing.append(section)
+            claims = []
+        drafts[section] = claims
+    if len(missing) == len(ANALYSIS_SECTIONS) and (root / "analysis.json").exists():
+        # No new drafts: keep the reviewed narrative already in place.
+        kept = json.loads((root / "analysis.json").read_text())
+    else:
+        kept, dropped = filter_analysis(drafts, allowed)
+        kept["dropped"] = dropped
+        kept["missing_sections"] = missing
+        write(root / "analysis.json", kept)
+    checks = build(root, preserve_workbook=True)
+    return {
+        "action": "finalize",
+        "state": checks["state"],
+        "errors": checks["errors"],
+        "gaps": checks["gaps"],
+        "claims": {s: len(kept.get(s, [])) for s in ANALYSIS_SECTIONS},
+        "dropped": kept.get("dropped", 0),
+        "duration_s": round(time.monotonic() - started, 1),
+    }
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["collect", "build", "render", "seal"])
+    parser.add_argument(
+        "action", choices=["collect", "build", "render", "seal", "prepare", "finalize"]
+    )
     parser.add_argument("--root", required=True)
     parser.add_argument("--request-json")
     parser.add_argument("--cik")
     parser.add_argument("--as-of")
     parser.add_argument("--identity")
+    parser.add_argument("--identity-file")
+    parser.add_argument("--xlsx-scripts")
     args = parser.parse_args()
     root = Path(args.root)
     if args.action == "collect":
-        collect(
-            ResearchRequest(**json.loads(args.request_json))
-            if args.request_json
-            else ResearchRequest(cik=args.cik, as_of=args.as_of),
-            root,
-            args.identity or "",
-        )
+        identity = args.identity or os.environ.get("SEC_IDENTITY", "")
+        if args.identity_file:
+            identity = Path(args.identity_file).read_text().strip()
+        if args.request_json:
+            spec = ResearchRequest(**json.loads(args.request_json))
+        elif args.cik:
+            spec = ResearchRequest(cik=args.cik, as_of=args.as_of)
+        else:
+            spec = ResearchRequest(**json.loads((root / "scope.json").read_text()))
+        print(json.dumps(collect(spec, root, identity), ensure_ascii=False))
+    elif args.action == "prepare":
+        print(json.dumps(prepare(root, xlsx_scripts=args.xlsx_scripts), ensure_ascii=False))
+    elif args.action == "finalize":
+        print(json.dumps(finalize(root), ensure_ascii=False))
     elif args.action == "render":
         print(json.dumps(build(root, preserve_workbook=True), ensure_ascii=False))
     elif args.action == "build":
@@ -492,4 +675,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as error:  # noqa: BLE001 - one readable JSON line for the workflow host
+        print(json.dumps({"error": f"{type(error).__name__}: {error}"}, ensure_ascii=False))
+        sys.exit(1)

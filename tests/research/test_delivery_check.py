@@ -1,0 +1,129 @@
+"""Server-side delivery check: sealed raw evidence, workbook and narrative status."""
+
+import asyncio
+import json
+import sys
+import types
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import pytest
+from test_pipeline import ACC, bundle
+
+from src.company_research.cli import finalize, prepare, write
+
+
+@pytest.fixture(autouse=True)
+def _fresh_service_module():
+    original = sys.modules.pop("src.server.services.company_research", None)
+    yield
+    sys.modules.pop("src.server.services.company_research", None)
+    if original is not None:
+        sys.modules["src.server.services.company_research"] = original
+
+
+THREAD = "11111111-2222-3333-4444-555555555555"
+SPEC = {"cik": "0000320193", "as_of": "2024-12-31", "focus": ""}
+
+
+def _install_fakes(monkeypatch, root: Path, metadata=None):
+    threads = types.ModuleType("threads_read")
+
+    async def get_thread_auth_meta(thread_id, **_):
+        return {"user_id": "u", "workspace_id": "w"}
+
+    async def get_thread_by_id(thread_id):
+        return {"metadata": metadata or {"company_research": SPEC}}
+
+    threads.get_thread_auth_meta = get_thread_auth_meta
+    threads.get_thread_by_id = get_thread_by_id
+    workspace = types.ModuleType("workspace")
+
+    async def get_workspace(_):
+        return {"user_id": "u"}
+
+    workspace.get_workspace = get_workspace
+    reader_mod = types.ModuleType("reader")
+
+    class ReadMode:
+        OWNER = "owner"
+        WARM_OR_STORED = "warm"
+
+    class Files:
+        async def read(self, path):
+            p = root / path.split("/", 2)[2]
+            return p.read_bytes() if p.is_file() else None
+
+    @asynccontextmanager
+    async def snapshot_reader(*_args):
+        yield types.SimpleNamespace(files=Files())
+
+    reader_mod.ReadMode = ReadMode
+    reader_mod.snapshot_reader = snapshot_reader
+    for name, module in {
+        "src.server.database.conversation.threads_read": threads,
+        "src.server.database.workspace": workspace,
+        "src.server.services.artifacts.reader": reader_mod,
+    }.items():
+        monkeypatch.setitem(sys.modules, name, module)
+    utils = types.ModuleType("api")
+    utils.require_workspace_owner = lambda *a, **k: None
+    monkeypatch.setitem(sys.modules, "src.server.utils.api", utils)
+    import importlib
+
+    return importlib.import_module("src.server.services.company_research")
+
+
+def _sealed(tmp_path):
+    bundle(tmp_path)
+    write(tmp_path / "request.json", {**SPEC, "cutoff_at": None})
+    prepare(tmp_path, xlsx_scripts=None)
+    (tmp_path / "analysis").mkdir()
+    write(
+        tmp_path / "analysis" / "risks.json",
+        {"claims": [{"text": "Competition.", "sources": [f"{ACC}#risk-p1"]}]},
+    )
+    finalize(tmp_path)
+
+
+def test_paragraph_citations_pass_and_status_gaps_are_reported(tmp_path, monkeypatch):
+    _sealed(tmp_path)
+    service = _install_fakes(monkeypatch, tmp_path)
+    result = asyncio.run(service.research_result(THREAD, "u", acquire=True))
+    assert result["errors"] == []
+    assert result["state"] == "partial"
+    assert result["company"] == "Apple Inc."
+    assert "Analysis section unavailable:business" in result["gaps"]
+    assert "Workbook recalculation not verified" in result["gaps"]
+    assert result["version"] == 1
+    assert "raw" not in "".join(result["files"])
+
+
+def test_tampered_raw_filing_is_caught_only_by_the_deep_check(tmp_path, monkeypatch):
+    _sealed(tmp_path)
+    (tmp_path / "raw" / f"{ACC}.html").write_text("<p>edited</p>")
+    service = _install_fakes(monkeypatch, tmp_path)
+    shallow = asyncio.run(service.research_result(THREAD, "u", acquire=False))
+    deep = asyncio.run(service.research_result(THREAD, "u", acquire=True))
+    assert shallow["errors"] == []
+    assert deep["errors"] == [f"file_changed:raw/{ACC}.html"]
+    assert deep["state"] == "invalid"
+
+
+def test_manifest_path_escape_is_rejected(tmp_path, monkeypatch):
+    _sealed(tmp_path)
+    manifest = json.loads((tmp_path / "manifest.json").read_text())
+    manifest["../secret"] = "0"
+    write(tmp_path / "manifest.json", manifest)
+    service = _install_fakes(monkeypatch, tmp_path)
+    with pytest.raises(Exception) as caught:
+        asyncio.run(service.research_result(THREAD, "u", acquire=True))
+    assert getattr(caught.value, "status_code", None) == 422
+
+
+def test_pending_until_metrics_exist(tmp_path, monkeypatch):
+    write(tmp_path / "progress.json", {"step": "collect"})
+    service = _install_fakes(monkeypatch, tmp_path)
+    result = asyncio.run(service.research_result(THREAD, "u"))
+    assert result["state"] == "pending"
+    assert result["progress"] == {"step": "collect"}

@@ -1,0 +1,177 @@
+"""research(): fixed company-research steps, available only to shipped workflows."""
+
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from ptc_agent.agent.middleware.background_subagent.workflow.engine import (
+    WorkflowHostError,
+    WorkflowLimits,
+    WorkflowUsageError,
+    run_workflow_script,
+)
+from ptc_agent.agent.middleware.background_subagent.workflow.research_host import (
+    build_command,
+    run_research_action,
+)
+
+from .conftest import workflow_script as _script
+
+SCOPE = {"spec": {"cik": "0000320193"}, "identity": "Jane Doe jane@research.org"}
+
+
+class ExecBackend:
+    def __init__(self, output: str = '{"state": "partial"}', exit_code: int = 0) -> None:
+        self.output = output
+        self.exit_code = exit_code
+        self.commands: list[tuple[str, int | None]] = []
+        self.writes: dict[str, str] = {}
+
+    async def aexecute(self, command: str, *, timeout: int | None = None) -> Any:
+        self.commands.append((command, timeout))
+        return SimpleNamespace(output=self.output, exit_code=self.exit_code)
+
+    async def awrite_text(self, path: str, content: str) -> bool:
+        self.writes[path] = content
+        return True
+
+
+async def _run(backend: ExecBackend, action: str, *, source: str = "builtin", scope=SCOPE, opts=None):
+    return await run_research_action(
+        backend=backend,
+        project=None,
+        source=source,
+        scope=scope,
+        thread_id="t-1",
+        action=action,
+        opts=opts or {},
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("source", ["inline", "saved", "file"])
+async def test_only_shipped_workflows_may_run_research_steps(source: str) -> None:
+    with pytest.raises(WorkflowUsageError):
+        await _run(ExecBackend(), "collect", source=source)
+
+
+@pytest.mark.asyncio
+async def test_threads_without_a_research_scope_are_refused() -> None:
+    with pytest.raises(WorkflowUsageError):
+        await _run(ExecBackend(), "prepare", scope=None)
+
+
+@pytest.mark.asyncio
+async def test_unknown_actions_are_refused() -> None:
+    with pytest.raises(WorkflowUsageError, match="unknown action"):
+        await _run(ExecBackend(), "rm")
+
+
+@pytest.mark.asyncio
+async def test_collect_passes_identity_in_the_environment_with_a_fixed_root() -> None:
+    backend = ExecBackend('noise\n{"action": "collect", "sources": 5}\n')
+    result = await _run(backend, "collect")
+    command, timeout = backend.commands[0]
+    assert command.startswith("SEC_IDENTITY='Jane Doe jane@research.org' python3 -m company_research.cli collect")
+    assert "--root research/t-1" in command
+    assert timeout == 900
+    assert result["sources"] == 5 and result["root"] == "research/t-1"
+
+
+@pytest.mark.asyncio
+async def test_collect_without_identity_leaves_it_to_the_collector() -> None:
+    backend = ExecBackend('{"action": "collect", "cached": true}')
+    await _run(backend, "collect", scope={"spec": {}})
+    assert "SEC_IDENTITY" not in backend.commands[0][0]
+
+
+@pytest.mark.asyncio
+async def test_finalize_saves_analysis_drafts_before_running() -> None:
+    backend = ExecBackend('{"state": "partial"}')
+    await _run(
+        backend,
+        "finalize",
+        opts={
+            "analysis": {
+                "business": [{"text": "Sells phones.", "sources": ["a#business-p1"]}, "junk"],
+                "risks": None,
+            }
+        },
+    )
+    saved = json.loads(backend.writes["research/t-1/analysis/business.json"])
+    assert saved == {"claims": [{"text": "Sells phones.", "sources": ["a#business-p1"]}]}
+    assert "research/t-1/analysis/risks.json" not in backend.writes
+
+
+@pytest.mark.asyncio
+async def test_a_failed_step_raises_with_the_output_tail() -> None:
+    with pytest.raises(WorkflowHostError, match=r"(?s)exit 1.*boom"):
+        await _run(ExecBackend("Traceback\nValueError: boom", exit_code=1), "prepare")
+
+
+def test_prepare_command_names_the_xlsx_scripts_and_pythonpath() -> None:
+    command = build_command(
+        "prepare",
+        "research/t-1",
+        workspace="/home/ws",
+        pythonpath="/a:/b",
+        xlsx_scripts="/home/.agents/skills/xlsx/scripts",
+    )
+    assert command.startswith("cd /home/ws && export PYTHONPATH=/a:/b")
+    assert "--xlsx-scripts /home/.agents/skills/xlsx/scripts" in command
+
+
+class ResearchHost:
+    def __init__(self, fail: bool = False) -> None:
+        self.fail = fail
+
+    async def agent(self, prompt: str, opts: dict[str, Any]) -> Any:
+        return prompt
+
+    def phase(self, title: str) -> None:
+        pass
+
+    def log(self, message: str) -> None:
+        pass
+
+    async def research(self, action: str, opts: dict[str, Any]) -> Any:
+        if self.fail:
+            raise WorkflowHostError("sec down")
+        return {"action": action, "opts": opts}
+
+
+@pytest.mark.asyncio
+async def test_script_receives_the_step_result() -> None:
+    outcome = await run_workflow_script(
+        _script("return await research('prepare', { a: 1 });"),
+        None,
+        ResearchHost(),
+        WorkflowLimits(),
+    )
+    assert outcome.result == {"action": "prepare", "opts": {"a": 1}}
+
+
+@pytest.mark.asyncio
+async def test_a_failed_step_is_a_catchable_error() -> None:
+    outcome = await run_workflow_script(
+        _script("try { await research('collect'); } catch (e) { return String(e); }"),
+        None,
+        ResearchHost(fail=True),
+        WorkflowLimits(),
+    )
+    assert outcome.result == "Error: sec down"
+
+
+@pytest.mark.asyncio
+async def test_research_binding_is_frozen_and_raw_binding_hidden() -> None:
+    outcome = await run_workflow_script(
+        _script("return [typeof globalThis.__host_research, typeof research];"),
+        None,
+        ResearchHost(),
+        WorkflowLimits(),
+    )
+    assert outcome.result == ["undefined", "function"]

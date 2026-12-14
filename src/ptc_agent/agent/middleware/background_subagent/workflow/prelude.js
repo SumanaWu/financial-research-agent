@@ -5,11 +5,13 @@
   const hostAgent = __host_agent;
   const hostPhase = __host_phase;
   const hostLog = __host_log;
+  const hostResearch = __host_research;
   // The host bindings take raw arguments and skip the argument checks these
   // wrappers perform, so a script must not be able to reach them directly.
   delete globalThis.__host_agent;
   delete globalThis.__host_phase;
   delete globalThis.__host_log;
+  delete globalThis.__host_research;
 
   // Captured before any script code runs, so reassigning globalThis.TypeError
   // cannot redirect the check below. Mutating the native constructor itself
@@ -27,6 +29,21 @@
       // A dispatch the run refused as invalid fails identically every retry —
       // that is the script's bug, thrown in the class the escalation reads.
       // Child and infrastructure failures keep the absorbable Error shape.
+      if (response.usage) throw new NativeTypeError(response.error);
+      throw new Error(response.error);
+    }
+    return response.value;
+  };
+
+  // Fixed company-research program steps. The host runs them only for a
+  // shipped workflow in a research thread; anywhere else the call throws.
+  globalThis.research = async function research(action, opts) {
+    if (typeof action !== "string" || action.length === 0)
+      throw new NativeTypeError("research(action, opts): action must be a non-empty string");
+    if (opts !== undefined && (typeof opts !== "object" || opts === null || Array.isArray(opts)))
+      throw new NativeTypeError("research(action, opts): opts must be a plain object");
+    const response = await hostResearch(action, opts ?? {});
+    if (!response.ok) {
       if (response.usage) throw new NativeTypeError(response.error);
       throw new Error(response.error);
     }
@@ -105,7 +122,7 @@
     }));
   };
 
-  for (const k of ["agent", "phase", "log", "parallel", "pipeline"]) {
+  for (const k of ["agent", "research", "phase", "log", "parallel", "pipeline"]) {
     Object.defineProperty(globalThis, k, { writable: false, configurable: false });
   }
 })();

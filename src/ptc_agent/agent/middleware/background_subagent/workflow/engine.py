@@ -107,6 +107,8 @@ class WorkflowHost(Protocol):
 
     def log(self, message: str) -> None: ...
 
+    async def research(self, action: str, opts: dict[str, Any]) -> Any: ...
+
 
 def _transform_source(
     script: str, parses: Callable[[str], bool] | None, *, invoke: bool
@@ -471,6 +473,24 @@ async def run_workflow_script(
                     "usage": isinstance(error, WorkflowUsageError),
                 }
 
+        async def _host_research(action: str, opts: dict[str, Any] | None = None) -> Any:
+            run = getattr(host, "research", None)
+            if run is None:
+                return {"ok": False, "error": "research() is unavailable in this run", "usage": True}
+            future = asyncio.run_coroutine_threadsafe(run(str(action), opts or {}), server_loop)
+            try:
+                result = await asyncio.wrap_future(future)
+                return {"ok": True, "value": result}
+            except asyncio.CancelledError:
+                future.cancel()
+                raise
+            except WorkflowHostError as error:
+                return {
+                    "ok": False,
+                    "error": str(error),
+                    "usage": isinstance(error, WorkflowUsageError),
+                }
+
         def _host_phase(title: Any) -> None:
             host.phase(str(title)[:_HOST_TEXT_LIMIT])
 
@@ -492,6 +512,7 @@ async def run_workflow_script(
             ctx.register("__host_agent", _host_agent, is_async=True)
             ctx.register("__host_phase", _host_phase, is_async=False)
             ctx.register("__host_log", _host_log, is_async=False)
+            ctx.register("__host_research", _host_research, is_async=True)
             ctx.eval(f"{prelude}\nundefined;")
             # The native object marshaller rejects nested empty strings. Parse
             # JSON in the VM so valid JSON arguments keep their exact values.

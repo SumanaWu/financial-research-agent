@@ -161,7 +161,7 @@ async def assemble_finalize_artifacts(
         "deepthinking": metadata.get("deepthinking", False),
         "is_byok": metadata.get("is_byok", False),
     }
-    if user_id and workspace_id:
+    if user_id and workspace_id and metadata.get("company_research"):
         from src.server.services.company_research import research_result
         try:
             delivery = await asyncio.wait_for(research_result(thread_id, user_id), timeout=5)

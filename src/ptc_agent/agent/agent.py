@@ -289,6 +289,7 @@ class PTCAgent:
         tool_summary: str | None = None,
         disable_subagents: bool = False,
         research_only: bool = False,
+        research_scope: dict[str, Any] | None = None,
         direct_mcp: DirectToolSet | None = None,
         order_ledger: OrderLedger | None = None,
         turn_context: TurnContext | None = None,
@@ -1160,6 +1161,7 @@ class PTCAgent:
                 store=store,
                 user_id=user_id,
                 prebuilt_workflows=get_prebuilt_workflows(),
+                research_scope=research_scope if research_only else None,
             )
             tools.append(run_workflow_tool)
 

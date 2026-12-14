@@ -20,7 +20,7 @@ from ptc_agent.agent.subagents import SubagentCompiler, SubagentRegistry
 # Keep this list near-empty.
 EITHER_OR_ALLOWLIST: list[str] = []
 
-SUBAGENTS = ["research", "general-purpose", "data-prep", "equity-analyst", "report-builder"]
+SUBAGENTS = ["research", "general-purpose", "data-prep", "equity-analyst", "report-builder", "sec-analyst"]
 
 _STUB_TOOL_SETS = {
     n: [SimpleNamespace(name=n)]
