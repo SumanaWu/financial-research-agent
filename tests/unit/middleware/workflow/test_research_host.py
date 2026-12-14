@@ -125,6 +125,38 @@ def test_prepare_command_names_the_xlsx_scripts_and_pythonpath() -> None:
     assert "--xlsx-scripts /home/.agents/skills/xlsx/scripts" in command
 
 
+class _Layout:
+    workspace = "/home/workspace/proj"
+
+    def pythonpath(self, computer: Any) -> list[str]:
+        return ["/home/workspace/proj/_internal/src"]
+
+
+class _PTCSandbox:
+    """Just what _sandbox_paths reads off the real sandbox."""
+
+    layout = SimpleNamespace(skills="/home/.agents/skills")
+    config = SimpleNamespace(filesystem=SimpleNamespace(working_directory="/home/workspace"))
+
+    def workspace(self, project: Any) -> _Layout:
+        return _Layout()
+
+
+def test_paths_resolve_through_the_composite_backend_chain() -> None:
+    # RunWorkflow's backend: Composite -> SandboxBackend -> PTCSandbox. A real
+    # run once resolved nothing here and the collector could not be imported.
+    from ptc_agent.agent.backends.composite import CompositeFilesystemBackend
+    from ptc_agent.agent.backends.sandbox import SandboxBackend
+    from ptc_agent.agent.middleware.background_subagent.workflow.research_host import _sandbox_paths
+
+    backend = CompositeFilesystemBackend(sandbox=SandboxBackend(_PTCSandbox()), routes=[])
+    assert _sandbox_paths(backend, None) == (
+        "/home/workspace/proj",
+        "/home/workspace/proj/_internal/src",
+        "/home/.agents/skills/xlsx/scripts",
+    )
+
+
 class ResearchHost:
     def __init__(self, fail: bool = False) -> None:
         self.fail = fail

@@ -80,8 +80,15 @@ def _clean_judgments(value: Any) -> list[dict[str, Any]]:
 
 def _sandbox_paths(backend: Any, project: Any) -> tuple[str | None, str | None, str | None]:
     """(workspace dir, PYTHONPATH, xlsx scripts dir) when a real sandbox backs the run."""
+    # RunWorkflow hands over the composite filesystem backend, whose .sandbox
+    # is the SandboxBackend adapter; the PTCSandbox with the layout is one
+    # level further down. Unwrap until something knows its workspace.
     sandbox = getattr(backend, "sandbox", None)
-    if sandbox is None or not hasattr(sandbox, "workspace"):
+    for _ in range(3):
+        if sandbox is None or callable(getattr(sandbox, "workspace", None)):
+            break
+        sandbox = getattr(sandbox, "sandbox", None)
+    if sandbox is None or not callable(getattr(sandbox, "workspace", None)):
         return None, None, None
     try:
         layout = sandbox.workspace(project)
