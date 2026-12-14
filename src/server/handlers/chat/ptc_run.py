@@ -507,7 +507,8 @@ async def astream_ptc_workflow(
                     "\nCompany research scope (immutable): "
                     + json.dumps(research_spec)
                     + "\nUse the company-research skill: run the company-research-v2 workflow."
-                    + " If it fails, report its error; never run the collector yourself"
+                    + " If it fails, report its error and stop: never run the collector"
+                    + " yourself, edit or test workflow scripts, rerun without being asked,"
                     + " or make up an SEC identity. Output directory: research/"
                     + thread_id
                     + (

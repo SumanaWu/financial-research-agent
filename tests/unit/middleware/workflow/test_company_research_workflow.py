@@ -97,3 +97,48 @@ async def test_blocked_data_skips_the_analysts() -> None:
     outcome = await _run(host)
     assert host.labels == []
     assert outcome.result["status"] == "blocked"
+
+
+class ValidatingHost(Host):
+    """Every dispatch goes through the real validator with the shipped caps."""
+
+    def __init__(self, prepared: dict[str, Any]) -> None:
+        import yaml
+
+        from ptc_agent.agent.middleware.background_subagent.workflow.validation import validate_dispatch
+        from src.config.models import WorkflowOrchestrationConfig
+
+        super().__init__(prepared)
+        config = yaml.safe_load((Path(__file__).resolve().parents[4] / "config.yaml").read_text())
+        self.caps = WorkflowOrchestrationConfig(**config["workflow"])
+        self.validate = validate_dispatch
+        self.refused: list[str] = []
+
+    async def agent(self, prompt: str, opts: dict[str, Any]) -> Any:
+        try:
+            self.validate(
+                prompt=prompt,
+                opts=opts,
+                known_subagent_types=["sec-analyst"],
+                default_subagent_type="sec-analyst",
+                caps=self.caps,
+            )
+        except Exception as error:  # noqa: BLE001 - recorded for the assertion
+            self.refused.append(f"{opts.get('label')}: {error}")
+        return await super().agent(prompt, opts)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "prepared",
+    [
+        {"base_thread_id": None, "base_judgments": []},
+        {"base_thread_id": "base", "base_judgments": [{"id": "J1", "statement": "Fast growth."}]},
+    ],
+)
+async def test_every_dispatch_passes_the_shipped_schema_caps(prepared) -> None:
+    # A real run once failed every analyst dispatch on schema_max_depth.
+    host = ValidatingHost(prepared)
+    await _run(host)
+    assert host.labels
+    assert host.refused == []

@@ -1,34 +1,16 @@
 export const meta = { name: 'company-research-v2', description: 'SEC point-in-time company research: programs collect, calculate, compare and seal; evidence analysts write the narrative, core judgments and judgment reviews in parallel' }
 
-const SOURCES = { type: 'array', minItems: 1, maxItems: 6, items: { type: 'string', minLength: 1 } }
+// Dispatch schemas are capped at five levels of nesting (schema_max_depth), so
+// each claim is pinned by its required keys only; finalize checks every text
+// and citation anyway and drops what does not hold up.
 const CLAIMS = {
   type: 'object',
-  properties: {
-    claims: {
-      type: 'array',
-      maxItems: 12,
-      items: {
-        type: 'object',
-        properties: { text: { type: 'string', minLength: 1, maxLength: 600 }, sources: SOURCES },
-        required: ['text', 'sources'],
-      },
-    },
-  },
+  properties: { claims: { type: 'array', maxItems: 12, items: { type: 'object', required: ['text', 'sources'] } } },
   required: ['claims'],
 }
 const JUDGMENTS = {
   type: 'object',
-  properties: {
-    judgments: {
-      type: 'array',
-      maxItems: 5,
-      items: {
-        type: 'object',
-        properties: { statement: { type: 'string', minLength: 1, maxLength: 400 }, sources: SOURCES },
-        required: ['statement', 'sources'],
-      },
-    },
-  },
+  properties: { judgments: { type: 'array', maxItems: 5, items: { type: 'object', required: ['statement', 'sources'] } } },
   required: ['judgments'],
 }
 const REVIEW = {
