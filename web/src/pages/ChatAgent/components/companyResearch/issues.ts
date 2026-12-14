@@ -1,0 +1,36 @@
+import type { TFunction } from 'i18next';
+
+/** The checker's gap and error codes, said in the reader's language. Unknown
+ *  wording falls through unchanged, so a new check still shows something. */
+const RULES: ReadonlyArray<[RegExp, string, (m: RegExpMatchArray) => Record<string, string>]> = [
+  [/^Narrative analysis not supplied$/, 'noAnalysis', () => ({})],
+  [/^(\d+) analysis claims removed/, 'claimsRemoved', m => ({ count: m[1] })],
+  [/^Analysis section unavailable:(\w+)/, 'sectionMissing', m => ({ section: m[1] })],
+  [/^Workbook recalculation not verified$/, 'workbookUnchecked', () => ({})],
+  [/^Only (\d+) fiscal quarters available/, 'fewQuarters', m => ({ count: m[1] })],
+  [/^Quarterly values unavailable: (.*)$/, 'quarterValues', m => ({ items: m[1] })],
+  [/^Workflow did not finish: (.*)$/, 'unfinished', m => ({ detail: m[1] })],
+  [/^Historical market data and valuation/, 'noValuation', () => ({})],
+  [/^Fewer than three fiscal years available$/, 'fewYears', () => ({})],
+  [/^Unsupported capital expenditure sign:(.*)$/, 'capexSign', m => ({ period: m[1] })],
+  [/^workbook_formula_errors$/, 'formulaErrors', () => ({})],
+  [/^file_changed:(.*)$/, 'fileChanged', m => ({ name: m[1] })],
+  [/^scope_mismatch/, 'scopeMismatch', () => ({})],
+  [/^calculation_mismatch$/, 'calculationMismatch', () => ({})],
+  [/^balance_sheet_mismatch:(.*)$/, 'balanceMismatch', m => ({ period: m[1] })],
+  [/^(?:invalid_value|future_source):(.*)$/, 'badSource', m => ({ id: m[1] })],
+  [/^(?:invalid_analysis_\w+|missing_evidence):(\w+)/, 'badAnalysis', m => ({ section: m[1] })],
+];
+
+const SECTIONS = new Set(['business', 'trends', 'risks', 'changes']);
+
+export function describeIssue(t: TFunction, text: string): string {
+  for (const [pattern, key, values] of RULES) {
+    const match = text.match(pattern);
+    if (!match) continue;
+    const params = values(match);
+    if (params.section) params.section = SECTIONS.has(params.section) ? t(`companyResearch.section.${params.section}`) : params.section;
+    return t(`companyResearch.issue.${key}`, params);
+  }
+  return text;
+}

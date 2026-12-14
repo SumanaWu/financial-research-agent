@@ -1,22 +1,113 @@
 import { api } from '@/api/client';
+
+export interface ResearchCompany { cik: string; name: string; ticker: string }
+
 export async function resolveResearchCompany(symbol: string, identity: string) {
-  const { data } = await api.post<{ candidates: { cik: string; name: string; ticker: string }[] }>('/api/v1/company-research/resolve', { symbol, identity });
+  const { data } = await api.post<{ candidates: ResearchCompany[] }>('/api/v1/company-research/resolve', { symbol, identity });
   return data.candidates;
 }
+
+export type ResearchState = 'pending' | 'running' | 'failed' | 'partial' | 'blocked' | 'invalid';
+export type ResearchStepName = 'collect' | 'prepare' | 'analysis' | 'finalize';
+
+export interface ResearchStep { status: 'waiting' | 'running' | 'done' | 'failed' | 'skipped'; duration_s?: number }
+
+export interface ResearchProgress {
+  status: 'running' | 'completed' | 'failed' | 'interrupted' | string;
+  current?: string | null;
+  error?: string | null;
+  started_at?: number;
+  ended_at?: number | null;
+  steps?: Partial<Record<ResearchStepName, ResearchStep>>;
+}
+
+export type Verdict = 'support' | 'weaken' | 'mixed' | 'insufficient';
+export type Decision = 'adopted' | 'rejected';
+
+export interface JudgmentItem {
+  id: string;
+  kind: 'new' | 'review';
+  statement: string;
+  sources: string[];
+  base_id?: string;
+  verdict?: Verdict;
+  reason?: string;
+  proposed_statement?: string;
+}
+
+export interface ConfirmedJudgment { id: string; statement: string; sources: string[]; verdict?: Verdict }
+
+export interface ResearchJudgments {
+  items: JudgmentItem[];
+  base_judgments: ConfirmedJudgment[];
+  decisions: Record<string, Decision>;
+  confirmed: ConfirmedJudgment[];
+}
+
+export interface ResearchChange {
+  kind: 'revision' | 'new_period' | 'incomparable';
+  scope: 'annual' | 'quarterly';
+  metric: string;
+  end: string;
+  label?: string;
+  from?: number | null;
+  to?: number | null;
+  reason?: string;
+}
+
+export interface ResearchComparison {
+  base_as_of: string | null;
+  summary: { new_filings?: number; revisions?: number; new_periods?: number; incomparable?: number };
+  new_filings: { id: string; form?: string; report_date?: string; accepted?: string; url?: string }[];
+  headline: { base_period?: string | null; period?: string | null; values?: Record<string, { from: number | null; to: number | null }> };
+  changes: ResearchChange[];
+}
+
 export interface ResearchDelivery {
-  state: 'pending' | 'running' | 'failed' | 'partial' | 'blocked' | 'invalid';
+  state: ResearchState;
   root: string;
-  spec: { cik: string; as_of: string };
+  spec: { cik: string; as_of: string; focus?: string };
+  company?: string | null;
   gaps?: string[];
   errors?: string[];
   files?: string[];
+  progress?: ResearchProgress | null;
+  judgments?: ResearchJudgments | null;
+  comparison?: ResearchComparison | null;
+  version?: number;
+  base_thread_id?: string | null;
+  deep_checked?: boolean;
 }
+
+export interface ResearchVersion {
+  thread_id: string;
+  title?: string | null;
+  as_of: string | null;
+  version: number;
+  base_thread_id?: string | null;
+  created_at?: string | null;
+}
+
+function isNotFound(error: unknown) {
+  return typeof error === 'object' && error !== null && 'response' in error && (error.response as { status?: number })?.status === 404;
+}
+
 export async function getResearchDelivery(threadId: string): Promise<ResearchDelivery | null> {
   try {
     const { data } = await api.get<ResearchDelivery>(`/api/v1/threads/${threadId}/company-research`);
     return data;
   } catch (error) {
-    if (typeof error === 'object' && error !== null && 'response' in error && (error.response as { status?: number })?.status === 404) return null;
+    if (isNotFound(error)) return null;
     throw error;
   }
+}
+
+export async function getResearchVersions(threadId: string): Promise<ResearchVersion[]> {
+  const { data } = await api.get<{ versions: ResearchVersion[] }>(`/api/v1/threads/${threadId}/company-research/versions`);
+  return data.versions;
+}
+
+export async function decideJudgments(threadId: string, decisions: Record<string, Decision | null>) {
+  const { data } = await api.post<ResearchJudgments>(`/api/v1/threads/${threadId}/company-research/judgments`, { decisions });
+  return data;
 }

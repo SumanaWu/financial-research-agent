@@ -1,13 +1,278 @@
-import { useQuery } from '@tanstack/react-query';
-import { useTranslation } from 'react-i18next';
-import { useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Dialog } from '@/components/ui/dialog';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { useLocale } from '@/hooks/useLocale';
+import { compactNumber, percent } from '@/lib/format';
 import { queryKeys } from '@/lib/queryKeys';
-import { getResearchDelivery } from '../utils/api/companyResearch';
+import { cn } from '@/lib/utils';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertTriangle, Check, ChevronDown, CircleAlert, Download, FileText, GitCompareArrows, History, Loader2, MoreHorizontal, RefreshCw, X } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router';
+import {
+  decideJudgments,
+  getResearchDelivery,
+  getResearchVersions,
+  type Decision,
+  type JudgmentItem,
+  type ResearchComparison,
+  type ResearchDelivery,
+  type ResearchJudgments,
+  type ResearchState,
+  type ResearchStepName,
+} from '../utils/api/companyResearch';
 import { triggerFileDownload } from '../utils/api/files';
+import { CompanyResearchDialog } from './CompanyResearchForm';
+import { describeIssue } from './companyResearch/issues';
 
-export default function CompanyResearchResult({ threadId, workspaceId }: { threadId: string; workspaceId: string }) {
+const RATIOS = new Set(['net_margin', 'revenue_growth', 'debt_ratio', 'cash_conversion']);
+const STEPS: ResearchStepName[] = ['collect', 'prepare', 'analysis', 'finalize'];
+const PRIMARY_FILES = ['report.html', 'research.xlsx'];
+const FILE_ORDER = ['report.html', 'research.xlsx', 'judgments.json', 'comparison.json', 'analysis.json', 'metrics.json', 'quarters.json', 'observations.json', 'sources.json', 'validation.json', 'calculate.py'];
+
+const STATE_TONE: Record<ResearchState, string> = {
+  pending: 'bg-(--color-bg-tag) text-(--color-text-secondary)',
+  running: 'bg-(--color-info-soft) text-(--color-info)',
+  partial: 'bg-(--color-success-soft) text-(--color-success)',
+  blocked: 'bg-(--color-warning-soft) text-(--color-warning)',
+  failed: 'bg-(--color-loss-soft) text-(--color-loss)',
+  invalid: 'bg-(--color-loss-soft) text-(--color-loss)',
+};
+
+const VERDICT_TONE: Record<string, string> = {
+  support: 'border-(--color-success)/40 bg-(--color-success-soft) text-(--color-success)',
+  weaken: 'border-(--color-loss)/40 bg-(--color-loss-soft) text-(--color-loss)',
+  mixed: 'border-(--color-warning)/40 bg-(--color-warning-soft) text-(--color-warning)',
+  insufficient: 'border-(--color-border-default) bg-(--color-bg-tag) text-(--color-text-secondary)',
+};
+
+type Tab = 'overview' | 'changes' | 'judgments' | 'files';
+
+function seconds(value: number | undefined, locale: string) {
+  if (value === undefined) return null;
+  return value >= 60 ? `${compactNumber(value / 60, locale)} min` : `${Math.round(value)} s`;
+}
+
+function Stepper({ data }: { data: ResearchDelivery }) {
+  const { t } = useTranslation();
+  const locale = useLocale();
+  const steps = data.progress?.steps ?? {};
+  const awaiting = (data.judgments?.items.length ?? 0) > 0 && data.judgments!.items.some(i => !data.judgments!.decisions[i.id]);
+  return (
+    <ol className="grid grid-cols-2 gap-2 sm:grid-cols-5" aria-label={t('companyResearch.stepsLabel')}>
+      {STEPS.map(name => {
+        const step = steps[name];
+        const status = step?.status ?? (data.progress ? 'waiting' : (data.files?.length ? 'done' : 'waiting'));
+        return (
+          <li key={name} className="flex items-center gap-2 rounded-lg border border-(--color-border-subtle) px-2.5 py-2" data-status={status}>
+            <span className={cn('flex size-5 shrink-0 items-center justify-center rounded-full text-[10px]',
+              status === 'done' && 'bg-(--color-success-soft) text-(--color-success)',
+              status === 'running' && 'bg-(--color-info-soft) text-(--color-info)',
+              status === 'failed' && 'bg-(--color-loss-soft) text-(--color-loss)',
+              (status === 'waiting' || status === 'skipped') && 'bg-(--color-bg-tag) text-(--color-text-quaternary)')}>
+              {status === 'done' ? <Check className="size-3" aria-hidden /> : status === 'running' ? <Loader2 className="size-3 animate-spin" aria-hidden /> : status === 'failed' ? <X className="size-3" aria-hidden /> : STEPS.indexOf(name) + 1}
+            </span>
+            <span className="min-w-0">
+              <span className="block truncate text-xs font-medium text-(--color-text-primary)">{t(`companyResearch.step.${name}`)}</span>
+              <span className="block text-[11px] text-(--color-text-tertiary)">{seconds(step?.duration_s, locale) ?? t(`companyResearch.stepStatus.${status}`)}</span>
+            </span>
+          </li>
+        );
+      })}
+      <li className="col-span-2 flex items-center gap-2 rounded-lg border border-dashed border-(--color-border-subtle) px-2.5 py-2 sm:col-span-1" data-status={awaiting ? 'waiting' : 'done'}>
+        <span className={cn('flex size-5 shrink-0 items-center justify-center rounded-full text-[10px]', awaiting ? 'bg-(--color-warning-soft) text-(--color-warning)' : 'bg-(--color-bg-tag) text-(--color-text-quaternary)')}>5</span>
+        <span className="min-w-0">
+          <span className="block truncate text-xs font-medium text-(--color-text-primary)">{t('companyResearch.step.confirm')}</span>
+          <span className="block text-[11px] text-(--color-text-tertiary)">{awaiting ? t('companyResearch.stepStatus.yours') : t('companyResearch.stepStatus.none')}</span>
+        </span>
+      </li>
+    </ol>
+  );
+}
+
+function Issues({ data }: { data: ResearchDelivery }) {
+  const { t } = useTranslation();
+  const errors = data.errors ?? [];
+  const gaps = data.gaps ?? [];
+  if (!errors.length && !gaps.length) {
+    return <p className="flex items-center gap-2 text-sm text-(--color-success)"><Check className="size-4" aria-hidden />{t('companyResearch.noIssues')}</p>;
+  }
+  return (
+    <ul className="space-y-1.5 text-sm">
+      {errors.map(error => (
+        <li key={error} role="alert" className="flex gap-2 text-(--color-loss)"><CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />{describeIssue(t, error)}</li>
+      ))}
+      {gaps.map(gap => (
+        <li key={gap} className="flex gap-2 text-(--color-text-secondary)"><AlertTriangle className="mt-0.5 size-4 shrink-0 text-(--color-warning)" aria-hidden />{describeIssue(t, gap)}</li>
+      ))}
+    </ul>
+  );
+}
+
+function Comparison({ comparison }: { comparison: ResearchComparison }) {
+  const { t } = useTranslation();
+  const locale = useLocale();
+  const summary = comparison.summary;
+  const value = (n: number | null | undefined, metric?: string) => (n === null || n === undefined ? '—' : metric && RATIOS.has(metric) ? percent(n, locale) : compactNumber(n, locale));
+  const metricName = (metric: string) => t(`companyResearch.metric.${metric}`, { defaultValue: metric });
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-(--color-text-secondary)">{t('companyResearch.compare.since', { date: comparison.base_as_of ?? '—' })}</p>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {(['new_filings', 'new_periods', 'revisions', 'incomparable'] as const).map(key => (
+          <div key={key} className="rounded-lg bg-(--color-bg-subtle) px-3 py-2">
+            <p className="text-lg font-semibold tabular-nums text-(--color-text-primary)">{summary[key] ?? 0}</p>
+            <p className="text-xs text-(--color-text-tertiary)">{t(`companyResearch.compare.${key}`)}</p>
+          </div>
+        ))}
+      </div>
+      {comparison.headline.values && (
+        <table className="w-full text-sm">
+          <thead className="text-xs text-(--color-text-tertiary)">
+            <tr><th className="py-1 text-left font-normal">{t('companyResearch.compare.metric')}</th><th className="py-1 text-right font-normal">{t('companyResearch.compare.baseColumn', { period: comparison.headline.base_period ?? '' })}</th><th className="py-1 text-right font-normal">{t('companyResearch.compare.nowColumn', { period: comparison.headline.period ?? '' })}</th></tr>
+          </thead>
+          <tbody className="tabular-nums">
+            {Object.entries(comparison.headline.values).map(([metric, pair]) => (
+              <tr key={metric} className="border-t border-(--color-border-subtle)"><td className="py-1.5 text-(--color-text-secondary)">{metricName(metric)}</td><td className="py-1.5 text-right">{value(pair.from, metric)}</td><td className={cn('py-1.5 text-right font-medium', pair.from !== pair.to && 'text-(--color-text-primary)')}>{value(pair.to, metric)}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {comparison.changes.length > 0 && (
+        <details className="group">
+          <summary className="cursor-pointer text-sm text-(--color-text-secondary) hover:text-(--color-text-primary)">{t('companyResearch.compare.details', { count: comparison.changes.length })}</summary>
+          <ul className="mt-2 max-h-64 space-y-1 overflow-y-auto text-xs">
+            {comparison.changes.map(change => (
+              <li key={`${change.kind}-${change.scope}-${change.metric}-${change.end}`} className="flex flex-wrap gap-x-2 text-(--color-text-secondary)">
+                <span className="font-medium text-(--color-text-primary)">{t(`companyResearch.compare.kind.${change.kind}`)}</span>
+                <span>{change.label ?? change.end} · {metricName(change.metric)}</span>
+                <span className="tabular-nums">{change.from !== undefined ? `${value(change.from)} → ` : ''}{change.to !== undefined ? value(change.to) : ''}</span>
+                {change.reason && <span className="text-(--color-text-tertiary)">({change.reason})</span>}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
+function JudgmentCard({ item, decision, busy, onDecide }: { item: JudgmentItem; decision?: Decision; busy: boolean; onDecide: (d: Decision | null) => void }) {
+  const { t } = useTranslation();
+  const review = item.kind === 'review';
+  const changed = review && item.proposed_statement && item.proposed_statement !== item.statement;
+  return (
+    <li className={cn('rounded-lg border p-3 transition-colors', decision === 'adopted' ? 'border-(--color-success)/50' : decision === 'rejected' ? 'border-(--color-border-subtle) opacity-70' : 'border-(--color-border-default)')}>
+      <div className="mb-1.5 flex flex-wrap items-center gap-2 text-xs">
+        <span className="font-mono text-(--color-text-tertiary)">{review ? item.base_id : item.id}</span>
+        {review && item.verdict && <span className={cn('rounded-full border px-2 py-0.5', VERDICT_TONE[item.verdict])}>{t(`companyResearch.verdict.${item.verdict}`)}</span>}
+        {!review && <span className="rounded-full bg-(--color-info-soft) px-2 py-0.5 text-(--color-info)">{t('companyResearch.judgment.new')}</span>}
+      </div>
+      <p className={cn('text-sm text-(--color-text-primary)', changed && 'text-(--color-text-tertiary) line-through')}>{item.statement}</p>
+      {changed && <p className="mt-1 text-sm text-(--color-text-primary)">{item.proposed_statement}</p>}
+      {item.reason && <p className="mt-1.5 text-xs text-(--color-text-secondary)">{item.reason}</p>}
+      <div className="mt-2.5 flex items-center gap-2">
+        <Button size="sm" variant={decision === 'adopted' ? 'default' : 'outline'} className="h-7 gap-1 px-2.5 text-xs" disabled={busy} aria-pressed={decision === 'adopted'} onClick={() => onDecide(decision === 'adopted' ? null : 'adopted')}>
+          <Check className="size-3" aria-hidden />{t('companyResearch.judgment.adopt')}
+        </Button>
+        <Button size="sm" variant={decision === 'rejected' ? 'secondary' : 'ghost'} className="h-7 gap-1 px-2.5 text-xs" disabled={busy} aria-pressed={decision === 'rejected'} onClick={() => onDecide(decision === 'rejected' ? null : 'rejected')}>
+          <X className="size-3" aria-hidden />{t(review ? 'companyResearch.judgment.keepOld' : 'companyResearch.judgment.reject')}
+        </Button>
+      </div>
+    </li>
+  );
+}
+
+function Judgments({ threadId, judgments }: { threadId: string; judgments: ResearchJudgments }) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const mutation = useMutation({
+    mutationFn: (decisions: Record<string, Decision | null>) => decideJudgments(threadId, decisions),
+    onSuccess: updated => {
+      client.setQueryData<ResearchDelivery | null>(queryKeys.companyResearch.detail(threadId), old => old && old.judgments
+        ? { ...old, judgments: { ...old.judgments, decisions: updated.decisions, confirmed: updated.confirmed } }
+        : old);
+    },
+  });
+  const undecided = judgments.items.filter(item => !judgments.decisions[item.id]);
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-(--color-text-secondary)">{undecided.length ? t('companyResearch.judgment.pending', { count: undecided.length }) : t('companyResearch.judgment.allDecided', { count: judgments.confirmed.length })}</p>
+        {undecided.length > 1 && (
+          <Button size="sm" variant="outline" className="h-7 text-xs" disabled={mutation.isPending} onClick={() => mutation.mutate(Object.fromEntries(undecided.map(item => [item.id, 'adopted' as const])))}>
+            {t('companyResearch.judgment.adoptAll')}
+          </Button>
+        )}
+      </div>
+      <ul className="space-y-2">
+        {judgments.items.map(item => (
+          <JudgmentCard key={item.id} item={item} decision={judgments.decisions[item.id]} busy={mutation.isPending} onDecide={decision => mutation.mutate({ [item.id]: decision })} />
+        ))}
+      </ul>
+      {mutation.isError && <p role="alert" className="text-xs text-(--color-loss)">{t('companyResearch.judgment.saveError')}</p>}
+    </div>
+  );
+}
+
+function Files({ data, onDownload }: { data: ResearchDelivery; onDownload: (name: string) => void }) {
+  const files = [...(data.files ?? [])].filter(name => !name.endsWith('.lock')).sort((a, b) => {
+    const ia = FILE_ORDER.indexOf(a); const ib = FILE_ORDER.indexOf(b);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
+  });
+  return (
+    <ul className="grid gap-1 sm:grid-cols-2">
+      {files.map(name => (
+        <li key={name}>
+          <button type="button" className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-(--color-text-secondary) hover:bg-(--color-bg-hover) hover:text-(--color-text-primary)" onClick={() => onDownload(name)}>
+            <FileText className="size-3.5 shrink-0" aria-hidden /><span className="truncate">{name}</span><Download className="ml-auto size-3.5 shrink-0 opacity-60" aria-hidden />
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function VersionMenu({ threadId, current }: { threadId: string; current?: number }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const versions = useQuery({ queryKey: queryKeys.companyResearch.versions(threadId), queryFn: () => getResearchVersions(threadId), staleTime: 60_000, retry: false });
+  const list = versions.data ?? [];
+  if (list.length < 2) return <span className="rounded-full bg-(--color-bg-tag) px-2 py-0.5 text-xs text-(--color-text-secondary)">v{current ?? 1}</span>;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button type="button" className="inline-flex items-center gap-1 rounded-full bg-(--color-bg-tag) px-2 py-0.5 text-xs text-(--color-text-secondary) hover:text-(--color-text-primary)">
+          <History className="size-3" aria-hidden />v{current ?? 1}<ChevronDown className="size-3" aria-hidden />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        <DropdownMenuLabel>{t('companyResearch.versions')}</DropdownMenuLabel>
+        {list.map(v => (
+          <DropdownMenuItem key={v.thread_id} disabled={v.thread_id === threadId} onSelect={() => navigate(`/chat/t/${v.thread_id}`)}>
+            v{v.version} · {v.as_of}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function TabButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" role="tab" aria-selected={active} onClick={onClick}
+      className={cn('tap-target -mb-px border-b-2 px-1 pb-2 text-sm transition-colors', active ? 'border-(--color-text-primary) font-medium text-(--color-text-primary)' : 'border-transparent text-(--color-text-tertiary) hover:text-(--color-text-secondary)')}>
+      {children}
+    </button>
+  );
+}
+
+export default function CompanyResearchResult({ threadId, workspaceId, onOpenFile }: { threadId: string; workspaceId: string; onOpenFile?: (path: string) => void }) {
   const { t } = useTranslation();
   const [feedback, setFeedback] = useState<{ threadId: string; status: 'checking' | 'done' | 'error' } | null>(null);
+  const [tab, setTab] = useState<Tab>('overview');
+  const [reviewing, setReviewing] = useState(false);
   const query = useQuery({
     queryKey: queryKeys.companyResearch.detail(threadId),
     queryFn: () => getResearchDelivery(threadId),
@@ -22,15 +287,108 @@ export default function CompanyResearchResult({ threadId, workspaceId }: { threa
     const result = await query.refetch();
     setFeedback({ threadId, status: result.isError || !result.data ? 'error' : 'done' });
   };
-  const button = <button type="button" disabled={query.isFetching || status === 'checking'} className="inline-flex items-center rounded-full bg-(--color-text-primary) px-3 py-1.5 text-xs font-medium text-(--color-bg-page) transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50" onClick={() => { void recheck(); }}>{t(status === 'checking' ? 'companyResearch.checking' : 'companyResearch.refresh')}</button>;
-  if (!data) return query.isError ? <div><p role="alert">{t('companyResearch.checkError')}</p>{button}</div> : null;
-  return <section className="my-4 rounded-xl border bg-card p-4 space-y-2" aria-label={t('companyResearch.title')}>
-    <p>CIK {data.spec.cik} · {data.spec.as_of} · {t(`companyResearch.${data.state}`)}</p>
-    {(data.errors ?? []).map(error => <p role="alert" key={error}>{error.startsWith('scope_mismatch:') ? t('companyResearch.scopeMismatch') : error}</p>)}
-    {(data.gaps ?? []).map(gap => <p key={gap}>{gap}</p>)}
-    {(data.files ?? []).filter(name => ['report.html', 'research.xlsx', 'calculate.py', 'sources.json', 'observations.json', 'validation.json'].includes(name)).map(name => <button className="mx-1 underline" key={name} onClick={() => { void triggerFileDownload(workspaceId, `${data.root}/${name}`); }}>{name}</button>)}
-    {button}
-    <p role="status" aria-live="polite">{status === 'done' ? t('companyResearch.checked') : status === 'error' ? t('companyResearch.checkError') : ''}</p>
-    {query.isError && status !== 'error' && <p role="alert">{t('companyResearch.checkError')}</p>}
-  </section>;
+  const recheckButton = (
+    <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs" disabled={query.isFetching || status === 'checking'} onClick={() => { void recheck(); }}>
+      <RefreshCw className={cn('size-3.5', status === 'checking' && 'animate-spin')} aria-hidden />
+      {t(status === 'checking' ? 'companyResearch.checking' : 'companyResearch.refresh')}
+    </Button>
+  );
+  if (!data) {
+    return query.isError
+      ? <section className="my-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-(--color-border-default) bg-(--color-bg-card) p-4"><p role="alert" className="text-sm text-(--color-loss)">{t('companyResearch.checkError')}</p>{recheckButton}</section>
+      : null;
+  }
+
+  const files = data.files ?? [];
+  const has = (name: string) => files.includes(name);
+  const download = (name: string) => { void triggerFileDownload(workspaceId, `${data.root}/${name}`); };
+  const openReport = () => (onOpenFile ? onOpenFile(`${data.root}/report.html`) : download('report.html'));
+  const tabs: Tab[] = ['overview'];
+  if (data.comparison) tabs.push('changes');
+  if (data.judgments?.items.length) tabs.push('judgments');
+  if (files.length) tabs.push('files');
+  const activeTab = tabs.includes(tab) ? tab : 'overview';
+  const delivered = data.state === 'partial' || data.state === 'blocked' || data.state === 'invalid';
+  const failed = data.state === 'failed' || data.progress?.status === 'failed' || data.progress?.status === 'interrupted';
+  const title = data.company ?? `CIK ${data.spec.cik}`;
+
+  return (
+    <section className="my-4 overflow-hidden rounded-xl border border-(--color-border-default) bg-(--color-bg-card)" aria-label={t('companyResearch.title')}>
+      <header className="flex flex-wrap items-start justify-between gap-3 border-b border-(--color-border-subtle) px-4 py-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="truncate text-base font-semibold text-(--color-text-primary)">{title}</h3>
+            <VersionMenu threadId={threadId} current={data.version} />
+            <span className={cn('rounded-full px-2 py-0.5 text-xs font-medium', STATE_TONE[data.state])} data-testid="research-state">{t(`companyResearch.${data.state}`)}</span>
+          </div>
+          <p className="mt-0.5 text-xs text-(--color-text-tertiary)">
+            {t('companyResearch.asOf', { date: data.spec.as_of })} · CIK {data.spec.cik}
+            {data.base_thread_id ? ` · ${t('companyResearch.reviewOf', { version: Math.max(1, (data.version ?? 2) - 1) })}` : ''}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {has('report.html') && (
+            <Button size="sm" className="h-8 gap-1.5 text-xs" onClick={openReport}><FileText className="size-3.5" aria-hidden />{t('companyResearch.openReport')}</Button>
+          )}
+          {has('research.xlsx') && (
+            <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs" onClick={() => download('research.xlsx')}><Download className="size-3.5" aria-hidden />{t('companyResearch.downloadExcel')}</Button>
+          )}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button type="button" className="tap-target inline-flex size-8 items-center justify-center rounded-md text-(--color-text-secondary) hover:bg-(--color-bg-hover) hover:text-(--color-text-primary) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={t('companyResearch.more')}><MoreHorizontal className="size-4" aria-hidden /></button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem disabled={query.isFetching} onSelect={() => { void recheck(); }}><RefreshCw className="size-3.5" aria-hidden />{t('companyResearch.refresh')}</DropdownMenuItem>
+              {delivered && <DropdownMenuSeparator />}
+              {delivered && <DropdownMenuItem onSelect={() => setReviewing(true)}><GitCompareArrows className="size-3.5" aria-hidden />{t('companyResearch.startReview')}</DropdownMenuItem>}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </header>
+
+      <div className="space-y-4 px-4 py-3">
+        <Stepper data={data} />
+        {failed && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-(--color-loss-soft) px-3 py-2 text-sm text-(--color-loss)" role="alert">
+            <span>{t('companyResearch.failedHint', { step: data.progress?.current ? t(`companyResearch.step.${data.progress.current}`, { defaultValue: data.progress.current }) : '—' })}</span>
+          </div>
+        )}
+        {tabs.length > 1 && (
+          <div role="tablist" className="flex gap-4 border-b border-(--color-border-subtle)">
+            {tabs.map(name => (
+              <TabButton key={name} active={activeTab === name} onClick={() => setTab(name)}>
+                {t(`companyResearch.tab.${name}`)}
+                {name === 'judgments' && data.judgments && data.judgments.items.some(i => !data.judgments!.decisions[i.id]) && <span className="ml-1 inline-block size-1.5 rounded-full bg-(--color-warning) align-middle" aria-hidden />}
+              </TabButton>
+            ))}
+          </div>
+        )}
+        <div role="tabpanel">
+          {activeTab === 'overview' && (delivered ? <Issues data={data} /> : data.state === 'running' || data.state === 'pending'
+            ? <p className="flex items-center gap-2 text-sm text-(--color-text-secondary)"><Loader2 className="size-4 animate-spin" aria-hidden />{t('companyResearch.runningHint')}</p>
+            : null)}
+          {activeTab === 'changes' && data.comparison && <Comparison comparison={data.comparison} />}
+          {activeTab === 'judgments' && data.judgments && <Judgments threadId={threadId} judgments={data.judgments} />}
+          {activeTab === 'files' && <Files data={data} onDownload={download} />}
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <p role="status" aria-live="polite" className="text-xs text-(--color-text-tertiary)">
+            {status === 'done' ? t('companyResearch.checked') : status === 'error' ? t('companyResearch.checkError') : ''}
+            {query.isError && status !== 'error' ? t('companyResearch.checkError') : ''}
+          </p>
+          {failed && recheckButton}
+          {delivered && !PRIMARY_FILES.every(has) && recheckButton}
+        </div>
+      </div>
+      <Dialog open={reviewing} onOpenChange={setReviewing}>
+        {reviewing && (
+          <CompanyResearchDialog
+            workspaceId={workspaceId}
+            onOpenChange={setReviewing}
+            base={{ threadId, asOf: data.spec.as_of, company: { cik: data.spec.cik, name: title, ticker: '' } }}
+          />
+        )}
+      </Dialog>
+    </section>
+  );
 }

@@ -10,8 +10,9 @@ test('confirms identity before creating a research thread and sending its openin
   create.mockResolvedValue({ thread_id: 'new-thread' });
   render(<CompanyResearchForm workspaceId="workspace" />);
   fireEvent.click(screen.getByRole('button', { name: /公司研究|Company research/ }));
-  fireEvent.change(screen.getByLabelText(/SEC/), { target: { value: 'Test contact@domain.org' } });
-  fireEvent.submit(screen.getByRole('button', { name: /核对公司|Resolve company/ }).closest('form')!);
+  fireEvent.change(screen.getByLabelText(/SEC/), { target: { value: "Test contact@domain.org" } });
+  fireEvent.change(screen.getByLabelText(/Ticker|ticker/), { target: { value: "AAPL" } });
+  fireEvent.submit(screen.getByRole('button', { name: /查找公司|Find company/ }).closest('form')!);
   await screen.findByText(/Apple/);
   expect(create).not.toHaveBeenCalled();
   fireEvent.submit(screen.getByRole('button', { name: /开始研究|Start research/ }).closest('form')!);
