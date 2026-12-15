@@ -19,7 +19,8 @@ import hashlib
 import json
 import logging
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import ANY, AsyncMock, MagicMock
 
@@ -29,8 +30,8 @@ from langgraph.store.memory import InMemoryStore
 
 from ptc_agent.agent.backends import db_json_route
 from ptc_agent.agent.backends.automations import AutomationsBackend
-from ptc_agent.agent.backends.subagents import SubagentsBackend
 from ptc_agent.agent.backends.db_json_route import Plan
+from ptc_agent.agent.backends.subagents import SubagentsBackend
 from ptc_agent.core.sandbox.livefs_mount import CallContext
 from ptc_agent.core.sandbox.livefs_runtime.protocol import INLINE_MAX_BYTES
 from src.server.database import workspace as workspace_db
@@ -81,7 +82,7 @@ TRANSCRIPT = {
     "tasks/k1/meta.json": '{"description": "价格"}',
     "tasks/k1/run-0001.jsonl": '{"role": "ai", "content": "✓"}\n',
 }
-NOW = datetime(2026, 9, 26, tzinfo=timezone.utc)
+NOW = datetime(2026, 9, 26, tzinfo=UTC)
 FILE_NAME = "morning-brief.json"
 AUTOMATIONS = f"user/automations/{FILE_NAME}"
 SERVED = '{"name": "Morning brief", "status": "active"}\n'
@@ -458,6 +459,9 @@ class _SizeCache:
         return True
 
 
+SHIPPED_WORKFLOWS = Path(__file__).resolve().parents[4] / "workflows"
+
+
 @pytest.mark.asyncio
 async def test_every_file_lists_the_size_version_and_content_its_read_returns(
     tree, store, history, automations, monkeypatch
@@ -510,6 +514,8 @@ async def test_every_file_lists_the_size_version_and_content_its_read_returns(
             AUTOMATIONS,
             "user/agents/README.md",
             "workflows/daily.js",
+            # Workflows the repo ships are listed beside the user's own.
+            *(f"workflows/{d.name}.js" for d in SHIPPED_WORKFLOWS.iterdir() if (d / "workflow.js").is_file()),
             f"workspaces/{HERE}/memory/plan.md",
             *(transcripts + name for name in TRANSCRIPT),
             "computer/threads.jsonl",
