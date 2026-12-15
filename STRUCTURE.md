@@ -49,8 +49,8 @@
 ```bash
 cd ~/Desktop/financial-research-agent
 open -a Docker          # 先打开 Docker Desktop
-make research-up        # 启动研究模式（关闭热重载，改代码不会打断研究）
-make research-check     # 自检：配置、Docker、后端、前端是否都 PASS
+make up PROVIDER=docker # 启动（第一次会构建镜像；以后用 docker compose up）
+make research-check     # 另开一个终端窗口自检：配置、Docker、后端、前端是否都 PASS
 open http://localhost:5173
 ```
 
@@ -62,7 +62,7 @@ open http://localhost:5173
 4. 卡片里点“查看报告”（在右侧面板打开）或“下载 Excel”。其他文件在“全部文件”里。
 5. 第一次研究会给出 3–5 条“核心判断”，在“判断复核”里逐条采纳，确认后的判断会带到下一次复核。
 6. 有新财报后，在卡片的“…”菜单里点“用新数据复核”，选一个更晚的截止日。新版本会显示“新旧对照”，并逐条复核上一版的判断。
-7. 用完执行 `make research-down`（保留数据）。不要用 `docker compose down -v`，会删数据库。
+7. 用完在启动窗口按 Control + C，或执行 `docker compose down`（保留数据）。不要用 `docker compose down -v`，会删数据库。
 
 ## 点下“开始研究”后，内部发生了什么
 

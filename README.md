@@ -62,23 +62,61 @@ curl http://localhost:8000/health
 
 停止服务使用 `docker compose down`；不要在需要保留研究数据时随意删除数据库卷。
 
-### Mac 公司研究模式
+### 在 Mac 上启动和改代码
 
-已接通 DeepSeek 后，可以在 Terminal 中启动关闭后端热重载的本地研究模式：
+以下命令都在 Terminal 中执行。后端会在 Python 文件保存后自动重启，前端页面会在保存后自动刷新，所以改代码一般不用重新构建。
+
+**第一次启动（从零构建）**
 
 ```bash
 cd ~/Desktop/financial-research-agent
-open -a Docker
-docker info
-docker compose version
-make research-up
-docker compose ps
-make research-check
-curl http://localhost:8000/health
+open -a Docker              # 等 Docker 图标显示运行中
+make up PROVIDER=docker     # 构建沙箱镜像和应用镜像并启动，首次较慢
+```
+
+这个窗口会持续显示日志，保持打开。另开一个 Terminal 窗口检查并打开网页：
+
+```bash
+cd ~/Desktop/financial-research-agent
+make research-check         # 配置、Docker、后端、前端都显示 PASS 即可；刚启动时 FAIL 就稍等再试
 open http://localhost:5173
 ```
 
-首次下载依赖可能较慢。若 `make` 不可用，可先运行 `xcode-select --install`。检查脚本不打印密钥；启动期间若显示 FAIL，等待初始化后重试。健康检查通过仅表示服务可访问，模型和研究流程仍需单独验证。确认 `.env` 的本地模式、Docker 沙箱和 DeepSeek 配置可用；`agent_config.yaml` 的模型名为 `llm.name`，不要重复嵌套 `llm`。
+若 `make` 不可用，先运行 `xcode-select --install`。检查脚本不打印密钥。
+
+**以后再启动（镜像已建好，不重新构建）**
+
+```bash
+cd ~/Desktop/financial-research-agent
+docker compose up
+```
+
+**改了代码以后**
+
+| 改了什么 | 要做什么 |
+| --- | --- |
+| 前端代码（`web/`） | 什么都不用做，已打开的页面会自动更新；没变化就刷新浏览器 |
+| 后端 Python 代码（`src/`、`server.py`） | 什么都不用做，后端几秒内自动重启（日志里出现 `Reloading`），然后刷新浏览器 |
+| `config.yaml`、`agent_config.yaml` | 另开窗口执行 `docker compose restart backend`，再刷新浏览器 |
+| `.env` | 在日志窗口按 **Control + C** 停止，再执行 `docker compose up` |
+| Python 或前端依赖、Dockerfile | 按 **Control + C** 停止，再执行 `docker compose up --build` |
+| `Dockerfile.sandbox` | 按 **Control + C** 停止，再执行 `make up PROVIDER=docker` |
+
+后端自动重启会中断正在运行的研究任务，改后端代码前先等研究跑完。后端镜像会在安装依赖前复制 `README.md`，所以改了 README 再 `--build` 会让依赖重新安装，耗时较长。
+
+**停止**
+
+在日志窗口按 **Control + C**，或在另一个窗口执行 `docker compose down`。两者都保留数据库和 Redis 数据。不要使用 `docker compose down -v`，它会删除数据库。关闭浏览器页面不会停止服务。
+
+**看日志**
+
+```bash
+docker compose logs --tail=100 backend
+docker compose logs --tail=100 cli
+docker compose logs --tail=100 frontend
+```
+
+聊天失败时检查模型配置；代码执行失败时检查 Docker 和计算机状态；SEC 取数失败时检查请求身份、网络和限流；报告校验失败时检查研究范围、来源、计算及 manifest。`.env` 需启用本地模式、Docker 沙箱和 DeepSeek；`agent_config.yaml` 的模型名为 `llm.name`，不要重复嵌套 `llm`。
 
 #### 验证聊天和公司研究
 
@@ -101,49 +139,6 @@ python calculate.py
 ```
 
 进一步验收时，可在运行中刷新页面、在独立测试线程中停止任务、用较早截止日检查资料缺口，并对 MSFT（CIK `789019`）创建另一份研究，确认目录隔离。校验截止时间、来源、计算和文件指纹时，不应通过改写状态或重新生成指纹掩盖内容错误。服务端结果也可通过 `GET /api/v1/threads/<线程 ID>/company-research` 查看。
-
-关闭浏览器页面不会停止后台服务。停止本地研究服务时，在 Terminal 中执行：
-
-```bash
-cd ~/Desktop/financial-research-agent
-make research-down
-```
-
-该命令保留数据库和 Redis 数据卷。不要使用 `docker compose down -v`，以免删除需要保留的数据。如果另行在 Terminal 中手动运行了前端 `pnpm dev` 或后端开发服务器，请回到对应窗口按 **Control + C** 停止。
-
-#### 日常启动与代码更新
-
-首次启动或镜像不存在时，使用上面的 `make research-up` 构建镜像。日常停止后，如果代码和依赖没有变化，可以使用已有镜像启动，跳过显式构建：
-
-```bash
-cd ~/Desktop/financial-research-agent
-docker compose -f docker-compose.yml -f deploy/compose.research.yml up -d
-make research-check
-```
-
-代码更新后，根据改动范围处理：
-
-- **前端页面代码**：Vite 通常会自动更新，必要时刷新浏览器。
-- **后端 Python 代码**：研究模式关闭了后端热重载，以免中断正在进行的研究。确认没有研究任务运行后，只重启后端：
-
-  ```bash
-  docker compose -f docker-compose.yml -f deploy/compose.research.yml restart backend
-  make research-check
-  ```
-
-- **依赖、Dockerfile 或图表构建资源**：可能需要重新构建，在项目根目录执行 `make research-up`。构建期间如需重建服务，先确认没有正在运行的研究任务。
-
-当前后端镜像构建会在安装依赖之前复制 `README.md`；修改该文件也可能使后续构建缓存失效，导致依赖和浏览器重新安装。
-
-#### 日志与排查
-
-```bash
-docker compose logs --tail=100 backend
-docker compose logs --tail=100 cli
-docker compose logs --tail=100 frontend
-```
-
-聊天失败时检查模型配置；代码执行失败时检查 Docker 和计算机状态；SEC 取数失败时检查请求身份、网络和限流；报告校验失败时检查研究范围、来源、计算及 manifest。重启或进程恢复后，应检查任务记录，不能假定它会从任意代码行继续执行。
 
 ## 手动开发
 
@@ -249,7 +244,7 @@ pnpm test
 | 写分析 | 一个通用子 Agent 包揽写作、重算 Excel、封存，最慢且容易漏步 | 研究专用的 `sec-analyst` 子 Agent 多个并行，各写一段或复核一条判断；它只有文件工具，不能联网或跑代码 |
 | 失败时 | 整轮失败，或 AI 自己想办法绕过 | 某一段分析失败只记为缺口，其余照常交付；工作流失败时主 Agent 只报告错误，不能自己动手取数或编造 SEC 身份 |
 | 安全边界 | 研究时仍可用网页搜索、实时行情和下单 | 研究线程关掉网页搜索、实时行情、下单和直连 MCP；SEC 身份只存在服务端，不进入聊天；研究流程不能被用户保存的同名工作流替换 |
-| 本地运行 | 改代码会热重载，打断正在跑的任务 | 研究模式启动命令（`make research-up` / `research-check` / `research-down`）关闭热重载，并自检配置、Docker、后端和前端 |
+| 本地运行 | 没有一键自检，不清楚服务是否都已就绪 | `make research-check` 一条命令自检配置、Docker、后端和前端 |
 
 **速度和成本**
 
