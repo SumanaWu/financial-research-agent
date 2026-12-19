@@ -64,6 +64,15 @@
         "order": "开始日期需要早于截止日。",
         "short": "研究区间至少 1 年，否则拿不到一个完整财年。",
         "long": "研究区间最多 10 年。"
+      },
+      "peers": {
+        "label": "同业比较（可选）",
+        "placeholder": "例如 MSFT, GOOGL",
+        "hint": "最多 {{count}} 家，用逗号分隔。填写后会用同一研究区间、同一指标口径做横向对比。",
+        "tooMany": "最多比较 {{count}} 家同业公司。",
+        "notFound": "没有唯一找到 {{symbol}}，请检查 Ticker 或改用 CIK。",
+        "confirmed": "对比公司：",
+        "opening": "同时与 {{count}} 家同业公司对比。"
       }
     },
     "step": {
@@ -71,7 +80,8 @@
       "prepare": "整理与计算",
       "analysis": "撰写分析",
       "finalize": "校验交付",
-      "confirm": "确认判断"
+      "confirm": "确认判断",
+      "peers": "收集同业数据"
     },
     "stepStatus": {
       "waiting": "等待中",
@@ -92,7 +102,9 @@
       "business": "业务概况",
       "trends": "财务趋势",
       "risks": "风险",
-      "changes": "变化摘要"
+      "changes": "变化摘要",
+      "peers": "同业比较",
+      "valuation": "估值"
     },
     "issue": {
       "noAnalysis": "还没有文字分析。",
@@ -113,7 +125,9 @@
       "badSource": "引用了无效或截止日之后的来源：{{id}}",
       "badAnalysis": "「{{section}}」的分析格式或出处有问题。",
       "fewYearsRange": "研究区间内不足两个财年，无法计算年度增长率。",
-      "quarterStart": "季度数据从 {{date}} 才开始，晚于所选的研究开始日期。"
+      "quarterStart": "季度数据从 {{date}} 才开始，晚于所选的研究开始日期。",
+      "peerMissing": "同业公司 {{cik}} 的数据没有取到，对比表中留空。",
+      "valuationReason": "估值未提供：{{reason}}"
     },
     "compare": {
       "since": "与 {{date}} 版相比：",
@@ -167,7 +181,15 @@
       "equity": "股东权益"
     },
     "rangeText": "{{start}} 至 {{end}}",
-    "range": "研究区间 {{start}} 至 {{end}}"
+    "range": "研究区间 {{start}} 至 {{end}}",
+    "updates": {
+      "check": "检查新财报",
+      "checking": "正在向 SEC 查询截止日之后的新财报…",
+      "error": "暂时查不到 SEC，请稍后再试。",
+      "none": "{{date}} 之后还没有新的 10-K 或 10-Q。",
+      "found": "截止日之后有 {{count}} 份新财报：{{list}}。",
+      "review": "用新数据复核（截止 {{date}}）"
+    }
   },
   "common": {
     "submit": "提交",

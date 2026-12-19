@@ -59,6 +59,8 @@ logger = structlog.get_logger(__name__)
 # Old names of renamed builtin workflows; threads created before a rename still
 # carry the old name in their history.
 WORKFLOW_ALIASES: dict[str, str] = {"company-research-v2": "company-research"}
+# Shipped research pipelines: always the shipped script, never a saved one.
+RESEARCH_WORKFLOWS = frozenset({"company-research", "peer-comparison"})
 
 # Derived from the canonical path vocabulary rather than re-spelled here: a
 # script under one of these lives in the store or in agent infrastructure, not
@@ -258,7 +260,7 @@ def create_run_workflow_tool(
         # the same name must not take over a research thread's workflow.
         if (
             prebuilt_workflows is not None
-            and name.startswith("company-research")
+            and (name.startswith("company-research") or name in RESEARCH_WORKFLOWS)
             and prebuilt_workflows.get(name) is not None
         ):
             return prebuilt_workflows.get(name), "builtin"

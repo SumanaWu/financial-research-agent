@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from src.server.services.company_research import (
     decide_judgments,
     research_result,
+    research_updates,
     research_versions,
     resolve_company,
 )
@@ -29,6 +30,12 @@ async def resolve(request: ResolveRequest, user_id: CurrentUserId):
 @router.get("/threads/{thread_id}/company-research")
 async def result(thread_id: UUID, user_id: CurrentUserId):
     return await research_result(str(thread_id), user_id, acquire=True)
+
+
+@router.get("/threads/{thread_id}/company-research/updates")
+async def updates(thread_id: UUID, user_id: CurrentUserId):
+    """New SEC filings since this research's cutoff (earnings update check)."""
+    return await research_updates(str(thread_id), user_id)
 
 
 @router.get("/threads/{thread_id}/company-research/versions")

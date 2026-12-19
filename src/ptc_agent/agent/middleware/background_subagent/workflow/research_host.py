@@ -22,10 +22,11 @@ from ptc_agent.agent.middleware.background_subagent.workflow.engine import (
 # Action -> sandbox timeout in seconds.
 RESEARCH_ACTIONS: dict[str, int] = {
     "collect": 900,
+    "collect_peer": 600,
     "prepare": 600,
     "finalize": 300,
 }
-ANALYSIS_SECTIONS = ("business", "trends", "risks", "changes")
+ANALYSIS_SECTIONS = ("business", "trends", "risks", "changes", "peers", "valuation")
 MAX_JUDGMENTS = 12
 MAX_CLAIMS = 60
 MAX_CLAIM_CHARS = 2000
@@ -107,6 +108,7 @@ def build_command(
     pythonpath: str | None,
     xlsx_scripts: str | None,
     base_root: str | None = None,
+    cik: str | None = None,
 ) -> str:
     parts = []
     if workspace:
@@ -118,6 +120,8 @@ def build_command(
         argv += ["--xlsx-scripts", xlsx_scripts]
     if action == "prepare" and base_root:
         argv += ["--base-root", base_root]
+    if action == "collect_peer" and cik:
+        argv += ["--cik", cik]
     parts.append(" ".join(shlex.quote(a) for a in argv))
     return " && ".join(parts)
 
@@ -189,8 +193,16 @@ async def run_research_action(
             if ok is False:
                 raise WorkflowHostError("Could not save the judgment drafts")
 
+    peer = None
+    if action == "collect_peer":
+        peers = [str(p).zfill(10) for p in ((scope.get("spec") or {}).get("peers") or [])]
+        peer = str(opts.get("cik") or "").strip()
+        if not peer.isdigit() or peer.zfill(10) not in peers:
+            raise WorkflowUsageError("research('collect_peer', {cik}) needs one of this research's peer CIKs")
+        peer = peer.zfill(10)
+
     env = ""
-    if action == "collect":
+    if action in ("collect", "collect_peer"):
         # A cached snapshot needs no identity; a fresh download without one
         # fails in the collector with a readable message.
         identity = (scope.get("identity") or "").strip()
@@ -205,6 +217,7 @@ async def run_research_action(
         pythonpath=pythonpath,
         xlsx_scripts=xlsx_scripts,
         base_root=research_root(base_thread) if base_thread else None,
+        cik=peer,
     )
     if env:
         # The identity rides in the environment of the last command only.
@@ -274,12 +287,29 @@ class ResearchProgress:
             pass
 
     async def started(self, action: str) -> None:
+        if action == "collect_peer":
+            # Peers download in parallel under one "peers" step.
+            self._peers_running = getattr(self, "_peers_running", 0) + 1
+            if self._peers_running == 1 and self.state["steps"].get("peers", {}).get("status") != "running":
+                self._mark("peers", "running")
+            await self.save()
+            return
         if action == "finalize" and self.state["steps"]["analysis"]["status"] == "running":
             self._mark("analysis", "done")
         self._mark(action, "running")
         await self.save()
 
     async def finished(self, action: str, ok: bool) -> None:
+        if action == "collect_peer":
+            # A peer that fails is a gap in the comparison, not a failed run.
+            self._peers_running = max(0, getattr(self, "_peers_running", 1) - 1)
+            step = self.state["steps"]["peers"]
+            step["failed"] = step.get("failed", 0) + (0 if ok else 1)
+            step["done"] = step.get("done", 0) + (1 if ok else 0)
+            if self._peers_running == 0:
+                self._mark("peers", "done")
+            await self.save()
+            return
         self._mark(action, "done" if ok else "failed")
         if ok and action == "prepare":
             self._mark("analysis", "running")

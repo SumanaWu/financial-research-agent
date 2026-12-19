@@ -64,6 +64,15 @@
         "order": "The start date must be before the as-of date.",
         "short": "The range must span at least one year.",
         "long": "The range can span at most ten years."
+      },
+      "peers": {
+        "label": "Compare with peers (optional)",
+        "placeholder": "e.g. MSFT, GOOGL",
+        "hint": "Up to {{count}}, separated by commas. Every company uses the same range and metric definitions.",
+        "tooMany": "Compare at most {{count}} peers.",
+        "notFound": "Could not find exactly one company for {{symbol}}; check the ticker or use the CIK.",
+        "confirmed": "Peers:",
+        "opening": "Compare with {{count}} peers."
       }
     },
     "step": {
@@ -71,7 +80,8 @@
       "prepare": "Prepare",
       "analysis": "Analyze",
       "finalize": "Check & deliver",
-      "confirm": "Confirm"
+      "confirm": "Confirm",
+      "peers": "Peer data"
     },
     "stepStatus": {
       "waiting": "Waiting",
@@ -92,7 +102,9 @@
       "business": "Business",
       "trends": "Financial trends",
       "risks": "Risks",
-      "changes": "Change summary"
+      "changes": "Change summary",
+      "peers": "Peer comparison",
+      "valuation": "Valuation"
     },
     "issue": {
       "noAnalysis": "No written analysis yet.",
@@ -113,7 +125,9 @@
       "badSource": "Cites an invalid or post-cutoff source: {{id}}",
       "badAnalysis": "The “{{section}}” analysis has a format or citation problem.",
       "fewYearsRange": "Fewer than two fiscal years in the research range, so annual growth cannot be calculated.",
-      "quarterStart": "Quarterly data only starts at {{date}}, later than the chosen research start."
+      "quarterStart": "Quarterly data only starts at {{date}}, later than the chosen research start.",
+      "peerMissing": "Peer {{cik}}: data unavailable, left blank in the comparison.",
+      "valuationReason": "No valuation: {{reason}}"
     },
     "compare": {
       "since": "Compared with the {{date}} version:",
@@ -167,7 +181,15 @@
       "equity": "Shareholders' equity"
     },
     "rangeText": "{{start}} – {{end}}",
-    "range": "Range {{start}} – {{end}}"
+    "range": "Range {{start}} – {{end}}",
+    "updates": {
+      "check": "Check for new filings",
+      "checking": "Checking SEC for filings after the cutoff…",
+      "error": "Could not reach SEC; try again later.",
+      "none": "No new 10-K or 10-Q since {{date}}.",
+      "found": "{{count}} new filing(s) since the cutoff: {{list}}.",
+      "review": "Review with new data (as of {{date}})"
+    }
   },
   "common": {
     "submit": "Submit",

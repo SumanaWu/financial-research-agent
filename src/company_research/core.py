@@ -16,6 +16,7 @@ MIN_RANGE_YEARS = 1
 MAX_RANGE_YEARS = 10
 DEFAULT_QUARTERS = 8
 MAX_QUARTERS = 40
+MAX_PEERS = 4
 
 
 def years_before(day, years):
@@ -31,9 +32,28 @@ class ResearchRequest(BaseModel):
     start: date | None = None
     cutoff_at: datetime | None = None
     focus: str = Field(default="", max_length=2000)
+    # Peer companies compared with this one (peer-comparison workflow).
+    peers: list[str] = Field(default_factory=list, max_length=MAX_PEERS)
+
+    @field_validator("peers", mode="before")
+    @classmethod
+    def normalize_peers(cls, value):
+        if value is None:
+            return []
+        cleaned = []
+        for item in value:
+            text = str(item).strip()
+            if not text.isascii() or not text.isdigit() or not 1 <= len(text) <= 10:
+                raise ValueError("Peer CIKs must contain 1–10 ASCII digits")
+            text = text.zfill(10)
+            if text not in cleaned:
+                cleaned.append(text)
+        return cleaned
 
     @model_validator(mode="after")
     def validate_range(self):
+        if self.cik in self.peers:
+            raise ValueError("A company cannot be its own peer")
         if self.start is None:
             return self
         if self.start >= self.as_of:
@@ -50,6 +70,8 @@ class ResearchRequest(BaseModel):
         # request.json files and thread scopes from before ranges still match.
         if data.get("start") is None:
             data.pop("start", None)
+        if not data.get("peers"):
+            data.pop("peers", None)
         return data
 
     @field_validator("focus", mode="before")
@@ -265,7 +287,7 @@ def validate_bundle(spec, observations, rows):
         gaps.append("Fewer than three fiscal years available")
     elif spec.start is not None and len(rows) < 2:
         gaps.append("Fewer than two fiscal years in the research range")
-    gaps.append("Historical market data and valuation vintage not verified; omitted")
+    gaps.append(VALUATION_GAP)
     return {
         "state": "invalid" if errors else "partial" if rows else "blocked",
         "errors": errors,
@@ -274,8 +296,8 @@ def validate_bundle(spec, observations, rows):
 
 
 ANALYSIS_SECTIONS = ("business", "trends", "risks")
-# Written only for a review of a base version.
-OPTIONAL_SECTIONS = ("changes",)
+# Written only when they apply: a review of a base version, a peer comparison, a valuation.
+OPTIONAL_SECTIONS = ("changes", "peers", "valuation")
 
 
 def allowed_references(observations, sources, evidence_ids=()):
@@ -348,8 +370,41 @@ def validate_analysis(analysis, observations, sources, evidence_ids=()):
     return errors
 
 
-def fold_delivery(checks, *, workbook=None, analysis=None, quarters=None):
+VALUATION_GAP = "Historical market data and valuation vintage not verified; omitted"
+
+
+def peer_reference_ids(table):
+    """Citable IDs a peer table adds: its source facts and filings."""
+    refs = set()
+    for company in (table or {}).get("companies", []):
+        for ids in (company.get("sources") or {}).values():
+            refs.update(ids)
+        refs.update((company.get("filings") or {}).keys())
+    return refs
+
+
+def valuation_reference_ids(valuation):
+    """Citable IDs a valuation adds: price IDs and multiple row IDs."""
+    refs = set()
+    for row in (valuation or {}).get("rows", []):
+        refs.add(row["id"])
+        refs.update(row.get("sources") or [])
+    for price in (valuation or {}).get("prices", []):
+        refs.add(price["id"])
+    return refs
+
+
+def fold_delivery(checks, *, workbook=None, analysis=None, quarters=None, peers=None, valuation=None):
     """Add quarterly coverage, workbook recalculation and narrative status to bundle checks."""
+    if valuation and valuation.get("rows"):
+        checks["gaps"] = [g for g in checks["gaps"] if g != VALUATION_GAP]
+    elif valuation and valuation.get("reason"):
+        checks["gaps"] = [
+            ("Valuation unavailable: " + valuation["reason"]) if g == VALUATION_GAP else g
+            for g in checks["gaps"]
+        ]
+    if peers:
+        checks["gaps"].extend(peers.get("gaps") or [])
     if quarters is not None:
         found = len(quarters.get("quarters", []))
         start = (quarters.get("window") or {}).get("start")

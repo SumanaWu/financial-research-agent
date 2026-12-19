@@ -11,6 +11,8 @@ const RULES: ReadonlyArray<[RegExp, string, (m: RegExpMatchArray) => Record<stri
   [/^Quarterly values unavailable: (.*)$/, 'quarterValues', m => ({ items: m[1] })],
   [/^Workflow did not finish: (.*)$/, 'unfinished', m => ({ detail: m[1] })],
   [/^Historical market data and valuation/, 'noValuation', () => ({})],
+  [/^Valuation unavailable: (.*)$/, 'valuationReason', m => ({ reason: m[1] })],
+  [/^Peer data unavailable: (\d+)$/, 'peerMissing', m => ({ cik: m[1] })],
   [/^Fewer than three fiscal years available$/, 'fewYears', () => ({})],
   [/^Fewer than two fiscal years in the research range$/, 'fewYearsRange', () => ({})],
   [/^Quarterly data starts after the research start: (.*)$/, 'quarterStart', m => ({ date: m[1] })],
@@ -24,7 +26,7 @@ const RULES: ReadonlyArray<[RegExp, string, (m: RegExpMatchArray) => Record<stri
   [/^(?:invalid_analysis_\w+|missing_evidence):(\w+)/, 'badAnalysis', m => ({ section: m[1] })],
 ];
 
-const SECTIONS = new Set(['business', 'trends', 'risks', 'changes']);
+const SECTIONS = new Set(['business', 'trends', 'risks', 'changes', 'peers', 'valuation']);
 
 export function describeIssue(t: TFunction, text: string): string {
   for (const [pattern, key, values] of RULES) {

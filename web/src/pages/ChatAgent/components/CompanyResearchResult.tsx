@@ -6,15 +6,17 @@ import { compactNumber, percent } from '@/lib/format';
 import { queryKeys } from '@/lib/queryKeys';
 import { cn } from '@/lib/utils';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Check, ChevronDown, CircleAlert, Download, FileText, GitCompareArrows, History, Loader2, MoreHorizontal, RefreshCw, X } from 'lucide-react';
+import { AlertTriangle, Bell, Check, ChevronDown, CircleAlert, Download, FileText, GitCompareArrows, History, Loader2, MoreHorizontal, RefreshCw, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import {
   decideJudgments,
   getResearchDelivery,
+  getResearchUpdates,
   getResearchVersions,
   type Decision,
+  type ResearchUpdates,
   type JudgmentItem,
   type ResearchComparison,
   type ResearchDelivery,
@@ -28,6 +30,7 @@ import { describeIssue } from './companyResearch/issues';
 
 const RATIOS = new Set(['net_margin', 'revenue_growth', 'debt_ratio', 'cash_conversion']);
 const STEPS: ResearchStepName[] = ['collect', 'prepare', 'analysis', 'finalize'];
+const PEER_STEPS: ResearchStepName[] = ['collect', 'peers', 'prepare', 'analysis', 'finalize'];
 const PRIMARY_FILES = ['report.html', 'research.xlsx'];
 const FILE_ORDER = ['report.html', 'research.xlsx', 'judgments.json', 'comparison.json', 'analysis.json', 'metrics.json', 'quarters.json', 'observations.json', 'sources.json', 'validation.json', 'calculate.py'];
 
@@ -58,10 +61,11 @@ function Stepper({ data }: { data: ResearchDelivery }) {
   const { t } = useTranslation();
   const locale = useLocale();
   const steps = data.progress?.steps ?? {};
+  const order = data.spec.peers?.length || steps.peers ? PEER_STEPS : STEPS;
   const awaiting = (data.judgments?.items.length ?? 0) > 0 && data.judgments!.items.some(i => !data.judgments!.decisions[i.id]);
   return (
-    <ol className="grid grid-cols-2 gap-2 sm:grid-cols-5" aria-label={t('companyResearch.stepsLabel')}>
-      {STEPS.map(name => {
+    <ol className={cn('grid grid-cols-2 gap-2', order === PEER_STEPS ? 'sm:grid-cols-3 lg:grid-cols-6' : 'sm:grid-cols-5')} aria-label={t('companyResearch.stepsLabel')}>
+      {order.map(name => {
         const step = steps[name];
         const status = step?.status ?? (data.progress ? 'waiting' : (data.files?.length ? 'done' : 'waiting'));
         return (
@@ -71,7 +75,7 @@ function Stepper({ data }: { data: ResearchDelivery }) {
               status === 'running' && 'bg-(--color-info-soft) text-(--color-info)',
               status === 'failed' && 'bg-(--color-loss-soft) text-(--color-loss)',
               (status === 'waiting' || status === 'skipped') && 'bg-(--color-bg-tag) text-(--color-text-quaternary)')}>
-              {status === 'done' ? <Check className="size-3" aria-hidden /> : status === 'running' ? <Loader2 className="size-3 animate-spin" aria-hidden /> : status === 'failed' ? <X className="size-3" aria-hidden /> : STEPS.indexOf(name) + 1}
+              {status === 'done' ? <Check className="size-3" aria-hidden /> : status === 'running' ? <Loader2 className="size-3 animate-spin" aria-hidden /> : status === 'failed' ? <X className="size-3" aria-hidden /> : order.indexOf(name) + 1}
             </span>
             <span className="min-w-0">
               <span className="block truncate text-xs font-medium text-(--color-text-primary)">{t(`companyResearch.step.${name}`)}</span>
@@ -302,6 +306,12 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
   const [feedback, setFeedback] = useState<{ threadId: string; status: 'checking' | 'done' | 'error' } | null>(null);
   const [tab, setTab] = useState<Tab>('overview');
   const [reviewing, setReviewing] = useState(false);
+  const [updates, setUpdates] = useState<{ status: 'checking' | 'error' } | ResearchUpdates | null>(null);
+  const checkUpdates = async () => {
+    setUpdates({ status: 'checking' });
+    try { setUpdates(await getResearchUpdates(threadId)); } catch { setUpdates({ status: 'error' }); }
+  };
+  const found = updates && 'filings' in updates ? updates : null;
   const query = useQuery({
     queryKey: queryKeys.companyResearch.detail(threadId),
     queryFn: () => getResearchDelivery(threadId),
@@ -371,6 +381,7 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
             <DropdownMenuContent align="end">
               <DropdownMenuItem disabled={query.isFetching} onSelect={() => { void recheck(); }}><RefreshCw className="size-3.5" aria-hidden />{t('companyResearch.refresh')}</DropdownMenuItem>
               {delivered && <DropdownMenuSeparator />}
+              {delivered && <DropdownMenuItem onSelect={() => { void checkUpdates(); }}><Bell className="size-3.5" aria-hidden />{t('companyResearch.updates.check')}</DropdownMenuItem>}
               {delivered && <DropdownMenuItem onSelect={() => setReviewing(true)}><GitCompareArrows className="size-3.5" aria-hidden />{t('companyResearch.startReview')}</DropdownMenuItem>}
             </DropdownMenuContent>
           </DropdownMenu>
@@ -379,6 +390,25 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
 
       <div className="space-y-4 px-4 py-3">
         <Stepper data={data} />
+        {updates && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-(--color-border-subtle) bg-(--color-bg-subtle) px-3 py-2 text-sm text-(--color-text-secondary)" role="status" data-testid="research-updates">
+            <span>
+              {'status' in updates
+                ? (updates.status === 'checking' ? t('companyResearch.updates.checking') : t('companyResearch.updates.error'))
+                : updates.filings.length
+                  ? t('companyResearch.updates.found', {
+                      count: updates.filings.length,
+                      list: updates.filings.map(f => `${f.form} ${f.report_date ?? ''}（${f.accepted_date}）`).join('、'),
+                    })
+                  : t('companyResearch.updates.none', { date: data.spec.as_of })}
+            </span>
+            {found && found.filings.length > 0 && (
+              <Button size="sm" variant="outline" className="h-7 gap-1.5 text-xs" onClick={() => setReviewing(true)}>
+                <GitCompareArrows className="size-3.5" aria-hidden />{t('companyResearch.updates.review', { date: found.suggested_as_of })}
+              </Button>
+            )}
+          </div>
+        )}
         {failed && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-(--color-loss-soft) px-3 py-2 text-sm text-(--color-loss)" role="alert">
             <span>{t('companyResearch.failedHint', { step: data.progress?.current ? t(`companyResearch.step.${data.progress.current}`, { defaultValue: data.progress.current }) : '—' })}</span>
@@ -416,7 +446,7 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
           <CompanyResearchDialog
             workspaceId={workspaceId}
             onOpenChange={setReviewing}
-            base={{ threadId, asOf: data.spec.as_of, start: data.spec.start ?? null, company: { cik: data.spec.cik, name: title, ticker: '' } }}
+            base={{ threadId, asOf: data.spec.as_of, start: data.spec.start ?? null, peers: data.spec.peers ?? [], suggestedAsOf: found?.suggested_as_of ?? null, company: { cik: data.spec.cik, name: title, ticker: '' } }}
           />
         )}
       </Dialog>

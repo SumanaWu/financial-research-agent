@@ -2,10 +2,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import CompanyResearchResult from '../CompanyResearchResult';
-import { decideJudgments, getResearchDelivery, getResearchVersions, type ResearchDelivery } from '../../utils/api/companyResearch';
+import { decideJudgments, getResearchDelivery, getResearchUpdates, getResearchVersions, type ResearchDelivery } from '../../utils/api/companyResearch';
 
 vi.mock('react-router', () => ({ useNavigate: () => vi.fn() }));
-vi.mock('../../utils/api/companyResearch', () => ({ getResearchDelivery: vi.fn(), getResearchVersions: vi.fn(), decideJudgments: vi.fn() }));
+vi.mock('../../utils/api/companyResearch', () => ({ getResearchDelivery: vi.fn(), getResearchVersions: vi.fn(), getResearchUpdates: vi.fn(), decideJudgments: vi.fn() }));
 vi.mock('../../utils/api/files', () => ({ triggerFileDownload: vi.fn() }));
 vi.mock('../../utils/api/threads', () => ({ createThreadWithTitle: vi.fn() }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -72,4 +72,26 @@ it('records a judgment decision and shows the confirmed state', async () => {
   fireEvent.click(screen.getByRole('button', { name: /companyResearch.judgment.adopt$/ }));
   await waitFor(() => expect(decideJudgments).toHaveBeenCalledWith('test', { R1: 'adopted' }));
   await waitFor(() => expect(screen.getByRole('button', { name: /companyResearch.judgment.adopt$/ })).toHaveAttribute('aria-pressed', 'true'));
+});
+
+it('checks for new filings and offers a review at the suggested cutoff', async () => {
+  vi.mocked(getResearchDelivery).mockResolvedValue({ ...delivery, files: ['report.html'] });
+  vi.mocked(getResearchUpdates).mockResolvedValue({
+    cik: '0000320193', as_of: '2024-12-31', checked_at: 'now', suggested_as_of: '2025-01-31',
+    filings: [{ accession: 'a', form: '10-Q', report_date: '2024-12-28', accepted: 'x', accepted_date: '2025-01-31' }],
+  });
+  renderCard();
+  fireEvent.pointerDown(await screen.findByRole('button', { name: 'companyResearch.more' }), { button: 0, ctrlKey: false });
+  fireEvent.click(await screen.findByRole('menuitem', { name: /companyResearch.updates.check/ }));
+  expect(await screen.findByRole('button', { name: /companyResearch.updates.review/ })).toBeInTheDocument();
+  expect(getResearchUpdates).toHaveBeenCalledWith('test');
+});
+
+it('shows the peer step for a peer comparison', async () => {
+  vi.mocked(getResearchDelivery).mockResolvedValue({
+    ...delivery, spec: { ...delivery.spec, peers: ['0000789019'] },
+    progress: { status: 'running', steps: { collect: { status: 'done' }, peers: { status: 'running' } } },
+  });
+  renderCard();
+  expect(await screen.findByText('companyResearch.step.peers')).toBeInTheDocument();
 });

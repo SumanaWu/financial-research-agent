@@ -54,7 +54,14 @@ export function rangeProblem(start: string, asOf: string): 'order' | 'short' | '
 }
 
 /** The version a review starts from: same company, later cutoff. */
-export interface ResearchBase { threadId: string; company: ResearchCompany; asOf: string; start?: string | null }
+export interface ResearchBase { threadId: string; company: ResearchCompany; asOf: string; start?: string | null; peers?: string[]; suggestedAsOf?: string | null }
+
+export const MAX_PEERS = 4;
+
+/** Peer tickers or CIKs typed in one field, separated by commas or spaces. */
+export function splitPeers(text: string): string[] {
+  return [...new Set(text.split(/[\s,，、;；]+/).map(item => item.trim().toUpperCase()).filter(Boolean))];
+}
 
 interface DialogProps {
   workspaceId: string;
@@ -69,7 +76,7 @@ export function CompanyResearchDialog({ workspaceId, onOpenChange, base }: Dialo
   const navigate = useNavigate();
   const ids = useId();
   const [symbol, setSymbol] = useState('');
-  const [asOf, setAsOf] = useState(todayInNewYork);
+  const [asOf, setAsOf] = useState(() => base?.suggestedAsOf ?? todayInNewYork());
   // No start means the original window: the last 8 fiscal quarters (about two years).
   const [preset, setPreset] = useState<RangePreset>(() => (base?.start ? 'custom' : 'default'));
   const [rangeStart, setRangeStart] = useState(() => base?.start ?? '');
@@ -78,8 +85,10 @@ export function CompanyResearchDialog({ workspaceId, onOpenChange, base }: Dialo
   // A review inherits the base version's identity on the server, so it never has to ask.
   const [editingIdentity, setEditingIdentity] = useState(() => !base && !readIdentity());
   const [candidate, setCandidate] = useState<ResearchCompany | null>(base?.company ?? null);
+  const [peersText, setPeersText] = useState('');
+  const [peerCompanies, setPeerCompanies] = useState<ResearchCompany[]>([]);
   const [busy, setBusy] = useState<'resolve' | 'start' | null>(null);
-  const [error, setError] = useState<{ field: 'symbol' | 'date' | 'range' | 'identity' | 'form'; text: string } | null>(null);
+  const [error, setError] = useState<{ field: 'symbol' | 'date' | 'range' | 'peers' | 'identity' | 'form'; text: string } | null>(null);
 
   const identityValid = identity.trim().length >= 3 && identity.includes('@');
   const dateValid = !base || asOf > base.asOf;
@@ -105,12 +114,23 @@ export function CompanyResearchDialog({ workspaceId, onOpenChange, base }: Dialo
   const resolve = async () => {
     if (!symbol.trim()) { setError({ field: 'symbol', text: t('companyResearch.form.symbolRequired') }); return; }
     if (!identityValid) { setEditingIdentity(true); setError({ field: 'identity', text: t('companyResearch.form.identityRequired') }); return; }
+    const peerSymbols = splitPeers(peersText);
+    if (peerSymbols.length > MAX_PEERS) { setError({ field: 'peers', text: t('companyResearch.form.peers.tooMany', { count: MAX_PEERS }) }); return; }
     setBusy('resolve'); setError(null);
     try {
       const found = await resolveResearchCompany(symbol.trim(), identity.trim());
-      if (found.length === 0) setError({ field: 'symbol', text: t('companyResearch.form.notFound') });
-      else if (found.length > 1) setError({ field: 'symbol', text: t('companyResearch.ambiguous') });
-      else { setCandidate(found[0]); rememberIdentity(identity.trim()); }
+      if (found.length === 0) { setError({ field: 'symbol', text: t('companyResearch.form.notFound') }); return; }
+      if (found.length > 1) { setError({ field: 'symbol', text: t('companyResearch.ambiguous') }); return; }
+      const peers: ResearchCompany[] = [];
+      for (const peer of peerSymbols) {
+        const matches = await resolveResearchCompany(peer, identity.trim());
+        if (matches.length !== 1) { setError({ field: 'peers', text: t('companyResearch.form.peers.notFound', { symbol: peer }) }); return; }
+        if (matches[0].cik === found[0].cik || peers.some(p => p.cik === matches[0].cik)) continue;
+        peers.push(matches[0]);
+      }
+      setPeerCompanies(peers);
+      setCandidate(found[0]);
+      rememberIdentity(identity.trim());
     } catch {
       setError({ field: 'form', text: t('companyResearch.form.secUnavailable') });
     } finally { setBusy(null); }
@@ -124,22 +144,24 @@ export function CompanyResearchDialog({ workspaceId, onOpenChange, base }: Dialo
     setBusy('start'); setError(null);
     try {
       if (identityValid) rememberIdentity(identity.trim());
-      const spec = { cik: candidate.cik, as_of: asOf, focus: focus.trim(), ...(rangeStart ? { start: rangeStart } : {}) };
+      const peers = base ? (base.peers ?? []) : peerCompanies.map(p => p.cik);
+      const spec = { cik: candidate.cik, as_of: asOf, focus: focus.trim(), ...(rangeStart ? { start: rangeStart } : {}), ...(peers.length ? { peers } : {}) };
       const period = rangeStart ? t('companyResearch.rangeText', { start: rangeStart, end: asOf }) : asOf;
       const short = candidate.ticker || candidate.name;
       const named = candidate.ticker ? `${candidate.name} (${candidate.ticker}, CIK ${candidate.cik})` : `${candidate.name} (CIK ${candidate.cik})`;
       const thread = await createThreadWithTitle({
         workspaceId,
         firstQuery: '',
-        title: `${short} · ${period}${base ? ` · ${t('companyResearch.review')}` : ''}`,
+        title: `${short}${peerCompanies.length ? ` vs ${peerCompanies.map(p => p.ticker || p.name).join(', ')}` : ''} · ${period}${base ? ` · ${t('companyResearch.review')}` : ''}`,
         companyResearch: spec,
         ...(identityValid ? { companyResearchIdentity: identity.trim() } : {}),
         ...(base ? { companyResearchBase: base.threadId } : {}),
       });
       onOpenChange(false);
-      navigate(`/chat/t/${thread.thread_id}`, { state: { workspaceId, skills: ['company-research'], initialMessage: rangeStart
+      navigate(`/chat/t/${thread.thread_id}`, { state: { workspaceId, skills: ['company-research'], initialMessage: (rangeStart
         ? t('companyResearch.form.openingMessageRange', { company: named, start: rangeStart, date: asOf })
-        : t('companyResearch.form.openingMessage', { company: named, date: asOf }) } });
+        : t('companyResearch.form.openingMessage', { company: named, date: asOf }))
+        + (peers.length ? ' ' + t('companyResearch.form.peers.opening', { count: peers.length }) : '') } });
     } catch (err) {
       setError({ field: 'form', text: err instanceof Error ? err.message : String(err) });
     } finally { setBusy(null); }
@@ -150,7 +172,7 @@ export function CompanyResearchDialog({ workspaceId, onOpenChange, base }: Dialo
     void (candidate ? start() : resolve());
   };
 
-  const fieldError = (field: 'symbol' | 'date' | 'range' | 'identity') => error?.field === field
+  const fieldError = (field: 'symbol' | 'date' | 'range' | 'peers' | 'identity') => error?.field === field
     ? <p id={`${ids}-${field}-error`} role="alert" className="text-xs font-normal text-(--color-loss)">{error.text}</p>
     : null;
 
@@ -175,6 +197,20 @@ export function CompanyResearchDialog({ workspaceId, onOpenChange, base }: Dialo
             {fieldError('symbol')}
           </label>
         )}
+        {base ? null : (
+          <label className={LABEL}>
+            {t('companyResearch.form.peers.label')}
+            <Input
+              value={peersText}
+              placeholder={t('companyResearch.form.peers.placeholder')}
+              aria-invalid={error?.field === 'peers'}
+              aria-describedby={error?.field === 'peers' ? `${ids}-peers-error` : undefined}
+              onChange={e => { setPeersText(e.target.value); setCandidate(null); setPeerCompanies([]); setError(null); }}
+            />
+            <span className="text-xs font-normal text-(--color-text-tertiary)">{t('companyResearch.form.peers.hint', { count: MAX_PEERS })}</span>
+            {fieldError('peers')}
+          </label>
+        )}
         {candidate && (
           <div className="flex items-center gap-3 rounded-lg border border-(--color-border-subtle) bg-(--color-bg-subtle) px-3 py-2.5" data-testid="research-candidate">
             <Building2 className="size-4 shrink-0 text-(--color-text-tertiary)" aria-hidden />
@@ -183,6 +219,16 @@ export function CompanyResearchDialog({ workspaceId, onOpenChange, base }: Dialo
               <p className="text-xs text-(--color-text-tertiary)">{candidate.ticker ? `${candidate.ticker} · ` : ""}CIK {candidate.cik}</p>
             </div>
             <Check className="size-4 shrink-0 text-(--color-success)" aria-label={t('companyResearch.form.confirmed')} />
+          </div>
+        )}
+        {candidate && peerCompanies.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 text-xs text-(--color-text-tertiary)" data-testid="research-peers">
+            <span>{t('companyResearch.form.peers.confirmed')}</span>
+            {peerCompanies.map(peer => (
+              <span key={peer.cik} className="rounded-full border border-(--color-border-subtle) bg-(--color-bg-subtle) px-2 py-0.5 text-(--color-text-secondary)">
+                {peer.ticker || peer.name}
+              </span>
+            ))}
           </div>
         )}
         <label className={LABEL}>

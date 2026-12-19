@@ -8,7 +8,7 @@ export async function resolveResearchCompany(symbol: string, identity: string) {
 }
 
 export type ResearchState = 'pending' | 'running' | 'failed' | 'partial' | 'blocked' | 'invalid';
-export type ResearchStepName = 'collect' | 'prepare' | 'analysis' | 'finalize';
+export type ResearchStepName = 'collect' | 'peers' | 'prepare' | 'analysis' | 'finalize';
 
 export interface ResearchStep { status: 'waiting' | 'running' | 'done' | 'failed' | 'skipped'; duration_s?: number }
 
@@ -66,7 +66,7 @@ export interface ResearchComparison {
 export interface ResearchDelivery {
   state: ResearchState;
   root: string;
-  spec: { cik: string; as_of: string; start?: string | null; focus?: string };
+  spec: { cik: string; as_of: string; start?: string | null; focus?: string; peers?: string[] };
   company?: string | null;
   gaps?: string[];
   errors?: string[];
@@ -107,6 +107,20 @@ export async function getResearchDelivery(threadId: string): Promise<ResearchDel
 export async function getResearchVersions(threadId: string): Promise<ResearchVersion[]> {
   const { data } = await api.get<{ versions: ResearchVersion[] }>(`/api/v1/threads/${threadId}/company-research/versions`);
   return data.versions;
+}
+
+export interface ResearchUpdates {
+  cik: string;
+  as_of: string;
+  checked_at: string;
+  filings: { accession: string; form: string; report_date?: string | null; accepted: string; accepted_date: string }[];
+  suggested_as_of: string | null;
+}
+
+/** New 10-K / 10-Q filings since the research's cutoff (earnings update check). */
+export async function getResearchUpdates(threadId: string): Promise<ResearchUpdates> {
+  const { data } = await api.get<ResearchUpdates>(`/api/v1/threads/${threadId}/company-research/updates`);
+  return data;
 }
 
 export async function decideJudgments(threadId: string, decisions: Record<string, Decision | null>) {

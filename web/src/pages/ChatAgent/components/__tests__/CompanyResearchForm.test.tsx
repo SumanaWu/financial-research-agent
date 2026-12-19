@@ -81,3 +81,38 @@ test('a range shorter than a year is refused before anything is created', async 
   await waitFor(() => expect(screen.getAllByText(/至少 1 年|at least one year/).length).toBeGreaterThan(0));
   expect(create).not.toHaveBeenCalled();
 });
+
+test('peers are resolved with the company and sent in the scope', async () => {
+  resolve.mockReset();
+  resolve.mockImplementation(async (symbol: string) => ({
+    AAPL: [{ cik: '0000320193', name: 'Apple', ticker: 'AAPL' }],
+    MSFT: [{ cik: '0000789019', name: 'Microsoft', ticker: 'MSFT' }],
+    GOOGL: [{ cik: '0001652044', name: 'Alphabet', ticker: 'GOOGL' }],
+  } as Record<string, unknown[]>)[symbol] ?? []);
+  create.mockReset(); create.mockResolvedValue({ thread_id: 'new-thread' });
+  render(<CompanyResearchForm workspaceId="workspace" />);
+  fireEvent.click(screen.getByRole('button', { name: /公司研究|Company research/ }));
+  fillIdentity();
+  fireEvent.change(screen.getByLabelText(/Ticker|ticker/), { target: { value: 'AAPL' } });
+  fireEvent.change(screen.getByLabelText(/同业比较|Compare with peers/), { target: { value: 'msft, googl AAPL' } });
+  fireEvent.submit(screen.getByRole('button', { name: /查找公司|Find company/ }).closest('form')!);
+  await screen.findByTestId('research-peers');
+  fireEvent.submit(screen.getByRole('button', { name: /开始研究|Start research/ }).closest('form')!);
+  await waitFor(() => expect(create).toHaveBeenCalled());
+  expect(create.mock.calls[0][0].companyResearch.peers).toEqual(['0000789019', '0001652044']);
+  expect(create.mock.calls[0][0].title).toMatch(/AAPL vs MSFT, GOOGL/);
+});
+
+test('an unknown peer is named before anything starts', async () => {
+  resolve.mockReset();
+  resolve.mockImplementation(async (symbol: string) => (symbol === 'AAPL' ? [{ cik: '0000320193', name: 'Apple', ticker: 'AAPL' }] : []));
+  create.mockReset();
+  render(<CompanyResearchForm workspaceId="workspace" />);
+  fireEvent.click(screen.getByRole('button', { name: /公司研究|Company research/ }));
+  fillIdentity();
+  fireEvent.change(screen.getByLabelText(/Ticker|ticker/), { target: { value: 'AAPL' } });
+  fireEvent.change(screen.getByLabelText(/同业比较|Compare with peers/), { target: { value: 'ZZZZ' } });
+  fireEvent.submit(screen.getByRole('button', { name: /查找公司|Find company/ }).closest('form')!);
+  expect(await screen.findByText(/ZZZZ/)).toBeInTheDocument();
+  expect(screen.queryByTestId('research-candidate')).toBeNull();
+});

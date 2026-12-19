@@ -10,6 +10,8 @@ from src.company_research.cli import get_json
 from src.company_research.core import (
     ResearchRequest,
     fold_delivery,
+    peer_reference_ids,
+    valuation_reference_ids,
     quarter_source_ids,
     validate_analysis,
     validate_bundle,
@@ -34,6 +36,80 @@ async def resolve_company(request):
     return {
         "candidates": matches,
         "note": "Ticker mapping is current; use CIK to identify a historical issuer.",
+    }
+
+
+UPDATE_FORMS = ("10-K", "10-K/A", "10-Q", "10-Q/A")
+
+
+def filings_after(submissions, cutoff_at):
+    """10-K / 10-Q filings SEC accepted after ``cutoff_at``, oldest first."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    recent = (submissions.get("filings") or {}).get("recent") or {}
+    rows = [dict(zip(recent, values)) for values in zip(*recent.values())] if recent else []
+    found = []
+    for row in rows:
+        accepted = row.get("acceptanceDateTime")
+        if row.get("form") not in UPDATE_FORMS or not accepted:
+            continue
+        stamp = datetime.fromisoformat(accepted.replace("Z", "+00:00"))
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=ZoneInfo("America/New_York"))
+        if stamp > cutoff_at:
+            found.append(
+                {
+                    "accession": row.get("accessionNumber"),
+                    "form": row["form"],
+                    "report_date": row.get("reportDate"),
+                    "accepted": stamp.isoformat(),
+                    "accepted_date": stamp.astimezone(ZoneInfo("America/New_York")).date().isoformat(),
+                }
+            )
+    found.sort(key=lambda f: f["accepted"])
+    return found
+
+
+async def research_updates(thread_id, user_id):
+    """New 10-K / 10-Q filings since a research's cutoff: what a review would add.
+
+    Earnings update, step one: a deterministic check against SEC submissions.
+    The review itself is the existing flow, started by the user with the
+    suggested cutoff (the latest new filing's acceptance date).
+    """
+    from datetime import datetime
+
+    from src.company_research.core import cutoff
+    from src.server.database.conversation.threads_read import (
+        get_thread_auth_meta,
+        get_thread_by_id,
+    )
+
+    owner = await get_thread_auth_meta(str(thread_id))
+    if not owner or owner["user_id"] != user_id:
+        raise HTTPException(404, "Thread not found")
+    metadata = ((await get_thread_by_id(str(thread_id))) or {}).get("metadata") or {}
+    spec = metadata.get("company_research")
+    identity = metadata.get("company_research_identity")
+    if not spec:
+        raise HTTPException(404, "Not a company research thread")
+    if not identity:
+        raise HTTPException(409, "This research has no SEC identity to check with")
+    request = ResearchRequest(**spec)
+    try:
+        submissions = await asyncio.to_thread(
+            get_json, f"https://data.sec.gov/submissions/CIK{request.cik}.json", identity
+        )
+    except (OSError, ValueError):
+        raise HTTPException(503, "SEC unavailable")
+    found = filings_after(submissions, cutoff(request))
+    return {
+        "cik": request.cik,
+        "as_of": str(request.as_of),
+        "checked_at": datetime.now().astimezone().isoformat(),
+        "filings": found,
+        "suggested_as_of": found[-1]["accepted_date"] if found else None,
     }
 
 
@@ -197,8 +273,15 @@ async def research_result(thread_id, user_id, *, acquire=False):
             sources = await read_json("sources.json", [])
             analysis = await read_json("analysis.json")
             quarters = await read_json("quarters.json")
+            peers = await read_json("peers.json")
+            valuation = await read_json("valuation.json")
             if analysis is not None:
-                ids = set(await read_json("evidence/ids.json", [])) | quarter_source_ids(quarters)
+                ids = (
+                    set(await read_json("evidence/ids.json", []))
+                    | quarter_source_ids(quarters)
+                    | peer_reference_ids(peers)
+                    | valuation_reference_ids(valuation)
+                )
                 checks["errors"].extend(
                     validate_analysis(analysis, observations, sources, ids)
                 )
@@ -209,6 +292,8 @@ async def research_result(thread_id, user_id, *, acquire=False):
             fold_delivery(
                 checks,
                 quarters=quarters,
+                peers=peers,
+                valuation=valuation,
                 workbook=await read_json("workbook_check.json"),
                 analysis=analysis,
             )

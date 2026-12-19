@@ -1,0 +1,8 @@
+{
+  "purpose": "Point-in-time research of one US company compared with up to four peers over the same range and cutoff: per-company SEC data, one comparison table with identical metric definitions, cited narrative and peer analysis, HTML report and Excel, sealed and checked.",
+  "use_when": "A company-research thread whose scope lists peers (started from the research form with peers added). The server holds the scope; call it with no params.",
+  "avoid_when": "A research scope without peers (use company-research), or loose comparisons asked in chat, which go to data-prep and equity-analyst.",
+  "returns": "Delivery state, errors, gaps, claim counts, judgments and which peers were collected; files in research/<thread id>/ including peers.json.",
+  "side_effects": "Downloads SEC data for every company in the sandbox; writes only the research folder.",
+  "params": {}
+}

@@ -27,6 +27,8 @@ from .core import (
     filter_analysis,
     filter_judgments,
     fold_delivery,
+    peer_reference_ids,
+    valuation_reference_ids,
     quarter_source_ids,
     quarterly_series,
     annual_periods,
@@ -94,7 +96,9 @@ def write(path, data):
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def collect(spec, root, identity):
+def collect(spec, root, identity, *, documents=True):
+    """Snapshot SEC data for ``spec`` into ``root``; ``documents`` also saves
+    the filing documents (peers need only the financial data)."""
     root.mkdir(parents=True, exist_ok=True)
     if (root / "scope.json").is_file():
         spec = ResearchRequest(**json.loads((root / "scope.json").read_text()))
@@ -118,7 +122,7 @@ def collect(spec, root, identity):
             raise ValueError(
                 "Cached snapshot is incomplete; use a new research directory"
             )
-        return {"action": "collect", "cached": True}
+        return {"action": "collect", "cached": True, "peers": spec.peers}
     spec.cutoff_at = cutoff(spec)
     request = spec.model_dump(mode="json")
     raw = root / "raw"
@@ -174,8 +178,9 @@ def collect(spec, root, identity):
         (raw / (source["id"] + ".html")).write_bytes(content)
         source["sha256"] = hashlib.sha256(content).hexdigest()
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        list(pool.map(download, sources))
+    if documents:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(download, sources))
     write(root / "sources.json", sources)
     write(root / "observations.json", observations)
     write(
@@ -195,7 +200,119 @@ def collect(spec, root, identity):
         "observations": len(observations),
         "quarterly": len(quarterly),
         "quarters": len(series["quarters"]),
+        "peers": spec.peers,
     }
+
+
+PEER_FIELDS = (
+    "revenue",
+    "net_income",
+    "operating_cashflow",
+    "free_cashflow",
+    "net_margin",
+    "revenue_growth",
+    "debt_ratio",
+    "cash_conversion",
+)
+BASE_METRICS = {"revenue", "net_income", "operating_cashflow", "capex", "assets", "liabilities", "equity"}
+# The inputs each derived peer field is built from, for its citations.
+FIELD_INPUTS = {
+    "free_cashflow": ("operating_cashflow", "capex"),
+    "net_margin": ("net_income", "revenue"),
+    "revenue_growth": ("revenue",),
+    "debt_ratio": ("liabilities", "assets"),
+    "cash_conversion": ("operating_cashflow", "net_income"),
+}
+
+
+def research_spec(root):
+    """The locked scope of a research folder (scope.json, else request.json)."""
+    for name in ("scope.json", "request.json"):
+        if (root / name).is_file():
+            return ResearchRequest(**json.loads((root / name).read_text()))
+    raise ValueError("Research folder has no scope")
+
+
+def collect_peer(root, cik, identity):
+    """Snapshot one peer's SEC financial data into peers/<cik>/, same range and cutoff."""
+    started = time.monotonic()
+    spec = research_spec(root)
+    cik = cik.zfill(10)
+    if cik not in spec.peers:
+        raise ValueError("Not a peer of this research")
+    peer = ResearchRequest(
+        cik=cik,
+        as_of=spec.as_of,
+        start=spec.start,
+        cutoff_at=spec.cutoff_at or cutoff(spec),
+    )
+    folder = root / "peers" / cik
+    result = collect(peer, folder, identity, documents=False)
+    observations = json.loads((folder / "observations.json").read_text())
+    write(folder / "metrics.json", calculate(observations, peer.start))
+    return {**result, "action": "collect_peer", "cik": cik, "duration_s": round(time.monotonic() - started, 1)}
+
+
+def peer_table(root, spec):
+    """peers.json: the company and its peers side by side, same metric definitions."""
+    companies, gaps = [], []
+    for cik in [spec.cik, *spec.peers]:
+        folder = root if cik == spec.cik else root / "peers" / cik
+        if not (folder / "observations.json").is_file():
+            companies.append({"cik": cik, "missing": True})
+            gaps.append(f"Peer data unavailable: {cik}")
+            continue
+        observations = json.loads((folder / "observations.json").read_text())
+        rows = calculate(observations, spec.start)
+        snapshot = json.loads((folder / "snapshot.json").read_text()) if (folder / "snapshot.json").is_file() else {}
+        sources = json.loads((folder / "sources.json").read_text()) if (folder / "sources.json").is_file() else []
+        latest = rows[-1] if rows else {}
+        period = latest.get("period")
+        previous = rows[-2]["period"] if len(rows) > 1 else None
+
+        def cite(metrics, end):
+            return [o["source_id"] for o in observations if o["end"] == end and o["metric"] in metrics]
+
+        values, refs = {}, {}
+        for field in PEER_FIELDS:
+            values[field] = latest.get(field)
+            inputs = FIELD_INPUTS.get(field, (field,))
+            refs[field] = cite(inputs, period) + (cite(("revenue",), previous) if field == "revenue_growth" and previous else [])
+        series = load_quarters(folder) or {}
+        quarters = series.get("quarters") or []
+        companies.append(
+            {
+                "cik": cik,
+                "name": snapshot.get("company") or f"CIK {cik}",
+                "primary": cik == spec.cik,
+                "period": period,
+                "years": len(rows),
+                "quarters": len(quarters),
+                "latest_quarter": quarters[-1]["label"] if quarters else None,
+                "values": values,
+                "sources": refs,
+                "filings": {s["id"]: s.get("url") for s in sources},
+            }
+        )
+    table = {
+        "as_of": str(spec.as_of),
+        "start": str(spec.start) if spec.start else None,
+        "fields": list(PEER_FIELDS),
+        "companies": companies,
+        "gaps": gaps,
+    }
+    write(root / "peers.json", table)
+    return table
+
+
+def load_peers(root):
+    path = root / "peers.json"
+    return json.loads(path.read_text()) if path.is_file() else None
+
+
+def load_valuation(root):
+    path = root / "valuation.json"
+    return json.loads(path.read_text()) if path.is_file() else None
 
 
 def load_quarters(root):
@@ -207,7 +324,10 @@ def analysis_references(root, observations, sources):
     return allowed_references(
         observations,
         sources,
-        evidence_ids(root) | quarter_source_ids(load_quarters(root)),
+        evidence_ids(root)
+        | quarter_source_ids(load_quarters(root))
+        | peer_reference_ids(load_peers(root))
+        | valuation_reference_ids(load_valuation(root)),
     )
 
 
@@ -839,6 +959,8 @@ def apply_delivery_checks(root, checks, *, rebuilt_workbook=False):
     return fold_delivery(
         checks,
         quarters=load_quarters(root),
+        peers=load_peers(root),
+        valuation=load_valuation(root),
         workbook=json.loads(workbook_file.read_text()) if workbook_file.exists() else None,
         analysis=json.loads(analysis_file.read_text()) if analysis_file.exists() else None,
     )
@@ -884,6 +1006,8 @@ def prepare(root, *, xlsx_scripts=None, base_root=None):
     base version, metrics, report, workbook recalculation and audit."""
     started = time.monotonic()
     evidence = build_evidence(root)
+    spec = research_spec(root)
+    peers = peer_table(root, spec) if spec.peers else None
     comparison = compare(root, Path(base_root)) if base_root else None
     checks = build(root)
     workbook = check_workbook(root, xlsx_scripts)
@@ -902,6 +1026,12 @@ def prepare(root, *, xlsx_scripts=None, base_root=None):
         "evidence": evidence,
         "workbook": {k: workbook.get(k) for k in ("recalc", "engine", "total_formulas", "total_errors", "audit")},
         "comparison": comparison["summary"] if comparison else None,
+        "peers": [
+            {"cik": c["cik"], "name": c.get("name"), "missing": c.get("missing", False)}
+            for c in peers["companies"]
+        ]
+        if peers
+        else None,
         "duration_s": round(time.monotonic() - started, 1),
     }
 
@@ -961,7 +1091,7 @@ def finalize(root):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "action", choices=["collect", "build", "render", "seal", "prepare", "finalize"]
+        "action", choices=["collect", "collect_peer", "build", "render", "seal", "prepare", "finalize"]
     )
     parser.add_argument("--root", required=True)
     parser.add_argument("--request-json")
@@ -984,6 +1114,9 @@ def main():
         else:
             spec = ResearchRequest(**json.loads((root / "scope.json").read_text()))
         print(json.dumps(collect(spec, root, identity), ensure_ascii=False))
+    elif args.action == "collect_peer":
+        identity = args.identity or os.environ.get("SEC_IDENTITY", "")
+        print(json.dumps(collect_peer(root, args.cik or "", identity), ensure_ascii=False))
     elif args.action == "prepare":
         print(
             json.dumps(
