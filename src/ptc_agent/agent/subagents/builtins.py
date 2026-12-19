@@ -108,6 +108,45 @@ BUILTIN_SUBAGENTS: dict[str, SubagentDefinition] = {
             "visualizations": False,
         },
     ),
+    "verifier": SubagentDefinition(
+        name="verifier",
+        description=(
+            "Independent checker. Give it another agent's output and the files "
+            "or sources it rests on; it recomputes key numbers, checks every "
+            "citation and flags conclusions the evidence does not support. "
+            'Returns JSON {"pass", "checked", "issues"}; it never edits files.'
+        ),
+        role_prompt_template="roles/verifier.md.j2",
+        tools=["execute_code", "filesystem"],
+        connectors=False,
+        brokerages="off",
+        sections={
+            "workspace_paths": True,
+            "tool_guide": False,
+            "data_processing": True,
+            "visualizations": False,
+        },
+    ),
+    "valuation-analyst": SubagentDefinition(
+        name="valuation-analyst",
+        description=(
+            "Company-research valuation writer. Reads a research folder's "
+            "prices.json, valuation.json and metrics.json and returns the "
+            "valuation section as cited JSON claims. Runs inside the "
+            "company-research workflow; it never fetches prices or edits files."
+        ),
+        role_prompt_template="roles/valuation_analyst.md.j2",
+        tools=["filesystem"],
+        connectors=False,
+        brokerages="off",
+        roles=frozenset({"analyst"}),
+        sections={
+            "workspace_paths": True,
+            "tool_guide": False,
+            "data_processing": False,
+            "visualizations": False,
+        },
+    ),
     "report-builder": SubagentDefinition(
         name="report-builder",
         description=(
