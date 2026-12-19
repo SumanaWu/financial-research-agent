@@ -29,6 +29,7 @@ from .core import (
     fold_delivery,
     quarter_source_ids,
     quarterly_series,
+    annual_periods,
     select_facts,
     validate_analysis,
     validate_bundle,
@@ -144,13 +145,13 @@ def collect(spec, root, identity):
     )
     write(raw / "companyfacts.json", facts)
     observations = select_facts(facts, filings, cutoff(spec))
-    periods = sorted({o["end"] for o in observations})[-4:]
+    periods = annual_periods(observations, spec.start)
     observations = [o for o in observations if o["end"] in periods]
     quarterly = select_facts(facts, filings, cutoff(spec), annual=False)
     latest_quarter = max((o["end"] for o in quarterly), default=None)
     quarterly = [o for o in quarterly if o["end"] == latest_quarter]
     write(root / "quarterly.json", quarterly)
-    series = quarterly_series(facts, filings, cutoff(spec))
+    series = quarterly_series(facts, filings, cutoff(spec), start=spec.start)
     write(root / "quarters.json", series)
     accessions = {o["accession"] for o in observations + quarterly} | {
         part["accession"]
@@ -279,7 +280,7 @@ def build(root, *, preserve_workbook=False):
 
     spec = ResearchRequest(**json.loads((root / "request.json").read_text()))
     observations = json.loads((root / "observations.json").read_text())
-    rows = calculate(observations)
+    rows = calculate(observations, spec.start)
     checks = validate_bundle(spec, observations, rows)
     write(root / "metrics.json", rows)
     write(root / "validation.json", checks)
@@ -323,6 +324,8 @@ def build(root, *, preserve_workbook=False):
         overview.append(["Company", company])
         overview.append(["CIK", spec.cik])
         overview.append(["As of", str(spec.as_of)])
+        if spec.start is not None:
+            overview.append(["Research range", f"{spec.start} – {spec.as_of}"])
         overview.append(["Delivery", checks["state"]])
         financials = wb.create_sheet("Financials")
         financials.append(["Period", *fields[:7]])
@@ -337,13 +340,15 @@ def build(root, *, preserve_workbook=False):
                 "Cash conversion",
             ]
         )
-        all_rows = calculate(observations)
-        periods = sorted({o["end"] for o in observations})[-4:]
-        if len(periods) == 4:
+        all_rows = list(rows)
+        periods = annual_periods(observations, spec.start)
+        earlier = [p for p in periods if rows and p < rows[0]["period"]]
+        if earlier:
+            # The year before the first shown one: base of its revenue growth.
             base = {
-                o["metric"]: o["value"] for o in observations if o["end"] == periods[0]
+                o["metric"]: o["value"] for o in observations if o["end"] == earlier[-1]
             }
-            all_rows = [{"period": periods[0], **base}, *rows]
+            all_rows = [{"period": earlier[-1], **base}, *rows]
         if all_rows:
             latest = len(all_rows) + 1
             overview.append(["Latest fiscal period", f"=Financials!A{latest}"])
@@ -505,7 +510,7 @@ def build(root, *, preserve_workbook=False):
         wb.save(root / "research.xlsx")
     esc = html.escape
     body = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>公司研究</title><style>body{max-width:1100px;margin:40px auto;font:16px system-ui;padding:16px}table{border-collapse:collapse;width:100%}p{overflow-wrap:anywhere}td,th{border:1px solid #ccc;padding:8px}a{overflow-wrap:anywhere}</style>'
-    body += f"<h1>{esc(company)} · 公司财务研究</h1><p>CIK {spec.cik}；截止日：{spec.as_of}；币种 USD；交付状态：{checks['state']}</p>"
+    body += f"<h1>{esc(company)} · 公司财务研究</h1><p>CIK {spec.cik}；{"研究区间：" + str(spec.start) + " 至 " if spec.start else "截止日："}{spec.as_of}；币种 USD；交付状态：{checks['state']}</p>"
     labels = {
         "revenue": "营业收入",
         "net_income": "净利润",
@@ -628,7 +633,7 @@ def build(root, *, preserve_workbook=False):
     )
     (root / "report.html").write_text(body, encoding="utf-8")
     (root / "calculate.py").write_text(
-        'import json\nfrom pathlib import Path\nfrom research_core import calculate\np=Path(__file__).parent\nprint(json.dumps(calculate(json.loads((p/"observations.json").read_text())), indent=2))\n'
+        'import json\nfrom pathlib import Path\nfrom research_core import calculate\np=Path(__file__).parent\nstart=json.loads((p/"request.json").read_text()).get("start")\nprint(json.dumps(calculate(json.loads((p/"observations.json").read_text()), start), indent=2))\n'
     )
     (root / "requirements.txt").write_text("pydantic>=2,<3\n")
     (root / "research_core.py").write_text(
@@ -889,6 +894,7 @@ def prepare(root, *, xlsx_scripts=None, base_root=None):
         "action": "prepare",
         "company": json.loads(snapshot.read_text()).get("company") if snapshot.exists() else None,
         "as_of": request.get("as_of"),
+        "start": request.get("start"),
         "focus": request.get("focus") or "",
         "state": checks["state"],
         "errors": checks["errors"],

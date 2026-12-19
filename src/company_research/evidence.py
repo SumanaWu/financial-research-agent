@@ -142,9 +142,28 @@ def split_sections(blocks: list[str], form: str) -> dict[str, list[dict]]:
     return sections
 
 
+# Full-text evidence comes from the latest filings only: a long research range
+# would otherwise hand the analysts dozens of filings to read. Older filings
+# still back the financial values and stay citable by accession number.
+MAX_EVIDENCE_FILINGS = {"10-K": 3, "10-Q": 6}
+
+
+def evidence_sources(sources: list[dict]) -> list[dict]:
+    """The filings cut into evidence paragraphs: the newest of each form."""
+    kept, counts = [], {}
+    for source in sorted(sources, key=lambda s: s.get("reportDate") or "", reverse=True):
+        form = (source.get("form") or "").split("/")[0]
+        limit = MAX_EVIDENCE_FILINGS.get(form)
+        if limit is None or counts.get(form, 0) >= limit:
+            continue
+        counts[form] = counts.get(form, 0) + 1
+        kept.append(source)
+    return kept
+
+
 def build_evidence(root: Path) -> dict:
     """Write evidence/<accession>.json and evidence/index.json from raw filings."""
-    sources = json.loads((root / "sources.json").read_text())
+    sources = evidence_sources(json.loads((root / "sources.json").read_text()))
     out = root / "evidence"
     out.mkdir(exist_ok=True)
     index = []

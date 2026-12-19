@@ -52,6 +52,7 @@ if (prepared.state === 'blocked') {
 
 phase('Write analysis')
 const context = `Research folder: ${root}. Company: ${prepared.company || 'see snapshot.json'}; as-of date ${prepared.as_of}.` +
+  (prepared.start ? ` The user chose the research range ${prepared.start} to ${prepared.as_of}: cover the fiscal years and quarters in that range (metrics.json and quarters.json hold exactly them), not only the latest ones.` : '') +
   (prepared.focus ? ` The user's research focus: "${prepared.focus}"; give it weight where the evidence allows.` : '')
 const reviewing = Boolean(prepared.base_thread_id)
 const baseJudgments = prepared.base_judgments || []

@@ -85,6 +85,18 @@ def _diff(base, new, scope, tag_of):
                     **({"label": cur["label"]} if "label" in cur else {}),
                 }
             )
+        elif cur and not old and base_ends and end < min(base_ends):
+            changes.append(
+                {
+                    "kind": "incomparable",
+                    "scope": scope,
+                    "metric": metric,
+                    "end": end,
+                    "reason": "outside the base version's research range",
+                    "to": cur["value"],
+                    "sources": _sources(cur),
+                }
+            )
         elif old and not cur and end >= min((e for _, e in new), default=end):
             changes.append(
                 {
@@ -139,7 +151,7 @@ def compare(root: Path, base_root: Path) -> dict:
         lambda item: (item.get("sources") or [""])[0].split(":")[1] if ":" in (item.get("sources") or [""])[0] else None,
     )
     base_metrics = _load(base_root, "metrics.json", [])
-    new_metrics = calculate(_load(root, "observations.json", []))
+    new_metrics = calculate(_load(root, "observations.json", []), request.get("start"))
     headline = {
         "base_period": base_metrics[-1]["period"] if base_metrics else None,
         "period": new_metrics[-1]["period"] if new_metrics else None,

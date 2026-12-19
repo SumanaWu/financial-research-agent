@@ -273,6 +273,7 @@ async def research_versions(thread_id, user_id):
                 "thread_id": str(row["conversation_thread_id"]),
                 "title": row.get("title"),
                 "as_of": research.get("as_of"),
+                "start": research.get("start"),
                 "version": int(metadata.get("company_research_version") or 1),
                 "base_thread_id": metadata.get("company_research_base"),
                 "created_at": row["created_at"].isoformat() if row.get("created_at") else None,

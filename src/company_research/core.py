@@ -6,14 +6,51 @@ import math
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+
+# A chosen research range spans one to ten years. Without a start the research
+# keeps its original window: the last eight fiscal quarters and the last three
+# fiscal years before the cutoff (about two years).
+MIN_RANGE_YEARS = 1
+MAX_RANGE_YEARS = 10
+DEFAULT_QUARTERS = 8
+MAX_QUARTERS = 40
+
+
+def years_before(day, years):
+    try:
+        return day.replace(year=day.year - years)
+    except ValueError:  # 29 February
+        return day.replace(year=day.year - years, day=28)
 
 
 class ResearchRequest(BaseModel):
     cik: str
     as_of: date
+    start: date | None = None
     cutoff_at: datetime | None = None
     focus: str = Field(default="", max_length=2000)
+
+    @model_validator(mode="after")
+    def validate_range(self):
+        if self.start is None:
+            return self
+        if self.start >= self.as_of:
+            raise ValueError("The research start must be before the as-of date")
+        if self.start > years_before(self.as_of, MIN_RANGE_YEARS):
+            raise ValueError("The research range must span at least one year")
+        if self.start < years_before(self.as_of, MAX_RANGE_YEARS):
+            raise ValueError("The research range can span at most ten years")
+        return self
+
+    def model_dump(self, *args, **kwargs):
+        data = super().model_dump(*args, **kwargs)
+        # Requests without a range keep their original shape, so stored
+        # request.json files and thread scopes from before ranges still match.
+        if data.get("start") is None:
+            data.pop("start", None)
+        return data
 
     @field_validator("focus", mode="before")
     @classmethod
@@ -146,8 +183,22 @@ def select_facts(companyfacts, filings, end, *, annual=True):
     return sorted(result, key=lambda r: (r["end"], r["metric"]))
 
 
-def calculate(observations):
-    periods = sorted({r["end"] for r in observations})[-4:]
+def annual_periods(observations, start=None):
+    """Fiscal-year ends shown in the research, plus the year before the first
+    (kept only as the base of its revenue growth)."""
+    ends = sorted({r["end"] for r in observations})
+    if start is None:
+        return ends[-4:]
+    first = str(start)
+    shown = [e for e in ends if e >= first][-MAX_RANGE_YEARS:]
+    if not shown:
+        return []
+    earlier = [e for e in ends if e < shown[0]]
+    return earlier[-1:] + shown
+
+
+def calculate(observations, start=None):
+    periods = annual_periods(observations, start)
     rows = []
     previous = None
     for period in periods:
@@ -178,7 +229,9 @@ def calculate(observations):
         )
         previous = revenue
         rows.append(row)
-    return rows[-3:]
+    if start is None:
+        return rows[-3:]
+    return [row for row in rows if row["period"] >= str(start)]
 
 
 def validate_bundle(spec, observations, rows):
@@ -192,7 +245,7 @@ def validate_bundle(spec, observations, rows):
             errors.append("invalid_value:" + item["source_id"])
         if published > end:
             errors.append("future_source:" + item["source_id"])
-    if rows != calculate(observations):
+    if rows != calculate(observations, spec.start):
         errors.append("calculation_mismatch")
     for row in rows:
         if all(k in row for k in ("assets", "liabilities", "equity")):
@@ -208,8 +261,10 @@ def validate_bundle(spec, observations, rows):
     for row in rows:
         if row.get("capex", 0) < 0:
             gaps.append("Unsupported capital expenditure sign:" + row["period"])
-    if len(rows) < 3:
+    if spec.start is None and len(rows) < 3:
         gaps.append("Fewer than three fiscal years available")
+    elif spec.start is not None and len(rows) < 2:
+        gaps.append("Fewer than two fiscal years in the research range")
     gaps.append("Historical market data and valuation vintage not verified; omitted")
     return {
         "state": "invalid" if errors else "partial" if rows else "blocked",
@@ -297,8 +352,15 @@ def fold_delivery(checks, *, workbook=None, analysis=None, quarters=None):
     """Add quarterly coverage, workbook recalculation and narrative status to bundle checks."""
     if quarters is not None:
         found = len(quarters.get("quarters", []))
-        if found < 8:
+        start = (quarters.get("window") or {}).get("start")
+        if start is None and found < DEFAULT_QUARTERS:
             checks["gaps"].append(f"Only {found} fiscal quarters available before the cutoff")
+        elif start is not None and (
+            not found
+            or _days(start, quarters["quarters"][0]["start"]) > 120
+        ):
+            first = quarters["quarters"][0]["start"] if found else "none"
+            checks["gaps"].append(f"Quarterly data starts after the research start: {first}")
         if quarters.get("gaps"):
             checks["gaps"].append(
                 "Quarterly values unavailable: " + ", ".join(quarters["gaps"][:12])
@@ -395,8 +457,12 @@ def _part(fact, start, end):
     }
 
 
-def quarterly_series(companyfacts, filings, end, count=8):
+def quarterly_series(companyfacts, filings, end, count=DEFAULT_QUARTERS, start=None):
     """The last ``count`` fiscal quarters, each value reported or derived.
+
+    With a research ``start`` it is instead every quarter whose end falls
+    between the start and the cutoff (at most ``MAX_QUARTERS``); earlier
+    filings still serve as the year-to-date base a quarter is derived from.
 
     A 10-Q reports income-statement items for the quarter, but cash-flow items
     only year-to-date, and no filing reports a fourth quarter on its own. A
@@ -406,6 +472,7 @@ def quarterly_series(companyfacts, filings, end, count=8):
     accepted before the cutoff are used; when a later eligible filing restates
     a value, the latest is kept and the change is listed under revisions.
     """
+    range_start = None if start is None else str(start)
     eligible = _eligible_filings(filings, end)
     versions = _fact_versions(companyfacts, eligible, end)
     latest = {key: items[-1] for key, items in versions.items()}
@@ -453,7 +520,10 @@ def quarterly_series(companyfacts, filings, end, count=8):
     by_end = {}
     for (start, period_end), fy_start in sorted(windows.items()):
         by_end.setdefault(period_end, (start, fy_start))
-    ends = sorted(by_end)[-count:]
+    if range_start is None:
+        ends = sorted(by_end)[-count:]
+    else:
+        ends = [e for e in sorted(by_end) if e >= range_start][-MAX_QUARTERS:]
 
     def fiscal_start_for(period_end, start):
         best = None
@@ -539,7 +609,10 @@ def quarterly_series(companyfacts, filings, end, count=8):
             "Revenue tag changes across quarters: "
             + "; ".join(f"{tag} ({min(ends_)}–{max(ends_)})" for tag, ends_ in sorted(tags.items()))
         )
-    return {"quarters": quarters, "revisions": revisions, "gaps": gaps, "notes": notes}
+    result = {"quarters": quarters, "revisions": revisions, "gaps": gaps, "notes": notes}
+    if range_start is not None:
+        result["window"] = {"start": range_start, "end": end.date().isoformat()}
+    return result
 
 
 def quarter_source_ids(series):
