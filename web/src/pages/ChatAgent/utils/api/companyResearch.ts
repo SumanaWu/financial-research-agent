@@ -1,6 +1,7 @@
 import { api } from '@/api/client';
 
-export interface ResearchCompany { cik: string; name: string; ticker: string }
+/** `filer` is 'foreign' for a 20-F/40-F filer, which the research cannot read. */
+export interface ResearchCompany { cik: string; name: string; ticker: string; filer?: 'foreign' | 'domestic' }
 
 export async function resolveResearchCompany(symbol: string, identity: string) {
   const { data } = await api.post<{ candidates: ResearchCompany[] }>('/api/v1/company-research/resolve', { symbol, identity });

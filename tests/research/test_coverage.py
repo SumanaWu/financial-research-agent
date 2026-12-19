@@ -68,3 +68,14 @@ def test_sec_responses_are_shared_across_researches_and_refetched_when_stale(tmp
     # A cutoff after the cached copy was fetched needs filings the copy may lack.
     cli.cached_json("u", "id", cache, "facts.json", datetime(2999, 1, 1, tzinfo=UTC))
     assert len(calls) == 2
+
+
+def test_foreign_filer_is_blocked_with_one_reason() -> None:
+    from src.company_research.core import FOREIGN_GAP, filer_kind, fold_delivery
+
+    foreign = {"filings": {"recent": {"form": ["6-K", "20-F", "6-K"]}}}
+    assert filer_kind(foreign) == "foreign"
+    assert filer_kind({"filings": {"recent": {"form": ["10-K", "20-F"]}}}) == "domestic"
+    checks = {"state": "partial", "errors": [], "gaps": ["Fewer than three fiscal years available"]}
+    out = fold_delivery(checks, analysis=None, quarters={"quarters": []}, snapshot={"filer": "foreign"})
+    assert out["state"] == "blocked" and out["gaps"] == [FOREIGN_GAP]

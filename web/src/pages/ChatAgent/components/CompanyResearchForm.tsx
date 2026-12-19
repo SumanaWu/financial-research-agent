@@ -121,10 +121,12 @@ export function CompanyResearchDialog({ workspaceId, onOpenChange, base }: Dialo
       const found = await resolveResearchCompany(symbol.trim(), identity.trim());
       if (found.length === 0) { setError({ field: 'symbol', text: t('companyResearch.form.notFound') }); return; }
       if (found.length > 1) { setError({ field: 'symbol', text: t('companyResearch.ambiguous') }); return; }
+      if (found[0].filer === 'foreign') { setError({ field: 'symbol', text: t('companyResearch.form.foreign', { name: found[0].name }) }); return; }
       const peers: ResearchCompany[] = [];
       for (const peer of peerSymbols) {
         const matches = await resolveResearchCompany(peer, identity.trim());
         if (matches.length !== 1) { setError({ field: 'peers', text: t('companyResearch.form.peers.notFound', { symbol: peer }) }); return; }
+        if (matches[0].filer === 'foreign') { setError({ field: 'peers', text: t('companyResearch.form.foreign', { name: matches[0].name }) }); return; }
         if (matches[0].cik === found[0].cik || peers.some(p => p.cik === matches[0].cik)) continue;
         peers.push(matches[0]);
       }
@@ -177,12 +179,12 @@ export function CompanyResearchDialog({ workspaceId, onOpenChange, base }: Dialo
     : null;
 
   return (
-    <DialogContent className="max-h-[85dvh] w-[min(92vw,30rem)] overflow-y-auto">
+    <DialogContent className="max-h-[85dvh] w-[min(92vw,30rem)] overflow-x-hidden overflow-y-auto">
       <DialogHeader>
         <DialogTitle>{base ? t('companyResearch.form.reviewTitle') : t('companyResearch.title')}</DialogTitle>
         <DialogDescription>{base ? t('companyResearch.form.reviewHint', { date: base.asOf }) : t('companyResearch.form.hint')}</DialogDescription>
       </DialogHeader>
-      <form className="grid gap-4 px-1 pb-1" onSubmit={submit} noValidate>
+      <form className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 px-1 pb-1" onSubmit={submit} noValidate>
         {base ? null : (
           <label className={LABEL}>
             {t('companyResearch.symbol')}

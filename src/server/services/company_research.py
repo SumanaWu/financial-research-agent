@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from src.company_research.cli import get_json
 from src.company_research.core import (
     ResearchRequest,
+    filer_kind,
     fold_delivery,
     peer_reference_ids,
     valuation_reference_ids,
@@ -33,6 +34,19 @@ async def resolve_company(request):
         if r["ticker"].upper() == symbol
         or str(r["cik_str"]).zfill(10) == symbol.zfill(10)
     ]
+    # A foreign private issuer files 20-F/40-F, which this research cannot read;
+    # say so at the form rather than after a run.
+    async def mark(match):
+        try:
+            submissions = await asyncio.to_thread(
+                get_json, f"https://data.sec.gov/submissions/CIK{match['cik']}.json", request.identity
+            )
+            match["filer"] = filer_kind(submissions)
+        except (OSError, ValueError):
+            pass
+
+    if len(matches) <= 3:
+        await asyncio.gather(*(mark(m) for m in matches))
     return {
         "candidates": matches,
         "note": "Ticker mapping is current; use CIK to identify a historical issuer.",

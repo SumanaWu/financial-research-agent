@@ -457,6 +457,19 @@ def validate_analysis(analysis, observations, sources, evidence_ids=()):
 FINANCIAL_GAP = "Financial company: operating cash flow, free cash flow and cash conversion do not measure a bank's cash generation"
 
 
+FOREIGN_GAP = "Foreign private issuer: annual reports are 20-F or 40-F, not 10-K and 10-Q"
+FOREIGN_FORMS = ("20-F", "20-F/A", "40-F", "40-F/A")
+
+
+def filer_kind(submissions):
+    """'foreign' when the issuer files 20-F/40-F annual reports and never a 10-K."""
+    recent = (submissions.get("filings") or {}).get("recent") or {}
+    forms = set(recent.get("form") or [])
+    if forms & set(FOREIGN_FORMS) and not forms & {"10-K", "10-K/A", "10-KT"}:
+        return "foreign"
+    return "domestic"
+
+
 def is_financial(sic):
     """Banks, lenders and brokers (SIC 6000-6299), whose cash flow metrics mislead."""
     try:
@@ -491,6 +504,11 @@ def valuation_reference_ids(valuation):
 
 def fold_delivery(checks, *, workbook=None, analysis=None, quarters=None, peers=None, valuation=None, snapshot=None):
     """Add quarterly coverage, workbook recalculation and narrative status to bundle checks."""
+    if snapshot and snapshot.get("filer") == "foreign":
+        # Everything else missing follows from this; one clear reason reads better.
+        checks["gaps"] = [FOREIGN_GAP]
+        checks["state"] = "blocked"
+        return checks
     if snapshot and is_financial(snapshot.get("sic")):
         checks["gaps"].append(FINANCIAL_GAP)
     if valuation and valuation.get("rows"):

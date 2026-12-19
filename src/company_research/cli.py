@@ -30,6 +30,7 @@ from .core import (
     fold_delivery,
     peer_reference_ids,
     reader_text,
+    filer_kind,
     valuation_reference_ids,
     quarter_source_ids,
     quarterly_series,
@@ -258,6 +259,7 @@ def collect(spec, root, identity, *, documents=True):
             "company": submissions.get("name"),
             "sic": submissions.get("sic"),
             "sic_description": submissions.get("sicDescription"),
+            "filer": filer_kind(submissions),
             "facts_sha256": digest(facts),
         },
     )

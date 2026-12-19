@@ -127,3 +127,16 @@ test('a review starts from the base research focus', async () => {
   );
   expect(screen.getByDisplayValue('服务能否弥补 iPhone')).toBeInTheDocument();
 });
+
+test('a foreign filer is refused at the form', async () => {
+  resolve.mockReset(); resolve.mockResolvedValue([{ cik: '0001046179', name: 'Taiwan Semiconductor', ticker: 'TSM', filer: 'foreign' }]);
+  create.mockReset();
+  render(<CompanyResearchForm workspaceId="workspace" />);
+  fireEvent.click(screen.getByRole('button', { name: /公司研究|Company research/ }));
+  fillIdentity();
+  fireEvent.change(screen.getByLabelText(/Ticker|ticker/), { target: { value: 'TSM' } });
+  fireEvent.submit(screen.getByRole('button', { name: /查找公司|Find company/ }).closest('form')!);
+  expect(await screen.findByText(/20-F/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /开始研究|Start research/ })).toBeNull();
+  expect(create).not.toHaveBeenCalled();
+});

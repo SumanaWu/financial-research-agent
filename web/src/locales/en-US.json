@@ -73,7 +73,8 @@
         "notFound": "Could not find exactly one company for {{symbol}}; check the ticker or use the CIK.",
         "confirmed": "Peers:",
         "opening": "Compare with {{count}} peers."
-      }
+      },
+      "foreign": "{{name}} is a foreign private issuer filing 20-F or 40-F. This research reads only 10-K and 10-Q; pick a company that files 10-K."
     },
     "step": {
       "collect": "Collect",
@@ -129,7 +130,10 @@
       "quarterStart": "Quarterly data only starts at {{date}}, later than the chosen research start.",
       "peerMissing": "Peer {{cik}}: data unavailable, left blank in the comparison.",
       "valuationReason": "No valuation: {{reason}}",
-      "financial": "This is a bank or financial firm: operating cash flow, free cash flow and cash conversion do not measure its cash generation; read those figures as reference only."
+      "financial": "This is a bank or financial firm: operating cash flow, free cash flow and cash conversion do not measure its cash generation; read those figures as reference only.",
+      "foreign": "This is a foreign private issuer (annual reports on 20-F or 40-F, not 10-K and 10-Q). This research reads only 10-K and 10-Q, so no analysis was produced.",
+      "valuationNoData": "No valuation: no share price or share count near the research dates.",
+      "valuationNoMarket": "No valuation: historical market data was unavailable."
     },
     "compare": {
       "since": "Compared with the {{date}} version:",
