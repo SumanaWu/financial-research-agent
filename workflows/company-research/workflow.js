@@ -1,4 +1,4 @@
-export const meta = { name: 'company-research-v2', description: 'SEC point-in-time company research: programs collect, calculate, compare and seal; evidence analysts write the narrative, core judgments and judgment reviews in parallel' }
+export const meta = { name: 'company-research', description: 'SEC point-in-time company research: programs collect, calculate, compare and seal; evidence analysts write the narrative, core judgments and judgment reviews in parallel' }
 
 // Dispatch schemas are capped at five levels of nesting (schema_max_depth), so
 // each claim is pinned by its required keys only; finalize checks every text

@@ -20,7 +20,7 @@
 **一楼：公司研究功能。** 研究表单和结果卡片、研究范围锁定、研究程序（取数、计算、证据、对照、渲染、封存）、研究工作流、研究专用子 Agent、校验接口。位置：
 
 - `src/company_research/`
-- `workflows/company-research-v2/`
+- `workflows/company-research/`
 - `plugins/finworkbench_research/skills/company-research/`
 - `src/server/services/company_research.py`
 
@@ -37,7 +37,7 @@
 | 谁 | 做什么 | 不做什么 |
 | --- | --- | --- |
 | 研究程序 `company_research.cli` | 下载 SEC 数据、算指标、整理 8 个季度、把申报原文切成带编号的段落（证据包）、对照旧版本、生成并重算 Excel、合并分析、校验引用、渲染报告、写入指纹 | 不写任何文字判断 |
-| 工作流 `company-research-v2`（固定 JS 脚本） | 按固定顺序调度：固定步骤交给程序，写作和判断交给子 Agent，能并行的并行 | 不靠模型临场决定流程 |
+| 工作流 `company-research`（固定 JS 脚本） | 按固定顺序调度：固定步骤交给程序，写作和判断交给子 Agent，能并行的并行 | 不靠模型临场决定流程 |
 | 子 Agent `sec-analyst` | 读证据包，写一段带段落级引用的分析，提出核心判断，或复核一条旧判断 | 不跑脚本、不联网、不碰 Excel；只有文件工具，规则要求只读 |
 | 工作区主 Agent（Analyst） | 启动工作流、汇报结果、回答追问 | 不自己取数、不自己算、不改研究范围；工作流失败只报告错误，不手动代做 |
 | 你 | 发起研究或复核，确认哪些判断成立 | — |
@@ -72,7 +72,7 @@ open http://localhost:5173
 
 **第 2 步：启动主 Agent。** 聊天处理器（`src/server/handlers/chat/ptc_run.py`）发现这是研究线程：用 `research_only` 模式组装 Analyst，关掉网页搜索、实时行情、下单和直连 MCP；把研究范围交给工作流（包括身份、旧版本线程和旧版本已确认的判断）。
 
-**第 3 步：Analyst 启动工作流。** 技能说明 `SKILL.md` 让它调用 `RunWorkflow` 跑 `company-research-v2`，不带参数，然后结束这一轮回复。名字以 `company-research` 开头的工作流永远用内置版本，用户保存的同名工作流覆盖不了。
+**第 3 步：Analyst 启动工作流。** 技能说明 `SKILL.md` 让它调用 `RunWorkflow` 跑 `company-research`，不带参数，然后结束这一轮回复。名字以 `company-research` 开头的工作流永远用内置版本，用户保存的同名工作流覆盖不了。
 
 **第 4 步：准备（程序，约 1 分钟）。** 工作流调用 `research('collect')` 和 `research('prepare')`，在沙箱里直接运行研究程序：
 
@@ -103,7 +103,7 @@ flowchart TD
     CoS["Chief of Staff（总管）<br/>在 Home 工作，把工作区的活交给该区分析师"]
     Analyst["★ Analyst（工作区主 Agent）<br/>启动研究工作流、汇报结果、回答追问"]
     Task["Task 工具<br/>临时派一个子 Agent"]
-    Workflow["★ RunWorkflow 工作流引擎<br/>company-research-v2（固定 JS 脚本）"]
+    Workflow["★ RunWorkflow 工作流引擎<br/>company-research（固定 JS 脚本）"]
     Program["★ research()：研究程序<br/>collect / prepare / finalize<br/>在沙箱里直接运行，不经过模型"]
     SecAnalyst["★ sec-analyst × N（并行）<br/>只读证据包，写分析、提判断、复核旧判断"]
     Others["research / general-purpose /<br/>data-prep / equity-analyst / report-builder<br/>普通对话用，公司研究不用"]

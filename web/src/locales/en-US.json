@@ -48,7 +48,7 @@
       "focusPlaceholder": "e.g. can services growth last",
       "startReview": "Start review",
       "identityInherited": "Using the previous version's SEC identity",
-      "openingMessage": "Run company-research-v2 for {{company}} as of {{date}}."
+      "openingMessage": "Run company-research for {{company}} as of {{date}}."
     },
     "step": {
       "collect": "Collect",

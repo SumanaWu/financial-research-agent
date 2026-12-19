@@ -1,4 +1,4 @@
-"""The shipped company-research-v2 script, run against a fake host."""
+"""The shipped company-research script, run against a fake host."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from ptc_agent.agent.middleware.background_subagent.workflow.engine import (
 )
 
 SCRIPT = (
-    Path(__file__).resolve().parents[4] / "workflows/company-research-v2/workflow.js"
+    Path(__file__).resolve().parents[4] / "workflows/company-research/workflow.js"
 ).read_text()
 
 

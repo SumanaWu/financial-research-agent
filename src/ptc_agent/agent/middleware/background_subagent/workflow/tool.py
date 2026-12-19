@@ -56,6 +56,10 @@ from src.observability import mark_tool_failed
 
 logger = structlog.get_logger(__name__)
 
+# Old names of renamed builtin workflows; threads created before a rename still
+# carry the old name in their history.
+WORKFLOW_ALIASES: dict[str, str] = {"company-research-v2": "company-research"}
+
 # Derived from the canonical path vocabulary rather than re-spelled here: a
 # script under one of these lives in the store or in agent infrastructure, not
 # on the workspace filesystem the backend reads from.
@@ -444,6 +448,9 @@ def create_run_workflow_tool(
                 "configured for this thread."
             )
 
+        if workflow in WORKFLOW_ALIASES:
+            logger.info("Workflow alias resolved", alias=workflow, workflow=WORKFLOW_ALIASES[workflow])
+            workflow = WORKFLOW_ALIASES[workflow]
         script, script_source = await _resolve_script(
             script, script_path, workflow
         )
