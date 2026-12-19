@@ -65,10 +65,14 @@ if (prepared.valuation) {
     ask: 'Read valuation.json (multiples at each fiscal year end and on the as-of date, from actual closing prices and reported share counts) and metrics.json. Say where the stock trades now (P/E, P/S, free-cash-flow yield) against its own history in the range, and what the change in multiples says next to the change in earnings growth and margins. Cite the valuation row IDs (for example "valuation:as_of") and price IDs, and the metric source IDs for the fundamentals. Do not compute new multiples or forecast a price. 3-6 claims.',
   }
 }
+// Seconds each analyst took, returned with the result for the run record.
+const agentSeconds = {}
 // A specialist the session does not offer falls back to the SEC analyst.
 const sectionTask = (section) => {
   const prompt = `${context}\nTask (${section}): ${SECTIONS[section].ask}\n${CITE}\nReturn {"claims": [{"text": "...", "sources": ["..."]}]}.`
+  const started = Date.now()
   const run = (agentType) => agent(prompt, { agentType, label: SECTIONS[section].label, schema: CLAIMS })
+    .then((result) => { agentSeconds[section] = Math.round((Date.now() - started) / 100) / 10; return result })
   const specialist = SECTIONS[section].agentType
   return specialist ? run(specialist).catch((e) => { log(`${section}: ${specialist} unavailable (${String(e && e.message || e)}); using sec-analyst`); return run('sec-analyst') }) : run('sec-analyst')
 }
@@ -123,5 +127,5 @@ return {
   judgments: sealed.judgments,
   dropped: sealed.dropped,
   comparison: prepared.comparison,
-  timings_s: { collect: collected.wall_s, prepare: prepared.wall_s, finalize: sealed.wall_s },
+  timings_s: { collect: collected.wall_s, prepare: prepared.wall_s, finalize: sealed.wall_s, analysts: agentSeconds },
 }

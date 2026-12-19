@@ -313,6 +313,8 @@ async def research_result(thread_id, user_id, *, acquire=False):
         "company": company,
         "judgments": _judgment_view(judgments, metadata),
         "comparison": _comparison_view(comparison),
+        "peers": _peers_view(peers),
+        "valuation": _valuation_view(valuation),
         "files": [name for name in entries if "/" not in name],
         "progress": progress,
         "deep_checked": bool(acquire),
@@ -394,6 +396,41 @@ def _judgment_view(judgments, metadata):
         "decisions": record.get("decisions") or {},
         "confirmed": record.get("confirmed") or [],
     }
+
+
+_PEER_FIELDS = ("revenue", "revenue_growth", "net_margin", "free_cashflow", "debt_ratio")
+
+
+def _peers_view(peers):
+    """The card's comparison table: one row per company, a few headline figures."""
+    if not isinstance(peers, dict) or not peers.get("companies"):
+        return None
+    rows = []
+    for company in peers["companies"][:5]:
+        market = company.get("valuation") or {}
+        rows.append(
+            {
+                "cik": company.get("cik"),
+                "name": company.get("name"),
+                "primary": bool(company.get("primary")),
+                "missing": bool(company.get("missing")),
+                "period": company.get("period"),
+                "values": {k: (company.get("values") or {}).get(k) for k in _PEER_FIELDS},
+                "pe": market.get("pe"),
+                "ps": market.get("ps"),
+            }
+        )
+    return {"companies": rows}
+
+
+def _valuation_view(valuation):
+    """The as-of multiples, or why there are none."""
+    if not isinstance(valuation, dict):
+        return None
+    now = next((r for r in valuation.get("rows") or [] if r.get("id") == "valuation:as_of"), None)
+    if not now:
+        return {"reason": valuation.get("reason")}
+    return {k: now.get(k) for k in ("price_date", "price", "market_cap", "pe", "ps", "fcf_yield")} | {"ticker": valuation.get("ticker")}
 
 
 def _comparison_view(comparison):

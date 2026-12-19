@@ -96,7 +96,8 @@
       "overview": "Overview",
       "changes": "Changes",
       "judgments": "Judgments",
-      "files": "All files"
+      "files": "All files",
+      "peers": "Peers"
     },
     "section": {
       "business": "Business",
@@ -190,6 +191,16 @@
       "none": "No new 10-K or 10-Q since {{date}}.",
       "found": "{{count}} new filing(s) since the cutoff: {{list}}.",
       "review": "Review with new data (as of {{date}})"
+    },
+    "valuation": {
+      "marketCap": "Market cap ({{date}})",
+      "pe": "P/E",
+      "ps": "P/S",
+      "fcfYield": "FCF yield"
+    },
+    "peersTable": {
+      "company": "Company",
+      "missing": "Data unavailable"
     }
   },
   "common": {

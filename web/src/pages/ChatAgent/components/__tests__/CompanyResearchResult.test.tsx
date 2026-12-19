@@ -95,3 +95,20 @@ it('shows the peer step for a peer comparison', async () => {
   renderCard();
   expect(await screen.findByText('companyResearch.step.peers')).toBeInTheDocument();
 });
+
+it('shows the peer table and the valuation figures of a delivered comparison', async () => {
+  vi.mocked(getResearchDelivery).mockResolvedValue({
+    ...delivery, company: 'Apple Inc.', files: ['report.html'],
+    valuation: { price_date: '2024-12-31', market_cap: 3.78e12, pe: 40.38, ps: 9.68, fcf_yield: 0.0287 },
+    peers: { companies: [
+      { cik: '0000320193', name: 'Apple Inc.', primary: true, missing: false, period: '2024-09-28', values: { revenue: 3.9e11, net_margin: 0.24 }, pe: 40.4 },
+      { cik: '0000789019', name: 'Microsoft', primary: false, missing: true, values: {} },
+    ] },
+  });
+  renderCard();
+  expect(await screen.findByTestId('research-valuation')).toHaveTextContent('40.4x');
+  fireEvent.click(screen.getByRole('tab', { name: 'companyResearch.tab.peers' }));
+  const table = screen.getByTestId('research-peer-table');
+  expect(table).toHaveTextContent('Microsoft');
+  expect(table).toHaveTextContent('companyResearch.peersTable.missing');
+});

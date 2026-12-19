@@ -96,7 +96,8 @@
       "overview": "概览",
       "changes": "新旧对照",
       "judgments": "判断复核",
-      "files": "全部文件"
+      "files": "全部文件",
+      "peers": "同业对比"
     },
     "section": {
       "business": "业务概况",
@@ -190,6 +191,16 @@
       "none": "{{date}} 之后还没有新的 10-K 或 10-Q。",
       "found": "截止日之后有 {{count}} 份新财报：{{list}}。",
       "review": "用新数据复核（截止 {{date}}）"
+    },
+    "valuation": {
+      "marketCap": "市值（{{date}}）",
+      "pe": "市盈率",
+      "ps": "市销率",
+      "fcfYield": "自由现金流收益率"
+    },
+    "peersTable": {
+      "company": "公司",
+      "missing": "数据没有取到"
     }
   },
   "common": {

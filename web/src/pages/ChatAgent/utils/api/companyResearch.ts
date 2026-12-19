@@ -63,6 +63,28 @@ export interface ResearchComparison {
   changes: ResearchChange[];
 }
 
+export interface ResearchPeerRow {
+  cik: string;
+  name?: string | null;
+  primary: boolean;
+  missing: boolean;
+  period?: string | null;
+  values: Partial<Record<'revenue' | 'revenue_growth' | 'net_margin' | 'free_cashflow' | 'debt_ratio', number | null>>;
+  pe?: number | null;
+  ps?: number | null;
+}
+
+export interface ResearchValuation {
+  ticker?: string | null;
+  price_date?: string;
+  price?: number;
+  market_cap?: number;
+  pe?: number | null;
+  ps?: number | null;
+  fcf_yield?: number | null;
+  reason?: string | null;
+}
+
 export interface ResearchDelivery {
   state: ResearchState;
   root: string;
@@ -74,6 +96,8 @@ export interface ResearchDelivery {
   progress?: ResearchProgress | null;
   judgments?: ResearchJudgments | null;
   comparison?: ResearchComparison | null;
+  peers?: { companies: ResearchPeerRow[] } | null;
+  valuation?: ResearchValuation | null;
   version?: number;
   base_thread_id?: string | null;
   deep_checked?: boolean;

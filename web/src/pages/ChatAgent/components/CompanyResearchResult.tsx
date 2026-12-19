@@ -21,6 +21,8 @@ import {
   type ResearchComparison,
   type ResearchDelivery,
   type ResearchJudgments,
+  type ResearchPeerRow,
+  type ResearchValuation,
   type ResearchState,
   type ResearchStepName,
 } from '../utils/api/companyResearch';
@@ -50,7 +52,7 @@ const VERDICT_TONE: Record<string, string> = {
   insufficient: 'border-(--color-border-default) bg-(--color-bg-tag) text-(--color-text-secondary)',
 };
 
-type Tab = 'overview' | 'changes' | 'judgments' | 'files';
+type Tab = 'overview' | 'peers' | 'changes' | 'judgments' | 'files';
 
 function seconds(value: number | undefined, locale: string) {
   if (value === undefined) return null;
@@ -111,6 +113,69 @@ function Issues({ data }: { data: ResearchDelivery }) {
         <li key={gap} className="flex gap-2 text-(--color-text-secondary)"><AlertTriangle className="mt-0.5 size-4 shrink-0 text-(--color-warning)" aria-hidden />{describeIssue(t, gap)}</li>
       ))}
     </ul>
+  );
+}
+
+const PEER_COLUMNS = ['revenue', 'revenue_growth', 'net_margin', 'free_cashflow', 'debt_ratio'] as const;
+
+function multiple(value: number | null | undefined) {
+  return value === null || value === undefined ? '—' : `${value.toFixed(1)}x`;
+}
+
+function Valuation({ valuation }: { valuation: ResearchValuation }) {
+  const { t } = useTranslation();
+  const locale = useLocale();
+  if (!valuation.price_date) return null;
+  const items: [string, string][] = [
+    [t('companyResearch.valuation.marketCap', { date: valuation.price_date }), compactNumber(valuation.market_cap ?? 0, locale)],
+    [t('companyResearch.valuation.pe'), multiple(valuation.pe)],
+    [t('companyResearch.valuation.ps'), multiple(valuation.ps)],
+    [t('companyResearch.valuation.fcfYield'), valuation.fcf_yield === null || valuation.fcf_yield === undefined ? '—' : percent(valuation.fcf_yield, locale)],
+  ];
+  return (
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" data-testid="research-valuation">
+      {items.map(([label, value]) => (
+        <div key={label} className="rounded-lg bg-(--color-bg-subtle) px-3 py-2">
+          <p className="text-base font-semibold tabular-nums text-(--color-text-primary)">{value}</p>
+          <p className="text-xs text-(--color-text-tertiary)">{label}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Peers({ rows }: { rows: ResearchPeerRow[] }) {
+  const { t } = useTranslation();
+  const locale = useLocale();
+  const cell = (metric: string, n: number | null | undefined) => (n === null || n === undefined ? '—' : RATIOS.has(metric) ? percent(n, locale) : compactNumber(n, locale));
+  return (
+    <div className="overflow-x-auto" data-testid="research-peer-table">
+      <table className="w-full text-xs tabular-nums">
+        <thead>
+          <tr className="text-(--color-text-tertiary)">
+            <th className="py-1.5 pr-3 text-left font-medium">{t('companyResearch.peersTable.company')}</th>
+            {PEER_COLUMNS.map(c => <th key={c} className="px-2 py-1.5 text-right font-medium">{t(`companyResearch.metric.${c}`, { defaultValue: c })}</th>)}
+            <th className="px-2 py-1.5 text-right font-medium">{t('companyResearch.valuation.pe')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(row => (
+            <tr key={row.cik} className={cn('border-t border-(--color-border-subtle)', row.primary && 'font-medium text-(--color-text-primary)')}>
+              <td className="py-1.5 pr-3 text-left">
+                {row.name ?? `CIK ${row.cik}`}
+                {row.period && <span className="ml-1 text-(--color-text-quaternary)">{row.period.slice(0, 4)}</span>}
+              </td>
+              {row.missing
+                ? <td colSpan={PEER_COLUMNS.length + 1} className="px-2 py-1.5 text-right text-(--color-text-tertiary)">{t('companyResearch.peersTable.missing')}</td>
+                : <>
+                    {PEER_COLUMNS.map(c => <td key={c} className="px-2 py-1.5 text-right">{cell(c, row.values[c])}</td>)}
+                    <td className="px-2 py-1.5 text-right">{multiple(row.pe)}</td>
+                  </>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -343,6 +408,7 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
   const download = (name: string) => { void triggerFileDownload(workspaceId, `${data.root}/${name}`); };
   const openReport = () => (onOpenFile ? onOpenFile(`${data.root}/report.html`) : download('report.html'));
   const tabs: Tab[] = ['overview'];
+  if (data.peers?.companies.length) tabs.push('peers');
   if (data.comparison) tabs.push('changes');
   if (data.judgments?.items.length) tabs.push('judgments');
   if (files.length) tabs.push('files');
@@ -425,6 +491,8 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
           </div>
         )}
         <div role="tabpanel">
+          {activeTab === 'overview' && delivered && data.valuation?.price_date && <div className="mb-3"><Valuation valuation={data.valuation} /></div>}
+          {activeTab === 'peers' && data.peers && <Peers rows={data.peers.companies} />}
           {activeTab === 'overview' && (delivered ? <Issues data={data} /> : data.state === 'running' || data.state === 'pending'
             ? <p className="flex items-center gap-2 text-sm text-(--color-text-secondary)"><Loader2 className="size-4 animate-spin" aria-hidden />{t('companyResearch.runningHint')}</p>
             : null)}
