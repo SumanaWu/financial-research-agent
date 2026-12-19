@@ -3,6 +3,7 @@
 import hashlib
 import json
 import math
+import re
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -321,6 +322,61 @@ def validate_bundle(spec, observations, rows):
         "errors": errors,
         "gaps": gaps,
     }
+
+
+# What a reader sees: analysts sometimes write their citation IDs or the
+# folder's file names into the sentence itself; the sources list already
+# carries the IDs, so the text keeps only words.
+_FILE_WORDS = {
+    "metrics.json": "财务指标表",
+    "valuation.json": "估值表",
+    "quarters.json": "季度数据",
+    "observations.json": "申报数据",
+    "peers.json": "同业对比表",
+    "comparison.json": "新旧对照",
+    "sources.json": "申报文件列表",
+}
+_FIELD_WORDS = {
+    "revenue_growth": "收入增长率",
+    "net_margin": "净利率",
+    "free_cashflow": "自由现金流",
+    "operating_cashflow": "经营现金流",
+    "cash_conversion": "现金流转化率",
+    "debt_ratio": "资产负债率",
+    "net_income": "净利润",
+    "fcf_yield": "自由现金流收益率",
+    "market_cap": "市值",
+    "metrics中": "财务指标中",
+}
+_ID_PATTERNS = (
+    r"\d{10}-\d{2}-\d{6}(?:#[A-Za-z]+-p\d+|:[A-Za-z]+:\d{4}-\d{2}-\d{2})?",
+    r"#(?:business|risk|mdna|press)-p\d+",
+    r"\b(?:price|valuation):[A-Za-z0-9_.:-]*[A-Za-z0-9_]",
+    r"evidence/[\w.-]+",
+)
+
+
+def reader_text(text):
+    """Claim text without raw citation IDs or file names."""
+    if not isinstance(text, str):
+        return text
+    for name, words in _FILE_WORDS.items():
+        text = text.replace(name, words)
+    for pattern in _ID_PATTERNS:
+        text = re.sub(pattern, "", text)
+    for name, words in _FIELD_WORDS.items():
+        text = re.sub(rf"(?<![A-Za-z_]){name}(?![A-Za-z_])", words, text)
+    text = re.sub(r"(?:来源|出处|见|source)[:：]?\s*(?=[）)\]】]|$)", "", text)
+    text = re.sub(r"[，,、;；]\s*(?=[）)\]】])", "", text)
+    # Brackets and separators the removed IDs leave behind.
+    for _ in range(3):
+        text = re.sub(r"[（(\[【]\s*(?:[、,，;；/和及与]\s*)*[）)\]】]", "", text)
+        text = re.sub(r"([（(])\s*[、,，;；]\s*", r"\1", text)
+        text = re.sub(r"\s*[、,，;；]\s*([）)])", r"\1", text)
+        text = re.sub(r"([、,，;；])\s*[、,，;；]+", r"\1", text)
+    text = re.sub(r"[ \t]{2,}", " ", text)
+    text = re.sub(r"\s+([。，；、）)])", r"\1", text)
+    return text.strip()
 
 
 ANALYSIS_SECTIONS = ("business", "trends", "risks")

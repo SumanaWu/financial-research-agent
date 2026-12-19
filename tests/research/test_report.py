@@ -60,3 +60,12 @@ def test_valuation_rows_render_with_a_citable_anchor() -> None:
     html = page({"valuation": [{"text": "估值偏高。", "sources": ["valuation:as_of", "price:AAPL:2024-12-31"]}]}, valuation=valuation)
     assert 'id="valuation"' in html and "40.4x" in html
     assert "估值表 · 截止日（2024-12-31）" in html and "Yahoo Finance 日收盘价" in html
+
+
+def test_claim_text_loses_raw_ids_and_file_names() -> None:
+    from src.company_research.core import reader_text
+
+    assert reader_text("股价 250.42 美元（price:AAPL:2024-12-31），市盈率 40 倍（valuation:as_of）。") == "股价 250.42 美元，市盈率 40 倍。"
+    assert reader_text("营收下降约3%（0000320193-23-000106#mdna-p28、#mdna-p24）。") == "营收下降约3%。"
+    assert reader_text("metrics.json 显示 revenue_growth 为 2%") == "财务指标表 显示 收入增长率 为 2%"
+    assert reader_text("普通句子（同比+5%）。") == "普通句子（同比+5%）。"

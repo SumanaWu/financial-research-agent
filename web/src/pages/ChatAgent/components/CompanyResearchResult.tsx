@@ -2,7 +2,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useLocale } from '@/hooks/useLocale';
-import { compactNumber, percent } from '@/lib/format';
+import { compactNumber, percent, percent1 } from '@/lib/format';
 import { queryKeys } from '@/lib/queryKeys';
 import { cn } from '@/lib/utils';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -66,7 +66,7 @@ function Stepper({ data }: { data: ResearchDelivery }) {
   const order = data.spec.peers?.length || steps.peers ? PEER_STEPS : STEPS;
   const awaiting = (data.judgments?.items.length ?? 0) > 0 && data.judgments!.items.some(i => !data.judgments!.decisions[i.id]);
   return (
-    <ol className={cn('grid grid-cols-2 gap-2', order === PEER_STEPS ? 'sm:grid-cols-3 lg:grid-cols-6' : 'sm:grid-cols-5')} aria-label={t('companyResearch.stepsLabel')}>
+    <ol className={cn('grid grid-cols-2 gap-2', order === PEER_STEPS ? '@lg:grid-cols-3 @3xl:grid-cols-6' : '@lg:grid-cols-3 @2xl:grid-cols-5')} aria-label={t('companyResearch.stepsLabel')}>
       {order.map(name => {
         const step = steps[name];
         const status = step?.status ?? (data.progress ? 'waiting' : (data.files?.length ? 'done' : 'waiting'));
@@ -130,10 +130,10 @@ function Valuation({ valuation }: { valuation: ResearchValuation }) {
     [t('companyResearch.valuation.marketCap', { date: valuation.price_date }), compactNumber(valuation.market_cap ?? 0, locale)],
     [t('companyResearch.valuation.pe'), multiple(valuation.pe)],
     [t('companyResearch.valuation.ps'), multiple(valuation.ps)],
-    [t('companyResearch.valuation.fcfYield'), valuation.fcf_yield === null || valuation.fcf_yield === undefined ? '—' : percent(valuation.fcf_yield, locale)],
+    [t('companyResearch.valuation.fcfYield'), valuation.fcf_yield === null || valuation.fcf_yield === undefined ? '—' : percent1(valuation.fcf_yield, locale)],
   ];
   return (
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" data-testid="research-valuation">
+    <div className="grid grid-cols-2 gap-2 @xl:grid-cols-4" data-testid="research-valuation">
       {items.map(([label, value]) => (
         <div key={label} className="rounded-lg bg-(--color-bg-subtle) px-3 py-2">
           <p className="text-base font-semibold tabular-nums text-(--color-text-primary)">{value}</p>
@@ -418,7 +418,7 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
   const title = data.company ?? `CIK ${data.spec.cik}`;
 
   return (
-    <section className="my-4 overflow-hidden rounded-xl border border-(--color-border-default) bg-(--color-bg-card)" aria-label={t('companyResearch.title')}>
+    <section className="@container my-4 overflow-hidden rounded-xl border border-(--color-border-default) bg-(--color-bg-card)" aria-label={t('companyResearch.title')}>
       <header className="flex flex-wrap items-start justify-between gap-3 border-b border-(--color-border-subtle) px-4 py-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">

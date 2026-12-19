@@ -29,6 +29,7 @@ from .core import (
     filter_judgments,
     fold_delivery,
     peer_reference_ids,
+    reader_text,
     valuation_reference_ids,
     quarter_source_ids,
     quarterly_series,
@@ -1032,6 +1033,8 @@ def finalize(root):
         path = root / "analysis" / f"{section}.json"
         data = json.loads(path.read_text()) if path.is_file() else None
         claims = data.get("claims") if isinstance(data, dict) else None
+        if isinstance(claims, list):
+            claims = [{**c, "text": reader_text(c.get("text"))} if isinstance(c, dict) else c for c in claims]
         if section in OPTIONAL_SECTIONS:
             if isinstance(claims, list):
                 drafts[section] = claims
@@ -1045,8 +1048,14 @@ def finalize(root):
         draft = json.loads(judgment_draft.read_text())
         base_file = root / "analysis" / "base_judgments.json"
         base_judgments = json.loads(base_file.read_text()) if base_file.is_file() else []
+        def plain(entry, *keys):
+            return {**entry, **{k: reader_text(entry[k]) for k in keys if k in entry}} if isinstance(entry, dict) else entry
+
         items, judgment_dropped = filter_judgments(
-            draft.get("candidates"), draft.get("reviews"), allowed, base_judgments
+            [plain(c, "statement") for c in draft.get("candidates") or []],
+            [plain(r, "reason", "proposed_statement") for r in draft.get("reviews") or []],
+            allowed,
+            base_judgments,
         )
         write(
             root / "judgments.json",

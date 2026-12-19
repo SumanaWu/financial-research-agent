@@ -39,7 +39,7 @@ const SECTIONS = {
   },
 }
 
-const CITE = 'Write in Simplified Chinese. Cite only IDs that exist in the folder: paragraph IDs from evidence/*.json, source_ids from observations.json or quarters.json, accession numbers from sources.json, the source IDs listed in peers.json, or (for valuation) the row and price IDs in valuation.json.'
+const CITE = 'Write in Simplified Chinese for an investor: plain sentences with the figures in words and numbers, never an ID, file name or JSON field name inside the text (IDs go only in sources). Cite only IDs that exist in the folder: paragraph IDs from evidence/*.json, source_ids from observations.json or quarters.json, accession numbers from sources.json, the source IDs listed in peers.json, or (for valuation) the row and price IDs in valuation.json.'
 
 phase('Prepare data')
 const collected = await research('collect')
