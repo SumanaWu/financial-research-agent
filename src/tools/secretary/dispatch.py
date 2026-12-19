@@ -135,6 +135,40 @@ async def _unreachable_computer(workspace_id: str) -> str | None:
     return f'computer "{name}"' if name else "a computer of the user's own"
 
 
+def _research_title(spec: dict) -> str:
+    period = f"{spec['start']} 至 {spec['as_of']}" if spec.get("start") else str(spec["as_of"])
+    peers = f" vs {len(spec['peers'])} 家同业" if spec.get("peers") else ""
+    return f"CIK {spec['cik']}{peers} · {period}"
+
+
+async def _research_metadata(company_research: dict, user_id: str) -> tuple[dict | None, str | None]:
+    """The scope a research thread is born with, or why it cannot be."""
+    from datetime import datetime, timezone
+
+    from pydantic import ValidationError
+
+    from src.company_research.core import ResearchRequest, cutoff
+    from src.server.database.conversation.threads_read import latest_research_identity
+
+    try:
+        request = ResearchRequest(**company_research)
+    except (ValidationError, TypeError) as exc:
+        return None, f"company_research is not a valid scope: {exc}"
+    identity = await latest_research_identity(user_id)
+    if not identity:
+        return None, (
+            "No SEC identity saved yet: the user has to start one research from the "
+            "company research form first (it asks for the identity SEC requires). "
+            "Tell the user; nothing was handed off."
+        )
+    request.cutoff_at = min(cutoff(request), datetime.now(timezone.utc))
+    return {
+        "company_research": request.model_dump(mode="json"),
+        "company_research_version": 1,
+        "company_research_identity": identity,
+    }, None
+
+
 async def _owned_workspace(workspace_id: str, user_id: str) -> dict | None:
     """The workspace row when ``user_id`` owns it, else None.
 
@@ -160,6 +194,7 @@ async def dispatch(
     report_back: bool,
     tool_call_id: str,
     preapproved: bool = False,
+    company_research: dict | None = None,
 ) -> Command:
     """Start ``question`` as a background turn of a workspace's own agent.
 
@@ -193,6 +228,20 @@ async def dispatch(
     from src.server.utils.pg_sanitize import normalize_uuid
 
     is_continuation = thread_id is not None
+
+    # A company research is a thread born with its scope: only then can the
+    # analyst's workflow run its research() steps. Checked before the card,
+    # so the user never approves a hand-off that cannot run.
+    research_metadata = None
+    if company_research is not None:
+        if is_continuation:
+            return error_command(
+                "company_research starts a new research thread: pass workspace_id, not thread_id.",
+                tool_call_id,
+            )
+        research_metadata, problem = await _research_metadata(company_research, user_id)
+        if problem:
+            return error_command(problem, tool_call_id)
 
     if is_continuation:
         from src.server.database.conversation.threads_read import get_thread_by_id
@@ -289,6 +338,27 @@ async def dispatch(
 
     if not is_continuation:
         thread_id = str(uuid.uuid4())
+        if research_metadata is not None:
+            from src.server.database.conversation import create_thread
+
+            spec = research_metadata["company_research"]
+            research_metadata["origin"] = {
+                "type": "agent",
+                "id": configurable.get("thread_id"),
+                "agent": "chief_of_staff",
+            }
+            try:
+                await create_thread(
+                    conversation_thread_id=thread_id,
+                    workspace_id=workspace_id,
+                    current_status="completed",
+                    title=_research_title(spec),
+                    metadata=research_metadata,
+                    platform="web",
+                )
+            except Exception:
+                logger.exception("Research thread pre-create failed")
+                return error_command("dispatch_failed", tool_call_id, **handed_to)
 
     # reserve() takes a cap slot + records the PTC origin, rolling back on any
     # non-committed exit; a no-op when dispatcher_thread_id is None (report_back off).

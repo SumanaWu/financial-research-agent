@@ -550,6 +550,20 @@ def fold_delivery(checks, *, workbook=None, analysis=None, quarters=None, peers=
             )
         for section in analysis.get("missing_sections") or []:
             checks["gaps"].append("Analysis section unavailable:" + section)
+    if snapshot and is_financial(snapshot.get("sic")):
+        # A bank reports no capital expenditure line; the financial note
+        # already says its cash flow figures do not apply.
+        kept = []
+        for gap in checks["gaps"]:
+            if re.fullmatch(r"\d{4}-\d{2}-\d{2}:capex", gap):
+                continue
+            if gap.startswith("Quarterly values unavailable: "):
+                items = [i for i in gap.split(": ", 1)[1].rstrip(" …").split(", ") if not i.endswith(":capex")]
+                if not items:
+                    continue
+                gap = "Quarterly values unavailable: " + ", ".join(items)
+            kept.append(gap)
+        checks["gaps"] = kept
     if checks["errors"]:
         checks["state"] = "invalid"
     return checks

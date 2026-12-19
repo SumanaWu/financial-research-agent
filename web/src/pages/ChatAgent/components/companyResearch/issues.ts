@@ -5,6 +5,7 @@ import type { TFunction } from 'i18next';
 const RULES: ReadonlyArray<[RegExp, string, (m: RegExpMatchArray) => Record<string, string>]> = [
   [/^Narrative analysis not supplied$/, 'noAnalysis', () => ({})],
   [/^(\d+) analysis claims removed/, 'claimsRemoved', m => ({ count: m[1] })],
+  [/^(\d{4}-\d{2}-\d{2}):([a-z_]+)$/, 'missingMetric', m => ({ date: m[1], metric: m[2] })],
   [/^Analysis section unavailable:(\w+)/, 'sectionMissing', m => ({ section: m[1] })],
   [/^Workbook recalculation not verified$/, 'workbookUnchecked', () => ({})],
   [/^Only (\d+) fiscal quarters available/, 'fewQuarters', m => ({ count: m[1] })],
@@ -32,12 +33,20 @@ const RULES: ReadonlyArray<[RegExp, string, (m: RegExpMatchArray) => Record<stri
 
 const SECTIONS = new Set(['business', 'trends', 'risks', 'changes', 'peers', 'valuation']);
 
+const METRICS = new Set(['revenue', 'net_income', 'assets', 'liabilities', 'equity', 'operating_cashflow', 'capex']);
+
+function metricName(t: TFunction, key: string): string {
+  return METRICS.has(key) ? t(`companyResearch.issue.metric.${key}`) : key;
+}
+
 export function describeIssue(t: TFunction, text: string): string {
   for (const [pattern, key, values] of RULES) {
     const match = text.match(pattern);
     if (!match) continue;
     const params = values(match);
     if (params.section) params.section = SECTIONS.has(params.section) ? t(`companyResearch.section.${params.section}`) : params.section;
+    if (params.metric) params.metric = metricName(t, params.metric);
+    if (params.items) params.items = params.items.replace(/:([a-z_]+)/g, (_, key: string) => ` ${metricName(t, key)}`);
     return t(`companyResearch.issue.${key}`, params);
   }
   return text;

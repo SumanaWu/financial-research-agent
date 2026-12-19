@@ -133,7 +133,17 @@
       "financial": "This is a bank or financial firm: operating cash flow, free cash flow and cash conversion do not measure its cash generation; read those figures as reference only.",
       "foreign": "This is a foreign private issuer (annual reports on 20-F or 40-F, not 10-K and 10-Q). This research reads only 10-K and 10-Q, so no analysis was produced.",
       "valuationNoData": "No valuation: no share price or share count near the research dates.",
-      "valuationNoMarket": "No valuation: historical market data was unavailable."
+      "valuationNoMarket": "No valuation: historical market data was unavailable.",
+      "missingMetric": "{{date}}: {{metric}} not reported.",
+      "metric": {
+        "revenue": "revenue",
+        "net_income": "net income",
+        "assets": "total assets",
+        "liabilities": "total liabilities",
+        "equity": "equity",
+        "operating_cashflow": "operating cash flow",
+        "capex": "capital expenditure"
+      }
     },
     "compare": {
       "since": "Compared with the {{date}} version:",

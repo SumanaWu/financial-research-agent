@@ -885,3 +885,27 @@ async def get_research_versions(workspace_id: str, cik: str) -> List[Dict[str, A
                 (workspace_id, cik),
             )
             return [dict(row) for row in await cur.fetchall()]
+
+
+async def latest_research_identity(user_id: str) -> Optional[str]:
+    """The SEC identity the user gave their most recent company research.
+
+    A research the Chief of Staff hands off has no form to ask for one, so it
+    reuses the one the user last entered themselves.
+    """
+    async with pool.get_db_connection() as conn:
+        async with conn.cursor(row_factory=dict_row) as cur:
+            await cur.execute(
+                """
+                SELECT ct.metadata->>'company_research_identity' AS identity
+                FROM conversation_threads ct
+                JOIN workspaces w ON ct.workspace_id = w.workspace_id
+                WHERE w.user_id = %s
+                  AND ct.metadata ? 'company_research_identity'
+                ORDER BY ct.created_at DESC
+                LIMIT 1
+            """,
+                (user_id,),
+            )
+            row = await cur.fetchone()
+    return (row or {}).get("identity") or None

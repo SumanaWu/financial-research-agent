@@ -79,3 +79,14 @@ def test_foreign_filer_is_blocked_with_one_reason() -> None:
     checks = {"state": "partial", "errors": [], "gaps": ["Fewer than three fiscal years available"]}
     out = fold_delivery(checks, analysis=None, quarters={"quarters": []}, snapshot={"filer": "foreign"})
     assert out["state"] == "blocked" and out["gaps"] == [FOREIGN_GAP]
+
+
+def test_bank_capex_gaps_fold_into_the_financial_note() -> None:
+    from src.company_research.core import FINANCIAL_GAP, fold_delivery
+
+    checks = {"state": "partial", "errors": [], "gaps": ["2024-12-31:capex", "2024-12-31:equity"]}
+    quarters = {"quarters": [{"start": "2024-01-01"}] * 8, "gaps": ["2024-03-31:capex", "2024-06-30:capex"]}
+    out = fold_delivery(checks, analysis={}, quarters=quarters, snapshot={"sic": "6021"})
+    assert "2024-12-31:capex" not in out["gaps"] and "2024-12-31:equity" in out["gaps"]
+    assert FINANCIAL_GAP in out["gaps"]
+    assert not any(g.startswith("Quarterly values unavailable") for g in out["gaps"])

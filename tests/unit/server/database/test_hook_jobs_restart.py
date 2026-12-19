@@ -145,3 +145,14 @@ async def test_nothing_else_is_stamped(status, cancelled_by_user, restart):
         status=status, cancelled_by_user=cancelled_by_user, restart=restart
     )
     assert RESTART_INTERRUPTED_META not in meta
+
+
+def test_a_completed_turn_with_background_work_open_holds_its_report() -> None:
+    from src.server.database.runs.hook_jobs import build_finalize_jobs
+
+    held = build_finalize_jobs(run_id="r1", thread_id="t1", user_id="u1", dispatcher_thread_id="cos", background_open=True)("completed")
+    assert "report_back" not in {j.hook_type for j in held}
+    done = build_finalize_jobs(run_id="r2", thread_id="t1", user_id="u1", dispatcher_thread_id="cos")("completed")
+    assert "report_back" in {j.hook_type for j in done}
+    failed = build_finalize_jobs(run_id="r3", thread_id="t1", user_id="u1", dispatcher_thread_id="cos", background_open=True)("error")
+    assert "report_back" in {j.hook_type for j in failed}

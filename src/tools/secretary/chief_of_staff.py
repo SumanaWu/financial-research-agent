@@ -92,6 +92,7 @@ async def delegate_to_analyst(
     workspace_id: str | None = None,
     thread_id: str | None = None,
     report_back: bool = True,
+    company_research: dict | None = None,
     tool_call_id: Annotated[str, InjectedToolCallId] = "",
 ) -> Command:
     """Hand work to a workspace's analyst, who does it there in the background unless the user declines.
@@ -106,6 +107,11 @@ async def delegate_to_analyst(
         report_back: Leave True to be told when the analyst finishes, is stopped or fails.
             False only when the user asks for no report, or will follow the work in that
             workspace themselves.
+        company_research: For a SEC company research, the scope the new thread is
+            born with, so the analyst's company-research workflow can run:
+            {"cik": "0000019617", "as_of": "2025-06-30"} plus optional "start"
+            (YYYY-MM-DD), "focus" and "peers" (CIKs, at most 4). One hand-off per
+            company. Needs workspace_id; the user's saved SEC identity is used.
 
     Returns:
         The analyst's thread, still running; its report_back field says whether a report-back is coming.
@@ -120,6 +126,7 @@ async def delegate_to_analyst(
     return await dispatch(
         question, config, workspace_id, thread_id, report_back, tool_call_id,
         preapproved=preapproved(state, tool_call_id),
+        company_research=company_research,
     )
 
 

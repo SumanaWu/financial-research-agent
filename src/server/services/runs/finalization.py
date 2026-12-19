@@ -214,6 +214,19 @@ async def assemble_finalize_artifacts(
     # Steering inputs archive on the owning response (v4 identity model:
     # steering = no run, no turn), from the steer rows this run confirmed
     # delivered.
+    if status == "completed":
+        # A turn that left a workflow or task running has not finished its
+        # work; a hand-off's report waits for the turn that takes it in.
+        try:
+            from src.server.database.runs.hook_jobs import BACKGROUND_OPEN_META
+            from src.server.database.runs import subagent_runs as sr_db
+
+            # The ledger's open rows only: a task whose row has settled has
+            # already queued the turn that takes its result in.
+            if await sr_db.list_open_runs_for_thread(thread_id):
+                persist_metadata[BACKGROUND_OPEN_META] = True
+        except Exception:
+            logger.warning(f"[Finalize] background task check failed for {key}", exc_info=True)
     steering_inputs = await _delivered_steering_inputs(key)
     if steering_inputs:
         persist_metadata["steering_inputs"] = steering_inputs

@@ -84,6 +84,10 @@ RESTART_RESUME_HOOK = "restart_resume"
 #: turn that takes its work over: the watching thread's report, a summary's
 #: release and the automation firing's settle. A resume that will not come
 #: writes them after all (``restart_held_jobs``).
+#: Stamped on a completed run that left background tasks running, whose
+#: hand-off report waits for the turn that takes their results in.
+BACKGROUND_OPEN_META = "background_open"
+
 RESTART_HELD_HOOKS = frozenset({"report_back", "watch_clear", "automation_settle"})
 
 
@@ -214,6 +218,7 @@ def build_finalize_jobs(
     push_enabled: bool = False,
     restart_interrupted: bool = False,
     idle_compaction: bool = False,
+    background_open: bool = False,
 ) -> Callable[[str], List[HookJob]]:
     """The one decision table mapping a run's final status to its hook jobs.
 
@@ -377,6 +382,12 @@ def build_finalize_jobs(
                     ordering_key=okey,
                 )
             )
+        elif final_status == "completed" and background_open:
+            # The turn ended with background work still running (a
+            # workflow it launched): its result is not in yet. The turn that
+            # takes that result in inherits the thread's origin and owes the
+            # report, so the watching thread hears the outcome, not "started".
+            pass
         else:
             # A stop or a failure is reported like a result: the watching
             # thread told the user a report was coming, and a card alone
@@ -436,6 +447,7 @@ def build_finalize_jobs_from_run_row(
         push_enabled=env.APNS_ENABLED,
         restart_interrupted=not as_ordinary_stop and is_restart_interrupted(run),
         idle_compaction=meta.get(IDLE_COMPACTION_META) is True,
+        background_open=meta.get(BACKGROUND_OPEN_META) is True,
     )
 
 
