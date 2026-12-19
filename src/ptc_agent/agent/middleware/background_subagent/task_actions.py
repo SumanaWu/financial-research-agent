@@ -47,6 +47,9 @@ if TYPE_CHECKING:
 
 logger = structlog.get_logger(__name__)
 
+# New Task dispatches one user turn may start (resume and update are free).
+DEFAULT_MAX_DISPATCHES_PER_RUN = 16
+
 
 def _truncate_description(description: str, max_sentences: int = 2) -> str:
     """Return the first N sentences of description (period-delimited)."""
@@ -668,6 +671,32 @@ async def _handle_init(
     """INIT (default): register, admit, and spawn a new background task."""
     if subagent_type is None:
         subagent_type = "general-purpose"
+
+    # Dispatch budget: one turn's new subagents are capped, so a plan that
+    # keeps fanning out is told to wrap up with what it has.
+    budget = getattr(mw, "max_dispatches_per_run", DEFAULT_MAX_DISPATCHES_PER_RUN)
+    run_id = current_run_id or getattr(mw.registry, "current_run_id", None)
+    if budget and run_id:
+        spawned = [
+            t
+            for t in await mw.registry.get_all_tasks()
+            if t.spawned_run_id == run_id
+            and t.tool_call_id != tool_call_id
+            and t.subagent_type != WORKFLOW_SUBAGENT_TYPE
+        ]
+        if len(spawned) >= budget:
+            logger.info("Task dispatch budget reached", budget=budget, run_id=run_id)
+            return ToolMessage(
+                content=(
+                    f"Dispatch budget reached: this request has already started "
+                    f"{len(spawned)} subagent tasks (limit {budget}). Do not start "
+                    "more. Wrap up with the results you have, and tell the user "
+                    "what is still open so they can ask for it next."
+                ),
+                tool_call_id=tool_call_id,
+                name="Task",
+                status="error",
+            )
 
     # Register the task first to get the task_id. A checkpoint
     # re-execution of an already-spawned call raises TaskWriterLive
