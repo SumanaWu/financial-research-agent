@@ -91,6 +91,7 @@ from ptc_agent.agent.filesystem_routes import (
     resolve_identity_gates,
     subagent_backend,
 )
+from ptc_agent.agent.capabilities import format_capability_summary
 from ptc_agent.agent.middleware.background_subagent.workflow.prebuilt import (
     get_prebuilt_workflows,
 )
@@ -865,7 +866,11 @@ class PTCAgent:
         # then rebuild the block on every turn.
         if tool_summary is None:
             tool_summary = self._get_tool_summary(mcp_registry)
-        subagent_summary = format_subagent_summary(subagents)
+        subagent_summary = format_capability_summary(
+            subagents,
+            get_prebuilt_workflows().cards(),
+            workflows_enabled=bool(gates.workflow_tool),
+        )
 
         eviction_dir = (
             WorkspaceLayout.large_results_subdir(short_thread_id)

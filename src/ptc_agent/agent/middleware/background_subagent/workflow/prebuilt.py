@@ -7,6 +7,8 @@ from pathlib import Path
 
 import structlog
 
+from ptc_agent.agent.capabilities import CapabilityCard, card_from_file
+
 from ptc_agent.agent.middleware.background_subagent.workflow.engine import (
     WorkflowMeta,
     WorkflowScriptError,
@@ -22,6 +24,7 @@ class PrebuiltWorkflowRegistry:
     def __init__(self, root: Path | None = None) -> None:
         self._scripts: dict[str, str] = {}
         self._metadata: dict[str, WorkflowMeta] = {}
+        self._cards: dict[str, CapabilityCard] = {}
         workflows_dir = (root or Path.cwd()) / "workflows"
         if not workflows_dir.is_dir():
             # cwd-anchored: a process launched outside the repo root gets an
@@ -50,12 +53,39 @@ class PrebuiltWorkflowRegistry:
                 continue
             self._scripts[directory_name] = source
             self._metadata[directory_name] = meta
+            card_path = script_path.parent / "capability.json"
+            try:
+                self._cards[directory_name] = (
+                    card_from_file(directory_name, card_path)
+                    if card_path.is_file()
+                    else CapabilityCard(
+                        name=directory_name,
+                        kind="workflow",
+                        purpose=meta.description,
+                        use_when=meta.description,
+                    )
+                )
+            except Exception as error:
+                logger.warning(
+                    "Invalid workflow capability card",
+                    path=str(card_path),
+                    error=str(error),
+                )
+                self._cards[directory_name] = CapabilityCard(
+                    name=directory_name, kind="workflow", purpose=meta.description, use_when=meta.description
+                )
 
     def get(self, name: str) -> str | None:
         return self._scripts.get(name)
 
     def meta(self, name: str) -> WorkflowMeta | None:
         return self._metadata.get(name)
+
+    def card(self, name: str) -> CapabilityCard | None:
+        return self._cards.get(name)
+
+    def cards(self) -> list[CapabilityCard]:
+        return [self._cards[name] for name in self.names() if name in self._cards]
 
     def names(self) -> list[str]:
         return sorted(self._scripts)
