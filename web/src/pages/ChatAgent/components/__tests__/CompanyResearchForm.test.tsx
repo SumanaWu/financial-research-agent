@@ -116,3 +116,14 @@ test('an unknown peer is named before anything starts', async () => {
   expect(await screen.findByText(/ZZZZ/)).toBeInTheDocument();
   expect(screen.queryByTestId('research-candidate')).toBeNull();
 });
+
+test('a review starts from the base research focus', async () => {
+  const { Dialog } = await import('@/components/ui/dialog');
+  const { CompanyResearchDialog } = await import('../CompanyResearchForm');
+  render(
+    <Dialog open>
+      <CompanyResearchDialog workspaceId="workspace" onOpenChange={() => {}} base={{ threadId: 't1', company: { cik: '0000320193', name: 'Apple', ticker: 'AAPL' }, asOf: '2024-12-31', focus: '服务能否弥补 iPhone' }} />
+    </Dialog>,
+  );
+  expect(screen.getByDisplayValue('服务能否弥补 iPhone')).toBeInTheDocument();
+});

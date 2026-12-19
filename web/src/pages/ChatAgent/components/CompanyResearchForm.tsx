@@ -54,7 +54,7 @@ export function rangeProblem(start: string, asOf: string): 'order' | 'short' | '
 }
 
 /** The version a review starts from: same company, later cutoff. */
-export interface ResearchBase { threadId: string; company: ResearchCompany; asOf: string; start?: string | null; peers?: string[]; suggestedAsOf?: string | null }
+export interface ResearchBase { threadId: string; company: ResearchCompany; asOf: string; start?: string | null; peers?: string[]; focus?: string; suggestedAsOf?: string | null }
 
 export const MAX_PEERS = 4;
 
@@ -80,7 +80,7 @@ export function CompanyResearchDialog({ workspaceId, onOpenChange, base }: Dialo
   // No start means the original window: the last 8 fiscal quarters (about two years).
   const [preset, setPreset] = useState<RangePreset>(() => (base?.start ? 'custom' : 'default'));
   const [rangeStart, setRangeStart] = useState(() => base?.start ?? '');
-  const [focus, setFocus] = useState('');
+  const [focus, setFocus] = useState(base?.focus ?? '');
   const [identity, setIdentity] = useState(readIdentity);
   // A review inherits the base version's identity on the server, so it never has to ask.
   const [editingIdentity, setEditingIdentity] = useState(() => !base && !readIdentity());

@@ -514,7 +514,7 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
           <CompanyResearchDialog
             workspaceId={workspaceId}
             onOpenChange={setReviewing}
-            base={{ threadId, asOf: data.spec.as_of, start: data.spec.start ?? null, peers: data.spec.peers ?? [], suggestedAsOf: found?.suggested_as_of ?? null, company: { cik: data.spec.cik, name: title, ticker: '' } }}
+            base={{ threadId, asOf: data.spec.as_of, start: data.spec.start ?? null, peers: data.spec.peers ?? [], focus: data.spec.focus ?? '', suggestedAsOf: found?.suggested_as_of ?? null, company: { cik: data.spec.cik, name: title, ticker: '' } }}
           />
         )}
       </Dialog>
