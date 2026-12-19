@@ -106,3 +106,66 @@ README 中给出全量测试入口用于后续开发；全量命令不等于本�
 - 本地测试：研究与工作流 334 项通过；前端类型检查和研究相关 15 项测试通过。（本机 `.venv` 的 `.pth` 文件曾被 macOS 标为隐藏，Python 3.13 会跳过，需 `chflags nohidden` 后测试才能导入项目包。）
 
 原始记录见项目文件 `phase2/validation-notes.md`。
+
+## 2026年12月19日 第三阶段验收（真实 API，三轮）
+
+环境：本机 Docker（backend、postgres、redis、沙箱），前端 vite dev，模型 DeepSeek V4.1-Flash，SEC EDGAR 与 Yahoo 行情均为真实接口。所有研究都从界面发起（公司研究表单、结果卡片菜单、Chief of Staff 对话），工作区「Phase3 acceptance」。耗时取自研究文件夹的 `progress.json`，调用次数、Token 与费用取自 `conversation_usages`（`ptc` 为主 Agent，`task` 为工作流里的分析师子 Agent）。
+
+### 自动化测试
+
+- `tests/research`：86 passed。
+- `tests/unit/agent`、`tests/unit/middleware`：1848 passed；`tests/unit/tools/secretary`：257 passed；`tests/unit/server/database`：1012 passed。
+- 前端 CompanyResearch、companyResearch、locales：26 passed；`pnpm typecheck` 通过。
+- 已知的既有失败，与本阶段无关：缺少 `claude_agent_sdk` 的 10 个收集错误、claude_code 相关用例、`test_ssh_pairing`、`test_plugin_conformance::test_valid_full`、`tests/unit/ci/test_workflow_paths.py`、`ImageReply.test.tsx`、`currencyDisplay.test.ts` 的浮点断言。
+
+### 第一轮：Apple，自定义区间、研究重点、新财报复核
+
+| 研究 | 范围 | 收集 / 整理 / 分析 / 校验 | 模型调用 | 输入 Token（缓存命中） | 输出 Token | 费用 |
+|---|---|---|---|---|---|---|
+| v1 | 2021-12-31 至 2024-12-31，重点「服务能否弥补 iPhone 放缓」 | 5.3s / 2.0s / 111s / 0.7s | 146 | 7.43M（95%） | 76.7K | $0.123 |
+| v2 复核 | 截止 2026-11-03（「检查新财报」建议的日期） | 5.8s / 1.8s / 110s / 0.8s | 179 | 9.70M（95%） | 111.9K | $0.164 |
+| v3 复核 | 采纳 v1 的 5 条判断后，截止 2025-10-31 | 5.1s / 1.7s / 115s / 0.7s | 233 | 10.45M（94%） | 135.0K | $0.202 |
+
+- 估值：截至 2024-12-31 收盘价 250.42 美元，市值 3.79 万亿美元，P/E 40.4，P/S 9.7，自由现金流收益率 2.9%；四个时点的倍数表与报告一致。
+- 「检查新财报」列出截止日之后的 8 份 10-Q/10-K；v3 对比基准新增 8 份申报（含 4 份业绩 8-K）、35 个新期间值、0 项修订；5 条已采纳判断逐条复核为：好坏参半、削弱、好坏参半、支持、削弱，并给出改写建议。
+- 每次有 1 条分析因引用了不存在的事实 ID 被剔除（例：把第三季度的事实 ID 用在第四季度的说法上），属于校验正常拦截。
+
+截图：[复核版报告首页](docs/validation/phase3/aapl-review-top.png)、[本次变化](docs/validation/phase3/aapl-review-changes.png)、[估值](docs/validation/phase3/aapl-review-valuation.png)。
+
+### 第二轮：不同财年与同业比较
+
+| 研究 | 范围 | 收集 / 整理 / 分析 / 同业 / 校验 | 模型调用 | 输入 Token（缓存命中） | 费用 | 结果 |
+|---|---|---|---|---|---|---|
+| NVDA 对比 AMD、INTC | 截止 2025-06-30，默认区间 | 5.0s / 1.9s / 101s / 2.1s / 0.8s | 139 | 6.36M（94%） | $0.126 | partial，0 缺口；P/E：NVDA 52.9、AMD 140.2、INTC 亏损无 P/E |
+| MSFT（6 月财年） | 2022-09-30 至 2025-09-30 | 5.6s / 4.9s / 77s / 0.7s | 111 | 4.24M（93%） | $0.095 | partial，0 缺口；P/E 37.8 |
+
+截图：[同业比较](docs/validation/phase3/nvda-peers.png)。
+
+### 第三轮：多 Agent 协作、银行、境外发行人
+
+| 场景 | 结果 | 费用 |
+|---|---|---|
+| TSM（20-F 境外发行人） | 修复后表单查找公司时即提示不支持；直接运行时 2 秒内 blocked，只给一条原因 | $0.007 |
+| Chief of Staff 并行交办 JPM、BAC（截止 2025-06-30） | 修复后两份都交付；JPM 收集 30s（SEC 缓存未命中）、分析 92s，P/E 13.8；BAC 收集 15s、分析 77s，P/E 13.1；银行的现金流口径提示生效 | JPM $0.093，BAC $0.094 |
+| Chief of Staff 并行交办 KO、PEP 并合并对比 | 两位分析师在工作流完成后才汇报（07:35），Chief of Staff 读取两份结果写出中文对比与图表，附两份报告链接 | KO $0.111，PEP $0.102，合并 $0.060 |
+| PEP 重跑（修复少数股东权益后） | partial，0 错误 0 缺口；工作簿 98 个公式重算 0 错误；P/E 18.9 | 约 $0.1 |
+
+截图：[PEP 报告首页](docs/validation/phase3/pep-top.png)。
+
+缓存：同一公司第二次收集命中 SEC 本地缓存（Apple 0.31s 对 1.12s）；模型侧提示缓存命中率在 93% 到 95% 之间，因此一次完整研究的模型费用约 0.1 到 0.2 美元。
+
+### 真实运行中发现并已修复的问题
+
+1. 报告正文出现原始来源 ID、文件名和字段名（如 `price:AAPL:2024-12-31`、`metrics.json`、`revenue_growth`）：交付前统一清理，提示词也要求正文只写自然语言（515ae21）。
+2. 窄面板里结果卡片的步骤和估值格子被挤压：改为按卡片宽度排版；自由现金流收益率保留一位小数（515ae21）。
+3. 「用新数据复核」没有沿用原研究重点：已带入（ff57c4e）。
+4. 境外发行人只在跑完后给出一串英文缺口，长公司名撑破对话框：查找公司时就识别 20-F/40-F 并拒绝，运行结果只给一条中文原因；估值缺失原因改成中文（c7ed116）。
+5. Chief of Staff 交办的研究线程没有研究范围，工作流第一步就失败：`delegate_to_analyst` 新增 `company_research` 参数，交办时直接创建带范围的研究线程，沿用用户最近一次填写的 SEC 身份（7be20f0）。
+6. 分析师启动后台工作流后立刻汇报「已开始」，Chief of Staff 等不到结果：回合结束时仍有后台任务在跑就暂缓汇报，由接收工作流结果的下一回合汇报（7be20f0）。
+7. 银行报告列出一串「capex」缺口代码：并入金融公司说明；缺口代码改为中文句子（7be20f0）。
+8. PEP 因少数股东权益被判为 invalid：平衡校验和工作簿公式都计入 `MinorityInterest`（365345f）。
+
+### 未覆盖
+
+- 每轮派发预算（16 个任务）只做了单元测试，没有在真实运行中故意触发。
+- 结果卡片在面板隐藏时不轮询，回到页面后才刷新，这是 React Query 的默认行为，未改动。
