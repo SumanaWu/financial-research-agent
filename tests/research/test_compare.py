@@ -68,7 +68,7 @@ def test_comparison_lists_new_filings_revisions_new_periods_and_tag_changes(tmp_
     assert ("new_period", "quarterly", "revenue", Q3) in kinds
     assert summary["new_filings"] == 2 and summary["revisions"] >= 2
     report = (tmp_path / "new" / "report.html").read_text()
-    assert "新旧对照" in report and "2024-05-31" in report
+    assert "本次变化" in report and "2024-05-31" in report
     assert "Changes" in load_workbook(tmp_path / "new" / "research.xlsx").sheetnames
 
 

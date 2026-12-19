@@ -127,7 +127,8 @@
       "fewYearsRange": "Fewer than two fiscal years in the research range, so annual growth cannot be calculated.",
       "quarterStart": "Quarterly data only starts at {{date}}, later than the chosen research start.",
       "peerMissing": "Peer {{cik}}: data unavailable, left blank in the comparison.",
-      "valuationReason": "No valuation: {{reason}}"
+      "valuationReason": "No valuation: {{reason}}",
+      "financial": "This is a bank or financial firm: operating cash flow, free cash flow and cash conversion do not measure its cash generation; read those figures as reference only."
     },
     "compare": {
       "since": "Compared with the {{date}} version:",

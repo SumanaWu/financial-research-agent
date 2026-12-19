@@ -1,7 +1,7 @@
 {
-  "purpose": "Point-in-time research of one US company from SEC filings: data, metrics, cited analysis, core judgments, HTML report and Excel, sealed and checked.",
+  "purpose": "Point-in-time research of one US company from SEC filings: data, metrics, earnings-release and filing evidence, point-in-time valuation multiples, cited analysis, core judgments, HTML report and Excel, sealed and checked.",
   "use_when": "A company-research thread (started from the research form, or a review of an earlier version). The server holds the scope; call it with no params.",
-  "avoid_when": "Ordinary chat questions about a company, several companies at once (use peer-comparison) or anything needing live market data.",
+  "avoid_when": "Ordinary chat questions about a company, several companies at once (use peer-comparison) or anything needing live, intraday market data.",
   "returns": "Delivery state, errors, gaps, claim counts, judgments and the comparison summary; files in research/<thread id>/.",
   "side_effects": "Downloads SEC filings in the sandbox; writes only the research folder.",
   "params": {}

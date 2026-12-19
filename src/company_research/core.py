@@ -120,14 +120,42 @@ TAGS = {
         "RevenueFromContractWithCustomerExcludingAssessedTax",
         "Revenues",
         "SalesRevenueNet",
+        # Banks report total net revenue net of interest expense.
+        "RevenuesNetOfInterestExpense",
     ],
     "net_income": ["NetIncomeLoss"],
     "assets": ["Assets"],
     "liabilities": ["Liabilities"],
     "equity": ["StockholdersEquity"],
     "operating_cashflow": ["NetCashProvidedByUsedInOperatingActivities"],
-    "capex": ["PaymentsToAcquirePropertyPlantAndEquipment"],
+    "capex": ["PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets"],
 }
+
+
+# Some companies (Coca-Cola among them) never tag total liabilities; it is then
+# total liabilities and equity minus equity, from the same filing.
+LSE_TAG = "LiabilitiesAndStockholdersEquity"
+_SELECT_TAGS = {**TAGS, "_lse": [LSE_TAG]}
+
+
+def _derive_liabilities(result):
+    """Annual observations: add liabilities = L&SE - equity where none is tagged."""
+    totals = {r["end"]: r for r in result if r["metric"] == "_lse"}
+    result = [r for r in result if r["metric"] != "_lse"]
+    tagged = {r["end"] for r in result if r["metric"] == "liabilities"}
+    for equity in [r for r in result if r["metric"] == "equity"]:
+        total = totals.get(equity["end"])
+        if equity["end"] in tagged or not total or total["accession"] != equity["accession"]:
+            continue
+        result.append(
+            {
+                **total,
+                "metric": "liabilities",
+                "value": total["value"] - equity["value"],
+                "derived": f"{LSE_TAG} − {equity['tag']}",
+            }
+        )
+    return result
 
 
 def select_facts(companyfacts, filings, end, *, annual=True):
@@ -143,7 +171,7 @@ def select_facts(companyfacts, filings, end, *, annual=True):
         if stamp <= end and filing.get("form") in ("10-K", "10-K/A", "10-Q", "10-Q/A"):
             eligible[filing["accessionNumber"]] = filing
     result = []
-    for metric, tags in TAGS.items():
+    for metric, tags in _SELECT_TAGS.items():
         candidates = {}
         for rank, tag in enumerate(tags):
             records = (
@@ -169,7 +197,7 @@ def select_facts(companyfacts, filings, end, *, annual=True):
                     ("10-K", "10-K/A") if annual else ("10-Q", "10-Q/A")
                 ):
                     continue
-                if metric in ("assets", "liabilities", "equity"):
+                if metric in ("assets", "liabilities", "equity", "_lse"):
                     if fact.get("start"):
                         continue
                     # Do not mix quarterly instants into annual comparison columns.
@@ -202,7 +230,7 @@ def select_facts(companyfacts, filings, end, *, annual=True):
                         },
                     )
         result.extend(item[1] for item in candidates.values())
-    return sorted(result, key=lambda r: (r["end"], r["metric"]))
+    return sorted(_derive_liabilities(result), key=lambda r: (r["end"], r["metric"]))
 
 
 def annual_periods(observations, start=None):
@@ -370,6 +398,17 @@ def validate_analysis(analysis, observations, sources, evidence_ids=()):
     return errors
 
 
+FINANCIAL_GAP = "Financial company: operating cash flow, free cash flow and cash conversion do not measure a bank's cash generation"
+
+
+def is_financial(sic):
+    """Banks, lenders and brokers (SIC 6000-6299), whose cash flow metrics mislead."""
+    try:
+        return 6000 <= int(sic) <= 6299
+    except (TypeError, ValueError):
+        return False
+
+
 VALUATION_GAP = "Historical market data and valuation vintage not verified; omitted"
 
 
@@ -394,8 +433,10 @@ def valuation_reference_ids(valuation):
     return refs
 
 
-def fold_delivery(checks, *, workbook=None, analysis=None, quarters=None, peers=None, valuation=None):
+def fold_delivery(checks, *, workbook=None, analysis=None, quarters=None, peers=None, valuation=None, snapshot=None):
     """Add quarterly coverage, workbook recalculation and narrative status to bundle checks."""
+    if snapshot and is_financial(snapshot.get("sic")):
+        checks["gaps"].append(FINANCIAL_GAP)
     if valuation and valuation.get("rows"):
         checks["gaps"] = [g for g in checks["gaps"] if g != VALUATION_GAP]
     elif valuation and valuation.get("reason"):
@@ -465,7 +506,7 @@ def _days(start, end):
 def _fact_versions(companyfacts, eligible, end):
     """(metric, start, end) -> list of fact versions from eligible filings, oldest first."""
     versions = {}
-    for metric, tags in TAGS.items():
+    for metric, tags in _SELECT_TAGS.items():
         for rank, tag in enumerate(tags):
             records = (
                 companyfacts.get("facts", {})
@@ -497,6 +538,19 @@ def _fact_versions(companyfacts, eligible, end):
                         "source_id": fact["accn"] + ":" + tag + ":" + fact["end"],
                     }
                 )
+    for key in [k for k in versions if k[0] == "_lse"]:
+        totals = versions.pop(key)
+        target = ("liabilities", key[1], key[2])
+        if target in versions:
+            continue
+        equity = {v["accession"]: v for v in versions.get(("equity", key[1], key[2]), [])}
+        derived = [
+            {**v, "value": v["value"] - equity[v["accession"]]["value"]}
+            for v in totals
+            if v["accession"] in equity
+        ]
+        if derived:
+            versions[target] = derived
     for items in versions.values():
         items.sort(key=lambda v: (v["published_at"], -v["rank"]))
     return versions

@@ -17,6 +17,8 @@ SECTIONS_10Q = {"2": "mdna", "1A": "risk"}
 MIN_PARAGRAPH = 40
 MAX_PARAGRAPH = 2000
 MAX_PARAGRAPHS = 400
+# An earnings release is short; its tables and boilerplate past this add nothing.
+MAX_PRESS_PARAGRAPHS = 60
 
 _BLOCK_TAGS = {
     "p", "div", "br", "tr", "li", "h1", "h2", "h3", "h4", "h5", "h6",
@@ -114,6 +116,8 @@ def split_sections(blocks: list[str], form: str) -> dict[str, list[dict]]:
     A table of contents lists every item heading with nothing between them, so
     the longest span after a heading is the real section.
     """
+    if form.startswith("8-K"):
+        return press_paragraphs(blocks)
     wanted = SECTIONS_10Q if form.startswith("10-Q") else SECTIONS_10K
     headings = _headings(blocks)
     best = {}
@@ -142,10 +146,27 @@ def split_sections(blocks: list[str], form: str) -> dict[str, list[dict]]:
     return sections
 
 
+def press_paragraphs(blocks: list[str]) -> dict[str, list[dict]]:
+    """An earnings release (8-K Exhibit 99.1): its prose paragraphs, in order."""
+    paragraphs, heading = [], ""
+    for block in blocks:
+        if len(block) < MIN_PARAGRAPH:
+            heading = block
+            continue
+        # Number-heavy rows are table cells, already covered by the XBRL facts.
+        digits = sum(c.isdigit() for c in block)
+        if digits > len(block) * 0.25:
+            continue
+        paragraphs.append({"heading": heading, "text": block[:MAX_PARAGRAPH]})
+        if len(paragraphs) >= MAX_PRESS_PARAGRAPHS:
+            break
+    return {"press": paragraphs} if paragraphs else {}
+
+
 # Full-text evidence comes from the latest filings only: a long research range
 # would otherwise hand the analysts dozens of filings to read. Older filings
 # still back the financial values and stay citable by accession number.
-MAX_EVIDENCE_FILINGS = {"10-K": 3, "10-Q": 6}
+MAX_EVIDENCE_FILINGS = {"10-K": 3, "10-Q": 6, "8-K": 4}
 
 
 def evidence_sources(sources: list[dict]) -> list[dict]:

@@ -13,6 +13,7 @@ const RULES: ReadonlyArray<[RegExp, string, (m: RegExpMatchArray) => Record<stri
   [/^Historical market data and valuation/, 'noValuation', () => ({})],
   [/^Valuation unavailable: (.*)$/, 'valuationReason', m => ({ reason: m[1] })],
   [/^Peer data unavailable: (\d+)$/, 'peerMissing', m => ({ cik: m[1] })],
+  [/^Financial company: /, 'financial', () => ({})],
   [/^Fewer than three fiscal years available$/, 'fewYears', () => ({})],
   [/^Fewer than two fiscal years in the research range$/, 'fewYearsRange', () => ({})],
   [/^Quarterly data starts after the research start: (.*)$/, 'quarterStart', m => ({ date: m[1] })],

@@ -1,0 +1,54 @@
+"""Metric coverage: derived liabilities, bank revenue, earnings-release evidence."""
+
+from datetime import UTC, datetime
+
+from src.company_research.core import TAGS, quarterly_series, select_facts
+from src.company_research.evidence import split_sections
+
+FILING = {"accessionNumber": "k", "form": "10-K", "acceptanceDateTime": "2025-02-20T16:00:00.000Z", "reportDate": "2024-12-31"}
+
+
+def facts(**tags):
+    return {"facts": {"us-gaap": {tag: {"units": {"USD": rows}} for tag, rows in tags.items()}}}
+
+
+def instant(value, end="2024-12-31", accn="k"):
+    return {"accn": accn, "end": end, "val": value}
+
+
+def test_untagged_total_liabilities_come_from_liabilities_and_equity() -> None:
+    data = facts(Assets=[instant(100)], StockholdersEquity=[instant(25)], LiabilitiesAndStockholdersEquity=[instant(100)])
+    found = select_facts(data, [FILING], datetime(2025, 6, 30, tzinfo=UTC))
+    liabilities = [o for o in found if o["metric"] == "liabilities"]
+    assert [o["value"] for o in liabilities] == [75]
+    assert liabilities[0]["source_id"] == "k:LiabilitiesAndStockholdersEquity:2024-12-31"
+    assert "derived" in liabilities[0]
+    assert not [o for o in found if o["metric"] == "_lse"]
+
+
+def test_a_tagged_total_is_kept() -> None:
+    data = facts(Liabilities=[instant(70)], StockholdersEquity=[instant(25)], LiabilitiesAndStockholdersEquity=[instant(100)])
+    found = select_facts(data, [FILING], datetime(2025, 6, 30, tzinfo=UTC))
+    assert [o["value"] for o in found if o["metric"] == "liabilities"] == [70]
+
+
+def test_quarterly_series_never_leaks_the_helper_metric() -> None:
+    data = facts(StockholdersEquity=[instant(25)], LiabilitiesAndStockholdersEquity=[instant(100)])
+    series = quarterly_series(data, [FILING], datetime(2025, 6, 30, tzinfo=UTC))
+    assert all("_lse" not in q["values"] for q in series["quarters"])
+
+
+def test_banks_and_capex_have_fallback_tags() -> None:
+    assert "RevenuesNetOfInterestExpense" in TAGS["revenue"]
+    assert TAGS["capex"][1] == "PaymentsToAcquireProductiveAssets"
+
+
+def test_an_earnings_release_keeps_prose_and_drops_table_rows() -> None:
+    blocks = [
+        "Apple reports second quarter results",
+        "Revenue grew 5 percent year over year, led by Services, which reached an all-time high.",
+        "Total net sales 95,359 90,753 5% 24,780 23,636",
+    ]
+    sections = split_sections(blocks, "8-K")
+    assert [p["text"][:7] for p in sections["press"]] == ["Revenue"]
+    assert sections["press"][0]["heading"] == "Apple reports second quarter results"

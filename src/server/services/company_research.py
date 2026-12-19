@@ -289,8 +289,10 @@ async def research_result(thread_id, user_id, *, acquire=False):
                 checks["gaps"].append(
                     "Workflow did not finish: " + (progress.get("error") or progress["status"])
                 )
+            snapshot = await read_json("snapshot.json", {}) or {}
             fold_delivery(
                 checks,
+                snapshot=snapshot,
                 quarters=quarters,
                 peers=peers,
                 valuation=valuation,
@@ -299,7 +301,7 @@ async def research_result(thread_id, user_id, *, acquire=False):
             )
             if checks["errors"]:
                 checks["state"] = "invalid"
-            company = (await read_json("snapshot.json", {}) or {}).get("company")
+            company = snapshot.get("company")
             judgments = await read_json("judgments.json")
             comparison = await read_json("comparison.json")
         except (ValueError, KeyError, TypeError):

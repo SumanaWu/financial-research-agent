@@ -39,7 +39,7 @@ const SECTIONS = {
   },
 }
 
-const CITE = 'Write in Simplified Chinese. Cite only IDs that exist in the folder: paragraph IDs from evidence/*.json, source_ids from observations.json or quarters.json, or accession numbers from sources.json.'
+const CITE = 'Write in Simplified Chinese. Cite only IDs that exist in the folder: paragraph IDs from evidence/*.json, source_ids from observations.json or quarters.json, accession numbers from sources.json, or (for valuation) the row and price IDs in valuation.json.'
 
 phase('Prepare data')
 const collected = await research('collect')
@@ -57,10 +57,22 @@ const context = `Research folder: ${root}. Company: ${prepared.company || 'see s
 const reviewing = Boolean(prepared.base_thread_id)
 const baseJudgments = prepared.base_judgments || []
 
-const tasks = Object.keys(SECTIONS).map((section) => () => agent(
-  `${context}\nTask (${section}): ${SECTIONS[section].ask}\n${CITE}\nReturn {"claims": [{"text": "...", "sources": ["..."]}]}.`,
-  { agentType: 'sec-analyst', label: SECTIONS[section].label, schema: CLAIMS },
-))
+// Valuation: only when prepare could price the stock on the research dates.
+if (prepared.valuation) {
+  SECTIONS.valuation = {
+    label: 'Valuation',
+    agentType: 'valuation-analyst',
+    ask: 'Read valuation.json (multiples at each fiscal year end and on the as-of date, from actual closing prices and reported share counts) and metrics.json. Say where the stock trades now (P/E, P/S, free-cash-flow yield) against its own history in the range, and what the change in multiples says next to the change in earnings growth and margins. Cite the valuation row IDs (for example "valuation:as_of") and price IDs, and the metric source IDs for the fundamentals. Do not compute new multiples or forecast a price. 3-6 claims.',
+  }
+}
+// A specialist the session does not offer falls back to the SEC analyst.
+const sectionTask = (section) => {
+  const prompt = `${context}\nTask (${section}): ${SECTIONS[section].ask}\n${CITE}\nReturn {"claims": [{"text": "...", "sources": ["..."]}]}.`
+  const run = (agentType) => agent(prompt, { agentType, label: SECTIONS[section].label, schema: CLAIMS })
+  const specialist = SECTIONS[section].agentType
+  return specialist ? run(specialist).catch((e) => { log(`${section}: ${specialist} unavailable (${String(e && e.message || e)}); using sec-analyst`); return run('sec-analyst') }) : run('sec-analyst')
+}
+const tasks = Object.keys(SECTIONS).map((section) => () => sectionTask(section))
 if (reviewing) {
   tasks.push(() => agent(
     `${context}\nThis version reviews an earlier version of the same research. comparison.json lists the filings that are new since the base cutoff, restated values, new periods and items that cannot be compared.\n` +

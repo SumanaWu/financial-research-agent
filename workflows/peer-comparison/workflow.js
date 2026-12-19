@@ -39,7 +39,7 @@ const SECTIONS = {
   },
 }
 
-const CITE = 'Write in Simplified Chinese. Cite only IDs that exist in the folder: paragraph IDs from evidence/*.json, source_ids from observations.json or quarters.json, or accession numbers from sources.json.'
+const CITE = 'Write in Simplified Chinese. Cite only IDs that exist in the folder: paragraph IDs from evidence/*.json, source_ids from observations.json or quarters.json, accession numbers from sources.json, the source IDs listed in peers.json, or (for valuation) the row and price IDs in valuation.json.'
 
 phase('Prepare data')
 const collected = await research('collect')
@@ -66,12 +66,25 @@ const baseJudgments = prepared.base_judgments || []
 const SECTION_KEYS = Object.keys(SECTIONS).concat(['peers'])
 SECTIONS.peers = {
   label: 'Peer comparison',
-  ask: 'Compare the company with its peers using peers.json (one row per company, the same metric definitions, the latest fiscal year in the research range). Cover scale (revenue), profitability (net margin), growth (revenue growth), cash generation (free cash flow, cash conversion) and leverage (debt ratio); say where the company leads or lags and by how much. Cite the source IDs listed under each company\'s "sources" in peers.json. Mention a peer whose data is missing instead of guessing it. 4-8 claims.',
+  ask: 'Compare the company with its peers using peers.json (one row per company, the same metric definitions, the latest fiscal year in the research range; "valuation" holds each company\'s P/E, P/S and market cap on the as-of date where its price was available). Cover scale (revenue), profitability (net margin), growth (revenue growth), cash generation (free cash flow, cash conversion), leverage (debt ratio) and, where present, valuation multiples; say where the company leads or lags and by how much. Cite the source IDs listed under each company\'s "sources" in peers.json. Mention a peer whose data is missing instead of guessing it. 4-8 claims.',
 }
-const tasks = SECTION_KEYS.map((section) => () => agent(
-  `${context}\nTask (${section}): ${SECTIONS[section].ask}\n${CITE}\nReturn {"claims": [{"text": "...", "sources": ["..."]}]}.`,
-  { agentType: 'sec-analyst', label: SECTIONS[section].label, schema: CLAIMS },
-))
+// Valuation: only when prepare could price the stock on the research dates.
+if (prepared.valuation) {
+  SECTION_KEYS.push('valuation')
+  SECTIONS.valuation = {
+    label: 'Valuation',
+    agentType: 'valuation-analyst',
+    ask: 'Read valuation.json (multiples at each fiscal year end and on the as-of date, from actual closing prices and reported share counts) and metrics.json. Say where the stock trades now (P/E, P/S, free-cash-flow yield) against its own history in the range, and what the change in multiples says next to the change in earnings growth and margins. Cite the valuation row IDs (for example "valuation:as_of") and price IDs, and the metric source IDs for the fundamentals. Do not compute new multiples or forecast a price. 3-6 claims.',
+  }
+}
+// A specialist the session does not offer falls back to the SEC analyst.
+const sectionTask = (section) => {
+  const prompt = `${context}\nTask (${section}): ${SECTIONS[section].ask}\n${CITE}\nReturn {"claims": [{"text": "...", "sources": ["..."]}]}.`
+  const run = (agentType) => agent(prompt, { agentType, label: SECTIONS[section].label, schema: CLAIMS })
+  const specialist = SECTIONS[section].agentType
+  return specialist ? run(specialist).catch((e) => { log(`${section}: ${specialist} unavailable (${String(e && e.message || e)}); using sec-analyst`); return run('sec-analyst') }) : run('sec-analyst')
+}
+const tasks = SECTION_KEYS.map((section) => () => sectionTask(section))
 if (reviewing) {
   tasks.push(() => agent(
     `${context}\nThis version reviews an earlier version of the same research. comparison.json lists the filings that are new since the base cutoff, restated values, new periods and items that cannot be compared.\n` +

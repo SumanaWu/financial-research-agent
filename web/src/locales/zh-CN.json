@@ -127,7 +127,8 @@
       "fewYearsRange": "研究区间内不足两个财年，无法计算年度增长率。",
       "quarterStart": "季度数据从 {{date}} 才开始，晚于所选的研究开始日期。",
       "peerMissing": "同业公司 {{cik}} 的数据没有取到，对比表中留空。",
-      "valuationReason": "估值未提供：{{reason}}"
+      "valuationReason": "估值未提供：{{reason}}",
+      "financial": "这是一家银行或金融机构：经营现金流、自由现金流和现金转化率不能衡量它的现金创造能力，相关数字仅作参考。"
     },
     "compare": {
       "since": "与 {{date}} 版相比：",

@@ -2,18 +2,19 @@
 
 import argparse
 import hashlib
-import html
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
+from zoneinfo import ZoneInfo
 
 from .compare import compare
 from .core import (
@@ -179,8 +180,10 @@ def collect(spec, root, identity, *, documents=True):
         source["sha256"] = hashlib.sha256(content).hexdigest()
 
     if documents:
+        sources.extend(press_releases(spec, filings, identity, periods))
         with ThreadPoolExecutor(max_workers=4) as pool:
             list(pool.map(download, sources))
+    snapshot_market(raw, spec, submissions, facts, filings, periods)
     write(root / "sources.json", sources)
     write(root / "observations.json", observations)
     write(
@@ -188,6 +191,8 @@ def collect(spec, root, identity, *, documents=True):
         {
             "fetched_at": datetime.now(UTC).isoformat(),
             "company": submissions.get("name"),
+            "sic": submissions.get("sic"),
+            "sic_description": submissions.get("sicDescription"),
             "facts_sha256": digest(facts),
         },
     )
@@ -223,6 +228,83 @@ FIELD_INPUTS = {
     "debt_ratio": ("liabilities", "assets"),
     "cash_conversion": ("operating_cashflow", "net_income"),
 }
+
+
+MAX_PRESS_RELEASES = 4
+
+
+def press_releases(spec, filings, identity, periods):
+    """Earnings releases (8-K Item 2.02, Exhibit 99.1) accepted in the research
+    range before the cutoff, newest first. A release that cannot be found is
+    skipped: the periodic filings already carry the numbers."""
+    end = cutoff(spec)
+    first = str(spec.start) if spec.start else (min(periods) if periods else "")
+    found = []
+    for filing in sorted(filings, key=lambda f: f.get("acceptanceDateTime") or "", reverse=True):
+        if len(found) >= MAX_PRESS_RELEASES:
+            break
+        if filing.get("form") != "8-K" or "2.02" not in str(filing.get("items") or ""):
+            continue
+        accepted = filing.get("acceptanceDateTime") or ""
+        stamp = datetime.fromisoformat(accepted.replace("Z", "+00:00")) if accepted else None
+        if not stamp or stamp > end or (filing.get("filingDate") or "") < first:
+            continue
+        folder = f"https://www.sec.gov/Archives/edgar/data/{int(spec.cik)}/{filing['accessionNumber'].replace('-', '')}/"
+        accession = filing["accessionNumber"]
+        try:
+            headers = fetch(f"{folder}{accession}-index-headers.html", identity, limit=2_000_000).decode("utf-8", "replace")
+        except (OSError, ValueError):
+            continue
+        exhibits = re.findall(r"&lt;TYPE&gt;([^\s&<]+)[\s\S]*?&lt;FILENAME&gt;([^\s&<]+)", headers)
+        exhibit = next((name for kind, name in exhibits if kind.upper() in ("EX-99.1", "EX-99") and name.lower().endswith((".htm", ".html"))), None)
+        if not exhibit:
+            continue
+        found.append({"id": filing["accessionNumber"], "url": folder + exhibit, **filing, "primaryDocument": exhibit})
+    return found
+
+
+def snapshot_market(raw, spec, submissions, facts, filings, periods):
+    """raw/market.json: daily prices around the research dates and cover-page
+    share counts, for valuation.json. A failure is recorded, not raised."""
+    from .valuation import fetch_chart, share_counts
+
+    tickers = submissions.get("tickers") or []
+    market = {"fetched_at": datetime.now(UTC).isoformat(), "ticker": tickers[0] if tickers else None}
+    try:
+        market["shares"] = share_counts(facts, filings, cutoff(spec))
+        if not tickers:
+            raise ValueError("no exchange ticker")
+        first = min(periods) if periods else spec.as_of.isoformat()
+        start = date.fromisoformat(first) - timedelta(days=10)
+        market["url"], market["chart"] = fetch_chart(tickers[0], start, spec.as_of)
+    except (OSError, ValueError, KeyError) as error:
+        market["error"] = str(error) or type(error).__name__
+    write(raw / "market.json", market)
+
+
+def value_table(root, spec, rows, observations):
+    """valuation.json from raw/market.json; None for a snapshot taken without it."""
+    from .valuation import build_valuation
+
+    path = root / "raw" / "market.json"
+    if not path.is_file():
+        return None
+    market = json.loads(path.read_text())
+    if market.get("error") or not market.get("chart"):
+        valuation = {"rows": [], "prices": [], "reason": "market data unavailable (" + (market.get("error") or "no prices") + ")"}
+    else:
+        valuation = build_valuation(
+            ticker=market["ticker"],
+            chart=market["chart"],
+            chart_url=market["url"],
+            metrics=rows,
+            observations=observations,
+            counts=market.get("shares") or [],
+            as_of=spec.as_of,
+            cutoff_day=(spec.cutoff_at or cutoff(spec)).astimezone(ZoneInfo("America/New_York")).date(),
+        )
+    write(root / "valuation.json", valuation)
+    return valuation
 
 
 def research_spec(root):
@@ -278,6 +360,7 @@ def peer_table(root, spec):
             values[field] = latest.get(field)
             inputs = FIELD_INPUTS.get(field, (field,))
             refs[field] = cite(inputs, period) + (cite(("revenue",), previous) if field == "revenue_growth" and previous else [])
+        market = peer_multiples(folder, spec, rows, observations)
         series = load_quarters(folder) or {}
         quarters = series.get("quarters") or []
         companies.append(
@@ -291,6 +374,7 @@ def peer_table(root, spec):
                 "latest_quarter": quarters[-1]["label"] if quarters else None,
                 "values": values,
                 "sources": refs,
+                "valuation": market,
                 "filings": {s["id"]: s.get("url") for s in sources},
             }
         )
@@ -303,6 +387,36 @@ def peer_table(root, spec):
     }
     write(root / "peers.json", table)
     return table
+
+
+def peer_multiples(folder, spec, rows, observations):
+    """One company's multiples on the as-of date, from its raw/market.json."""
+    from .valuation import build_valuation
+
+    path = folder / "raw" / "market.json"
+    if not rows or not path.is_file():
+        return None
+    market = json.loads(path.read_text())
+    if market.get("error") or not market.get("chart"):
+        return None
+    table = build_valuation(
+        ticker=market["ticker"], chart=market["chart"], chart_url=market["url"], metrics=rows,
+        observations=observations, counts=market.get("shares") or [], as_of=spec.as_of,
+        cutoff_day=(spec.cutoff_at or cutoff(spec)).astimezone(ZoneInfo("America/New_York")).date(),
+    )
+    row = next((r for r in table["rows"] if r["id"] == "valuation:as_of"), None)
+    if not row:
+        return None
+    return {
+        "ticker": market["ticker"],
+        "price_date": row["price_date"],
+        "market_cap": row["market_cap"],
+        "pe": row["pe"],
+        "ps": row["ps"],
+        "fcf_yield": row["fcf_yield"],
+        # A price is cited by its ID; the share count by its filing.
+        "sources": [s for s in row["sources"] if not s.startswith("price:")][:3],
+    }
 
 
 def load_peers(root):
@@ -403,6 +517,8 @@ def build(root, *, preserve_workbook=False):
     rows = calculate(observations, spec.start)
     checks = validate_bundle(spec, observations, rows)
     write(root / "metrics.json", rows)
+    if not preserve_workbook:
+        value_table(root, spec, rows, observations)
     write(root / "validation.json", checks)
     sources = json.loads((root / "sources.json").read_text())
     snapshot_path = root / "snapshot.json"
@@ -432,7 +548,12 @@ def build(root, *, preserve_workbook=False):
         if (root / "analysis.json").exists()
         else {}
     )
-    known_paragraphs = evidence_ids(root) | quarter_source_ids(load_quarters(root))
+    known_paragraphs = (
+        evidence_ids(root)
+        | quarter_source_ids(load_quarters(root))
+        | peer_reference_ids(load_peers(root))
+        | valuation_reference_ids(load_valuation(root))
+    )
     if validate_analysis(analysis, observations, sources, known_paragraphs):
         raise ValueError(
             "Analysis claim references missing evidence or invalid content"
@@ -530,6 +651,12 @@ def build(root, *, preserve_workbook=False):
         comparison = load_comparison(root)
         if comparison is not None:
             changes_sheet(wb, comparison)
+        peers = load_peers(root)
+        if peers:
+            peers_sheet(wb, peers)
+        valuation = load_valuation(root)
+        if valuation and valuation.get("rows"):
+            valuation_sheet(wb, valuation)
         ws = wb.create_sheet("Checks")
         ws.append(["State", checks["state"]])
         for gap in checks["gaps"]:
@@ -628,128 +755,23 @@ def build(root, *, preserve_workbook=False):
             quarterly_ws.column_dimensions["A"].width = 48
             quarterly_ws.freeze_panes = "B2"
         wb.save(root / "research.xlsx")
-    esc = html.escape
-    body = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>公司研究</title><style>body{max-width:1100px;margin:40px auto;font:16px system-ui;padding:16px}table{border-collapse:collapse;width:100%}p{overflow-wrap:anywhere}td,th{border:1px solid #ccc;padding:8px}a{overflow-wrap:anywhere}</style>'
-    body += f"<h1>{esc(company)} · 公司财务研究</h1><p>CIK {spec.cik}；{"研究区间：" + str(spec.start) + " 至 " if spec.start else "截止日："}{spec.as_of}；币种 USD；交付状态：{checks['state']}</p>"
-    labels = {
-        "revenue": "营业收入",
-        "net_income": "净利润",
-        "assets": "总资产",
-        "liabilities": "总负债",
-        "equity": "股东权益",
-        "operating_cashflow": "经营现金流",
-        "capex": "资本开支",
-        "free_cashflow": "自由现金流",
-        "net_margin": "净利率",
-        "revenue_growth": "收入增长率",
-        "debt_ratio": "资产负债率",
-        "cash_conversion": "现金流转化率",
-    }
-    ratios = {"net_margin", "revenue_growth", "debt_ratio", "cash_conversion"}
-    body += (
-        "<h2>已公开财务数据</h2><p>金额单位：百万 USD；比率以百分比展示。点击原始指标数字可查看来源。</p><table><tr><th>指标</th>"
-        + "".join("<th>" + row["period"] + "</th>" for row in rows)
-        + "</tr>"
-    )
-    source_urls = {source["id"]: source["url"] for source in sources}
-    for key in fields:
-        body += "<tr><th>" + labels[key] + "</th>"
-        for row in rows:
-            value = row.get(key)
-            text = (
-                "缺失"
-                if value is None
-                else (f"{value:.2%}" if key in ratios else f"{value / 1e6:,.2f}")
-            )
-            refs = [
-                o
-                for o in observations
-                if o["end"] == row["period"] and o["metric"] == key
-            ]
-            if refs:
-                text = (
-                    '<a href="'
-                    + esc(source_urls[refs[0]["accession"]], quote=True)
-                    + '" title="'
-                    + esc(refs[0]["source_id"], quote=True)
-                    + '">'
-                    + text
-                    + "</a>"
-                )
-            body += "<td>" + text + "</td>"
-        body += "</tr>"
-    body += "</table>"
-    quarter_file = root / "quarterly.json"
-    quarterly = json.loads(quarter_file.read_text()) if quarter_file.exists() else []
-    citation_urls = dict(source_urls)
-    citation_titles = {}
-    for item in [*observations, *quarterly]:
-        citation_urls[item["source_id"]] = source_urls[item["accession"]]
-    for ref, paragraph in paragraph_lookup(root).items():
-        citation_urls[ref] = paragraph["url"] or source_urls.get(ref.split("#")[0], "")
-        citation_titles[ref] = paragraph["text"][:300]
-    series = load_quarters(root)
-    if series is not None:
-        for q in series["quarters"]:
-            for value in q["values"].values():
-                for part in value["parts"]:
-                    citation_urls[part["source_id"]] = source_urls.get(part["accession"], "")
-        body += render_quarters(series, source_urls, esc)
-        quarterly = []
-    else:
-        body += "<h2>最近 10-Q 的独立季度字段</h2>"
-    if series is None and not quarterly:
-        body += "<p>缺少可核实的独立季度数据，累计期间未当作单季使用。</p>"
-    for item in quarterly:
-        body += (
-            "<p>"
-            + esc(
-                item["end"]
-                + " "
-                + item["metric"]
-                + ": "
-                + str(item["value"])
-                + " USD ["
-                + item["source_id"]
-                + "]"
-            )
-            + "</p>"
-        )
-    comparison = load_comparison(root)
-    if comparison is not None:
-        body += render_comparison(comparison, esc)
-    judgments = load_judgments(root)
-    sections = [("business", "业务分析"), ("trends", "财务趋势"), ("risks", "风险")]
-    if "changes" in analysis:
-        sections.insert(0, ("changes", "本次变化摘要"))
-    if judgments is not None:
-        body += render_judgments(judgments, citation_urls, esc)
-    for section, label in sections:
-        body += "<h2>" + label + "</h2>"
-        for claim in analysis.get(section, []):
-            body += (
-                "<p>"
-                + esc(claim["text"])
-                + " ["
-                + ", ".join(
-                    f'<a href="{esc(citation_urls[ref], quote=True)}" title="{esc(citation_titles.get(ref, ref), quote=True)}">{esc(ref)}</a>'
-                    for ref in claim["sources"]
-                )
-                + "]</p>"
-            )
-        if not analysis.get(section):
-            body += "<p>缺少已验证的分析材料。</p>"
-    body += (
-        "<h2>资料缺口</h2><ul>"
-        + "".join("<li>" + esc(g) + "</li>" for g in checks["gaps"])
-        + "</ul><h2>来源</h2><ul>"
-    )
-    body += (
-        "".join(
-            f'<li><a href="{esc(s["url"], quote=True)}">{esc(s["id"])}</a> {esc(s["acceptanceDateTime"])}</li>'
-            for s in sources
-        )
-        + "</ul>"
+    from .report import render as render_report
+
+    body = render_report(
+        root,
+        spec=spec,
+        company=company,
+        rows=rows,
+        observations=observations,
+        sources_list=sources,
+        checks=checks,
+        analysis=analysis,
+        quarters=load_quarters(root),
+        peers=load_peers(root),
+        valuation=load_valuation(root),
+        judgments=load_judgments(root),
+        comparison=load_comparison(root),
+        paragraphs=paragraph_lookup(root),
     )
     (root / "report.html").write_text(body, encoding="utf-8")
     (root / "calculate.py").write_text(
@@ -768,57 +790,45 @@ def load_judgments(root):
     return json.loads(path.read_text()) if path.exists() else None
 
 
-VERDICT_NAMES = {"support": "支持", "weaken": "削弱", "mixed": "混合", "insufficient": "证据不足"}
-
-
-def render_judgments(judgments, citation_urls, esc):
-    def cites(refs):
-        return ", ".join(
-            f'<a href="{esc(citation_urls.get(r, ""), quote=True)}">{esc(r)}</a>' for r in refs
-        )
-
-    items = judgments["items"]
-    out = "<h2>核心判断</h2>"
-    if not items:
-        return out + "<p>本次没有形成有证据支持的核心判断。</p>"
-    out += "<p>以下为 Agent 提出的建议，需你在结果卡片中逐条采纳后才成为正式判断。</p><ol>"
-    for item in items:
-        if item["kind"] == "new":
-            out += f"<li>{esc(item['statement'])} [{cites(item['sources'])}]</li>"
-        else:
-            out += (
-                f"<li><b>{VERDICT_NAMES[item['verdict']]}</b> · 原判断：{esc(item['statement'])}"
-                f"<br>理由：{esc(item['reason'])} [{cites(item['sources'])}]"
-            )
-            if item["proposed_statement"] != item["statement"]:
-                out += f"<br>建议改为：{esc(item['proposed_statement'])}"
-            out += "</li>"
-    return out + "</ol>"
-
-
 def load_comparison(root):
     path = root / "comparison.json"
     return json.loads(path.read_text()) if path.exists() else None
 
 
-CHANGE_KINDS = {"revision": "修订", "new_period": "新期间", "incomparable": "不可比"}
-HEADLINE_NAMES = {
-    "revenue": "营业收入",
-    "net_income": "净利润",
-    "operating_cashflow": "经营现金流",
-    "free_cashflow": "自由现金流",
-    "net_margin": "净利率",
-    "revenue_growth": "收入增长率",
-    "debt_ratio": "资产负债率",
-    "cash_conversion": "现金流转化率",
-}
 _RATIOS = {"net_margin", "revenue_growth", "debt_ratio", "cash_conversion"}
 
 
-def _fmt(key, value):
-    if value is None:
-        return "缺失"
-    return f"{value:.2%}" if key in _RATIOS else f"{value / 1e6:,.2f}"
+def peers_sheet(wb, peers):
+    ws = wb.create_sheet("Peers")
+    fields = peers["fields"]
+    ws.append(["Company", "CIK", "Fiscal year end", *fields, "P/E", "P/S", "Market cap"])
+    for company in peers["companies"]:
+        if company.get("missing"):
+            ws.append([f"CIK {company['cik']}", company["cik"], "unavailable"])
+            continue
+        market = company.get("valuation") or {}
+        ws.append(
+            [company["name"], company["cik"], company.get("period"), *(company["values"].get(f) for f in fields),
+             market.get("pe"), market.get("ps"), market.get("market_cap")]
+        )
+    for row in ws.iter_rows(min_row=2):
+        for cell, field in zip(row[3:3 + len(fields)], fields):
+            if field in _RATIOS and isinstance(cell.value, float):
+                cell.number_format = "0.00%"
+    return ws
+
+
+def valuation_sheet(wb, valuation):
+    ws = wb.create_sheet("Valuation")
+    ws.append(["Point", "Basis fiscal year", "Price date", "Price (USD)", "Shares", "Market cap", "P/E", "P/S", "FCF yield", "Sources"])
+    for row in valuation["rows"]:
+        ws.append(
+            [row["label"], row["basis_period"], row["price_date"], row["price"], row["shares"], row["market_cap"],
+             row.get("pe"), row.get("ps"), row.get("fcf_yield"), "\n".join(row["sources"])]
+        )
+    ws.append([])
+    ws.append(["Method", valuation.get("method")])
+    return ws
 
 
 def changes_sheet(wb, comparison):
@@ -841,98 +851,6 @@ def changes_sheet(wb, comparison):
     for filing in comparison["new_filings"]:
         ws.append([filing["id"], filing["form"], filing["report_date"], filing["accepted"], filing["url"]])
     return ws
-
-
-def render_comparison(comparison, esc):
-    base = comparison["base"]
-    summary = comparison["summary"]
-    out = (
-        f"<h2>新旧对照（基准：截止 {esc(str(base.get('as_of')))} 的版本）</h2>"
-        f"<p>新增申报 {summary['new_filings']} 份；数值修订 {summary['revisions']} 项；"
-        f"新期间数值 {summary['new_periods']} 项；不可比项目 {summary['incomparable']} 项。</p>"
-    )
-    if comparison["new_filings"]:
-        out += "<p>新增申报：</p><ul>" + "".join(
-            f'<li><a href="{esc(f["url"] or "", quote=True)}">{esc(f["form"] or "")} {esc(f["id"])}</a>'
-            f"（报告期 {esc(str(f['report_date']))}，SEC 接受时间 {esc(str(f['accepted']))}）</li>"
-            for f in comparison["new_filings"]
-        ) + "</ul>"
-    headline = comparison["headline"]
-    out += (
-        f"<table><tr><th>最新财年指标</th><th>基准版本（{esc(str(headline['base_period']))}）</th>"
-        f"<th>本版本（{esc(str(headline['period']))}）</th></tr>"
-    )
-    for key, label in HEADLINE_NAMES.items():
-        value = headline["values"].get(key, {})
-        out += f"<tr><th>{label}</th><td>{_fmt(key, value.get('from'))}</td><td>{_fmt(key, value.get('to'))}</td></tr>"
-    out += "</table>"
-    listed = [c for c in comparison["changes"] if c["kind"] != "new_period"][:60]
-    if listed:
-        out += "<p>修订与不可比项目：</p><ul>"
-        for change in listed:
-            name = QUARTER_NAMES.get(change["metric"], change["metric"])
-            text = f"{CHANGE_KINDS[change['kind']]} · {name} · {change['end']}（{'年度' if change['scope'] == 'annual' else '季度'}）"
-            if "from" in change and change.get("from") is not None:
-                text += f"：{change['from']:,}"
-                if change.get("to") is not None:
-                    text += f" → {change['to']:,}"
-            if change.get("reason"):
-                text += f"；{change['reason']}"
-            out += "<li>" + esc(text) + "</li>"
-        out += "</ul>"
-    return out
-
-
-QUARTER_NAMES = {
-    "revenue": "营业收入",
-    "net_income": "净利润",
-    "operating_cashflow": "经营现金流",
-    "capex": "资本开支",
-    "assets": "总资产",
-    "liabilities": "总负债",
-    "equity": "股东权益",
-}
-
-
-def render_quarters(series, source_urls, esc):
-    quarters = series["quarters"]
-    if not quarters:
-        return "<h2>季度数据</h2><p>截止日前没有可核实的季度数据。</p>"
-    out = (
-        "<h2>季度数据（最近 "
-        + str(len(quarters))
-        + " 个财季）</h2><p>金额单位：百万 USD。带 † 的数值由累计值相减推导（如 Q4 = 全年 − 前三季累计），"
-        "其余为申报中的单季数值。点击数字可打开来源申报。</p><table><tr><th>指标</th>"
-        + "".join(
-            f"<th>{esc(q['label'])}<br><small>{esc(q['end'])}</small></th>" for q in quarters
-        )
-        + "</tr>"
-    )
-    for metric, label in QUARTER_NAMES.items():
-        out += "<tr><th>" + label + "</th>"
-        for q in quarters:
-            value = q["values"].get(metric)
-            if not value:
-                out += "<td>缺失</td>"
-                continue
-            text = f"{value['value'] / 1e6:,.2f}" + (" †" if value["basis"] == "derived" else "")
-            url = source_urls.get(value["accession"], "")
-            out += (
-                f'<td><a href="{esc(url, quote=True)}" title="{esc(" − ".join(value["sources"]), quote=True)}">{esc(text)}</a></td>'
-                if url
-                else f"<td>{esc(text)}</td>"
-            )
-        out += "</tr>"
-    out += "</table>"
-    notes = []
-    for r in series.get("revisions", []):
-        notes.append(
-            f"{QUARTER_NAMES.get(r['metric'], r['metric'])} {r['end']}：后续申报将 {r['from']:,} 修订为 {r['to']:,}（{r['to_source']}）"
-        )
-    notes.extend(series.get("notes", []))
-    if notes:
-        out += "<p>修订与口径说明：</p><ul>" + "".join(f"<li>{esc(n)}</li>" for n in notes) + "</ul>"
-    return out
 
 
 def seal(root):
@@ -963,6 +881,7 @@ def apply_delivery_checks(root, checks, *, rebuilt_workbook=False):
         valuation=load_valuation(root),
         workbook=json.loads(workbook_file.read_text()) if workbook_file.exists() else None,
         analysis=json.loads(analysis_file.read_text()) if analysis_file.exists() else None,
+        snapshot=json.loads((root / "snapshot.json").read_text()) if (root / "snapshot.json").exists() else None,
     )
 
 
@@ -1026,6 +945,7 @@ def prepare(root, *, xlsx_scripts=None, base_root=None):
         "evidence": evidence,
         "workbook": {k: workbook.get(k) for k in ("recalc", "engine", "total_formulas", "total_errors", "audit")},
         "comparison": comparison["summary"] if comparison else None,
+        "valuation": bool((load_valuation(root) or {}).get("rows")),
         "peers": [
             {"cik": c["cik"], "name": c.get("name"), "missing": c.get("missing", False)}
             for c in peers["companies"]

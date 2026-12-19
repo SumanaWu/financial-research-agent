@@ -27,7 +27,7 @@ class Host:
     async def agent(self, prompt: str, opts: dict[str, Any]) -> Any:
         label = opts["label"]
         self.labels.append(label)
-        assert opts["agentType"] == "sec-analyst"
+        assert opts["agentType"] == ("valuation-analyst" if label == "Valuation" else "sec-analyst")
         if label in self.fail_labels:
             return None
         if label == "Core judgments":
@@ -142,3 +142,26 @@ async def test_every_dispatch_passes_the_shipped_schema_caps(prepared) -> None:
     await _run(host)
     assert host.labels
     assert host.refused == []
+
+
+@pytest.mark.asyncio
+async def test_a_priced_stock_gets_a_valuation_section_from_the_valuation_analyst() -> None:
+    host = Host({"base_thread_id": None, "base_judgments": [], "valuation": True})
+    await _run(host)
+    assert "Valuation" in host.labels
+    assert set(host.calls[-1][1]["analysis"]) == {"business", "trends", "risks", "valuation"}
+
+
+class NoSpecialistHost(Host):
+    async def agent(self, prompt: str, opts: dict[str, Any]) -> Any:
+        if opts["agentType"] == "valuation-analyst":
+            raise ValueError("opts.agentType 'valuation-analyst' is unknown")
+        self.labels.append(opts["label"])
+        return {"claims": [{"text": opts["label"], "sources": ["a#business-p1"]}]} if opts["label"] != "Core judgments" else {"judgments": []}
+
+
+@pytest.mark.asyncio
+async def test_without_the_valuation_analyst_the_sec_analyst_writes_valuation() -> None:
+    host = NoSpecialistHost({"base_thread_id": None, "base_judgments": [], "valuation": True})
+    await _run(host)
+    assert "valuation" in host.calls[-1][1]["analysis"]

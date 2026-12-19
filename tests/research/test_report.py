@@ -1,0 +1,62 @@
+"""report.html: numbered, deduplicated citations named in words, never raw IDs."""
+
+import re
+from types import SimpleNamespace
+
+from src.company_research.report import gap_text, render
+
+ACC = "0000320193-24-000123"
+SPEC = SimpleNamespace(cik="0000320193", as_of="2024-12-31", start=None)
+OBS = [{"metric": "revenue", "end": "2024-09-28", "value": 391035000000, "accession": ACC, "source_id": f"{ACC}:Revenues:2024-09-28"}]
+SOURCES = [{"id": ACC, "url": "https://www.sec.gov/x.htm", "form": "10-K", "reportDate": "2024-09-28", "acceptanceDateTime": "2024-11-01T06:01:36.000Z"}]
+PARAGRAPHS = {f"{ACC}#risk-p3": {"text": "Supply chain disruptions could hurt results.", "url": "https://www.sec.gov/x.htm"}}
+
+
+def page(analysis, **extra):
+    return render(
+        None, spec=SPEC, company="Apple Inc.", rows=[{"period": "2024-09-28", "revenue": 391035000000}],
+        observations=OBS, sources_list=SOURCES, checks={"state": "partial", "gaps": ["Narrative analysis not supplied"]},
+        analysis=analysis, quarters=None, peers=None, valuation=extra.get("valuation"), judgments=None,
+        comparison=None, paragraphs=PARAGRAPHS,
+    )
+
+
+def body_text(html):
+    before_sources = html.split('<section id="sources">')[0]
+    no_cards = re.sub(r'<span class="card">.*?</span></span>|<span class="card">.*?</q></span>', " ", before_sources)
+    return re.sub(r"<[^>]+>", " ", re.sub(r"<style>.*?</style>", "", no_cards, flags=re.S))
+
+
+def test_citations_are_numbered_once_and_named_in_words() -> None:
+    html = page({
+        "risks": [
+            {"text": "供应链风险。", "sources": [f"{ACC}#risk-p3", OBS[0]["source_id"]]},
+            {"text": "同一出处再次引用。", "sources": [f"{ACC}#risk-p3"]},
+        ]
+    })
+    marks = re.findall(r'<a class="cite" href="#src-(\d+)">', html)
+    assert marks == ["1", "2", "1"]
+    assert 'id="src-1"' in html and 'id="src-2"' in html and 'id="src-3"' not in html
+    assert "Apple Inc. 2024 财年年报（10-K，2024-11-01 提交）" in html
+    assert "风险因素 · 第 3 段" in html and "Supply chain disruptions" in html
+
+
+def test_no_raw_accessions_or_paragraph_ids_in_the_body() -> None:
+    html = page({"risks": [{"text": "供应链风险。", "sources": [f"{ACC}#risk-p3", ACC]}]})
+    text = body_text(html)
+    assert not re.search(r"\d{10}-\d{2}-\d{6}", text)
+    assert not re.search(r"#\w+-p\d+", text)
+    assert "SEC 编号 " + ACC in html  # the source list keeps it, in small print
+
+
+def test_gaps_are_said_in_chinese() -> None:
+    assert "还没有文字分析" in page({})
+    assert gap_text("Peer data unavailable: 0000789019") == "同业公司（CIK 0000789019）的数据没有取到，对比表中留空。"
+    assert gap_text("Something new") == "Something new"
+
+
+def test_valuation_rows_render_with_a_citable_anchor() -> None:
+    valuation = {"ticker": "AAPL", "rows": [{"id": "valuation:as_of", "label": "x", "basis_period": "2024-09-28", "price_date": "2024-12-31", "price": 250.42, "shares": 15115823000, "market_cap": 3785304395660, "pe": 40.38, "ps": 9.68, "fcf_yield": 0.0287, "sources": ["price:AAPL:2024-12-31", ACC]}], "prices": [{"id": "price:AAPL:2024-12-31", "date": "2024-12-31", "close": 250.42, "url": "https://query1.finance.yahoo.com/x"}]}
+    html = page({"valuation": [{"text": "估值偏高。", "sources": ["valuation:as_of", "price:AAPL:2024-12-31"]}]}, valuation=valuation)
+    assert 'id="valuation"' in html and "40.4x" in html
+    assert "估值表 · 截止日（2024-12-31）" in html and "Yahoo Finance 日收盘价" in html

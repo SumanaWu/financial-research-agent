@@ -1,0 +1,495 @@
+"""report.html: the research as a reader sees it.
+
+Every claim carries numbered superscript citations. A citation names its
+source in words (which filing, which section, which figure), shows an excerpt
+on hover, and links to the SEC document; the source list at the end groups the
+citations by filing. Raw accession numbers and paragraph IDs never appear in
+the body text: only in the source list's small print and in link targets.
+"""
+
+import html
+import json
+import re
+
+esc = html.escape
+
+METRIC_NAMES = {
+    "revenue": "营业收入",
+    "net_income": "净利润",
+    "assets": "总资产",
+    "liabilities": "总负债",
+    "equity": "股东权益",
+    "operating_cashflow": "经营现金流",
+    "capex": "资本开支",
+    "free_cashflow": "自由现金流",
+    "net_margin": "净利率",
+    "revenue_growth": "收入增长率",
+    "debt_ratio": "资产负债率",
+    "cash_conversion": "现金流转化率",
+}
+RATIOS = {"net_margin", "revenue_growth", "debt_ratio", "cash_conversion"}
+ANNUAL_FIELDS = list(METRIC_NAMES)
+QUARTER_FIELDS = ["revenue", "net_income", "operating_cashflow", "capex", "assets", "liabilities", "equity"]
+EVIDENCE_SECTIONS = {"business": "业务概览", "risk": "风险因素", "mdna": "管理层讨论与分析", "press": "业绩新闻稿"}
+VERDICTS = {
+    "support": ("支持", "good"),
+    "weaken": ("削弱", "bad"),
+    "mixed": ("好坏参半", "warn"),
+    "insufficient": ("证据不足", "muted"),
+}
+STATES = {"partial": ("已交付", "good"), "blocked": ("受阻", "warn"), "invalid": ("校验未通过", "bad")}
+SECTION_TITLES = [
+    ("changes", "本次变化"),
+    ("business", "业务"),
+    ("trends", "财务趋势"),
+    ("peers", "同业比较"),
+    ("valuation", "估值"),
+    ("risks", "风险"),
+]
+ACCESSION = re.compile(r"\b\d{10}-\d{2}-\d{6}\b")
+
+# The checker's gaps, said in Chinese (mirrors the result card's wording).
+GAP_RULES = [
+    (r"^Narrative analysis not supplied$", lambda m: "还没有文字分析。"),
+    (r"^(\d+) analysis claims removed", lambda m: f"有 {m[1]} 条分析找不到原文出处，已删除。"),
+    (r"^Analysis section unavailable:(\w+)$", lambda m: f"「{dict(SECTION_TITLES).get(m[1], m[1])}」这一节没有写出来。"),
+    (r"^Workbook recalculation not verified$", lambda m: "Excel 公式没能自动复算，请打开后检查。"),
+    (r"^Only (\d+) fiscal quarters available", lambda m: f"截止日前只有 {m[1]} 个季度的数据（目标 8 个）。"),
+    (r"^Quarterly values unavailable: (.*)$", lambda m: f"部分季度数值缺失：{m[1]}"),
+    (r"^Workflow did not finish: (.*)$", lambda m: f"流程没有跑完：{m[1]}"),
+    (r"^Historical market data and valuation", lambda m: "未提供估值：历史股价数据无法按截止日核实。"),
+    (r"^Valuation unavailable: (.*)$", lambda m: f"估值未提供：{m[1]}"),
+    (r"^Peer data unavailable: (\d+)$", lambda m: f"同业公司（CIK {m[1]}）的数据没有取到，对比表中留空。"),
+    (r"^Financial company: ", lambda m: "这是一家银行或金融机构：经营现金流、自由现金流和现金转化率不能衡量它的现金创造能力，相关数字仅作参考。"),
+    (r"^Fewer than three fiscal years available$", lambda m: "年度数据不足三年。"),
+    (r"^Fewer than two fiscal years in the research range$", lambda m: "研究区间内不足两个财年，无法计算年度增长率。"),
+    (r"^Quarterly data starts after the research start: (.*)$", lambda m: f"季度数据从 {m[1]} 才开始，晚于所选的研究开始日期。"),
+    (r"^Unsupported capital expenditure sign:(.*)$", lambda m: f"{m[1]} 的资本开支符号异常，未使用。"),
+]
+
+
+def gap_text(gap):
+    for pattern, say in GAP_RULES:
+        match = re.match(pattern, gap)
+        if match:
+            return say(match)
+    return gap
+
+
+def money(value):
+    """USD in 亿美元 (1e8), the unit Chinese readers expect."""
+    if value is None:
+        return "—"
+    amount = value / 1e8
+    return f"{amount:,.0f}" if abs(amount) >= 1000 else f"{amount:,.1f}"
+
+
+def value_text(key, value):
+    if value is None:
+        return "—"
+    return f"{value:.1%}" if key in RATIOS else money(value)
+
+
+def multiple(value):
+    return "—" if value is None else f"{value:,.1f}x"
+
+
+class Sources:
+    """Resolves every citable ID to words, and numbers the ones the text cites."""
+
+    def __init__(self, company, filings, facts, paragraphs, prices, valuation_rows):
+        self.company = company
+        self.filings = filings  # accession -> {url, form, report_date, accepted, company}
+        self.facts = facts  # source_id -> {metric, end, value, accession}
+        self.paragraphs = paragraphs  # id -> {text, url}
+        self.prices = prices  # price id -> price row
+        self.valuation_rows = valuation_rows  # row id -> row
+        self.numbers = {}
+
+    def filing_name(self, accession):
+        filing = self.filings.get(accession)
+        if not filing:
+            return "SEC 申报文件"
+        company = filing.get("company") or self.company
+        form = filing.get("form") or ""
+        report = filing.get("report_date") or ""
+        accepted = (filing.get("accepted") or "")[:10]
+        if form.startswith("10-K"):
+            kind = f"{report[:4]} 财年年报" if report else "年报"
+        elif form.startswith("10-Q"):
+            kind = f"季报（截至 {report}）" if report else "季报"
+        elif form.startswith("8-K"):
+            kind = "业绩新闻稿"
+        else:
+            kind = form or "申报文件"
+        return f"{company} {kind}" + (f"（{form}，{accepted} 提交）" if accepted else f"（{form}）")
+
+    def describe(self, ref):
+        """(group key, group title, group url, detail, excerpt, url) for one ID."""
+        if ref in self.paragraphs:
+            accession, _, anchor = ref.partition("#")
+            section, _, number = anchor.rpartition("-p")
+            paragraph = self.paragraphs[ref]
+            detail = f"{EVIDENCE_SECTIONS.get(section, section)} · 第 {number} 段"
+            url = paragraph.get("url") or self.filings.get(accession, {}).get("url", "")
+            return accession, self.filing_name(accession), url, detail, paragraph["text"][:280], url
+        if ref in self.facts:
+            fact = self.facts[ref]
+            accession = fact["accession"]
+            url = self.filings.get(accession, {}).get("url", "")
+            name = METRIC_NAMES.get(fact["metric"], fact["metric"])
+            company = self.filings.get(accession, {}).get("company") or ""
+            prefix = f"{company} " if company and company != self.company else ""
+            detail = f"{prefix}{name}（{fact['end']}）"
+            excerpt = f"申报数值 {fact['value']:,.0f} 美元（{money(fact['value'])} 亿）" if isinstance(fact.get("value"), (int, float)) else ""
+            return accession, self.filing_name(accession), url, detail, excerpt, url
+        if ref in self.filings:
+            filing = self.filings[ref]
+            return ref, self.filing_name(ref), filing.get("url", ""), "全文", "", filing.get("url", "")
+        if ref in self.prices:
+            price = self.prices[ref]
+            return "market", "Yahoo Finance 日收盘价（已还原拆股）", price.get("url", ""), f"{price['date']} 收盘价 {price['close']:,.2f} 美元", price.get("source", ""), price.get("url", "")
+        if ref in self.valuation_rows:
+            row = self.valuation_rows[ref]
+            detail = f"估值表 · {valuation_label(row)}"
+            excerpt = f"市值 {money(row['market_cap'])} 亿美元，市盈率 {multiple(row.get('pe'))}，市销率 {multiple(row.get('ps'))}"
+            return "tables", "本报告中的计算表", "#valuation", detail, excerpt, "#valuation"
+        return "other", "其他来源", "", "来源", "", ""
+
+    def cite(self, refs):
+        """Superscript citation marks for ``refs``, numbered in order of first use."""
+        marks = []
+        for ref in dict.fromkeys(refs):
+            if ref not in self.numbers:
+                self.numbers[ref] = len(self.numbers) + 1
+            n = self.numbers[ref]
+            _, group, _, detail, excerpt, url = self.describe(ref)
+            card = f'<span class="card"><b>{esc(group)}</b><span>{esc(detail)}</span>' + (f"<q>{esc(excerpt)}</q>" if excerpt else "") + "</span>"
+            marks.append(f'<a class="cite" href="#src-{n}">{n}{card}</a>')
+        return '<sup class="cites">' + "".join(marks) + "</sup>" if marks else ""
+
+    def dot(self, refs):
+        """A small source dot for a table number: hover names it, click opens the filing."""
+        if not refs:
+            return ""
+        _, group, _, detail, excerpt, url = self.describe(refs[0])
+        more = f" 等 {len(refs)} 项" if len(refs) > 1 else ""
+        card = f'<span class="card"><b>{esc(group)}</b><span>{esc(detail)}{more}</span>' + (f"<q>{esc(excerpt)}</q>" if excerpt else "") + "</span>"
+        target = f' href="{esc(url, quote=True)}" target="_blank" rel="noopener"' if url else ""
+        return f'<a class="dot"{target} aria-label="来源">{card}</a>'
+
+    def source_list(self, all_filings):
+        """Numbered citations grouped by filing, then the filings nothing cited."""
+        groups = {}
+        for ref, n in sorted(self.numbers.items(), key=lambda item: item[1]):
+            key, title, url, detail, excerpt, link = self.describe(ref)
+            groups.setdefault(key, {"title": title, "url": url, "items": []})["items"].append((n, detail, excerpt, link))
+        out = '<section id="sources"><h2>来源</h2><p class="note">正文中的上标数字对应下列来源；鼠标悬停在数字上可预览摘录。</p><ol class="groups">'
+        for key, group in groups.items():
+            title = f'<a href="{esc(group["url"], quote=True)}" target="_blank" rel="noopener">{esc(group["title"])}</a>' if group["url"] else esc(group["title"])
+            small = f'<small>SEC 编号 {esc(key)}</small>' if ACCESSION.fullmatch(key) else ""
+            out += f'<li class="group"><div class="gtitle">{title}{small}</div><ul>'
+            for n, detail, excerpt, link in group["items"]:
+                out += f'<li id="src-{n}"><span class="num">{n}</span><div><span>{esc(detail)}</span>' + (f"<q>{esc(excerpt)}</q>" if excerpt else "") + "</div></li>"
+            out += "</ul></li>"
+        out += "</ol>"
+        uncited = [a for a in all_filings if a not in groups]
+        if uncited:
+            out += '<details><summary>本研究读取的其他申报文件（' + str(len(uncited)) + ' 份）</summary><ul class="plain">'
+            for accession in uncited:
+                url = self.filings.get(accession, {}).get("url", "")
+                out += f'<li><a href="{esc(url, quote=True)}" target="_blank" rel="noopener">{esc(self.filing_name(accession))}</a> <small>{esc(accession)}</small></li>'
+            out += "</ul></details>"
+        return out + "</section>"
+
+
+def valuation_label(row):
+    if row["id"] == "valuation:as_of":
+        return f"截止日（{row['price_date']}）"
+    return f"财年末 {row['basis_period']}"
+
+
+STYLE = """
+:root{--ink:#1d2433;--muted:#667085;--line:#e6e8ee;--soft:#f6f7f9;--accent:#2f5bea;--good:#127a4b;--good-bg:#e7f6ee;--bad:#b42318;--bad-bg:#fdecea;--warn:#9a6100;--warn-bg:#fff4e0}
+*{box-sizing:border-box}body{margin:0;background:#fbfbfc;color:var(--ink);font:15px/1.7 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",sans-serif}
+main{max-width:1080px;margin:0 auto;padding:32px 24px 80px}h1{font-size:28px;margin:0 0 4px;line-height:1.3}h2{font-size:19px;margin:40px 0 12px;padding-bottom:8px;border-bottom:1px solid var(--line)}h3{font-size:15px;margin:20px 0 8px}
+.meta{color:var(--muted);font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
+.tag{display:inline-block;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:600;border:1px solid transparent}
+.tag.good{color:var(--good);background:var(--good-bg)}.tag.bad{color:var(--bad);background:var(--bad-bg)}.tag.warn{color:var(--warn);background:var(--warn-bg)}.tag.muted{color:var(--muted);background:var(--soft)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:24px 0 8px}.kpi{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px}.kpi b{display:block;font-size:21px;font-variant-numeric:tabular-nums}.kpi span{color:var(--muted);font-size:12px}
+.callout{background:var(--warn-bg);border-radius:12px;padding:10px 16px;margin:16px 0;font-size:14px}.callout ul{margin:4px 0;padding-left:20px}
+.claims{list-style:none;padding:0;margin:0}.claims li{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:8px 0}
+.judgment .verdict{margin-right:6px}.judgment .reason,.judgment .proposal{color:var(--muted);font-size:14px;margin-top:4px}
+.table-wrap{overflow-x:auto;background:#fff;border:1px solid var(--line);border-radius:12px}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:14px}
+th,td{padding:8px 12px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}th:first-child,td:first-child{text-align:left}thead th{background:var(--soft);font-weight:600;color:var(--muted);font-size:12px}tr:last-child td,tr:last-child th{border-bottom:0}tbody th{font-weight:500}
+tr.primary td,tr.primary th{background:#f3f6ff}td small,th small{color:var(--muted);font-weight:400}
+.note{color:var(--muted);font-size:13px;margin:6px 0}
+sup.cites{font-size:11px;line-height:0;margin-left:2px}a.cite{position:relative;display:inline-block;min-width:16px;padding:0 4px;margin:0 1px;border-radius:6px;background:#eef2ff;color:var(--accent);text-decoration:none;font-weight:600;text-align:center;line-height:16px}
+a.cite:hover,a.cite:focus{background:var(--accent);color:#fff}
+a.dot{position:relative;display:inline-block;width:6px;height:6px;margin-left:5px;border-radius:50%;background:#b8c4f5;vertical-align:middle}a.dot:hover{background:var(--accent)}
+.card{display:none;position:absolute;z-index:10;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);width:320px;max-width:80vw;background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(16,24,40,.12);padding:10px 12px;font-size:13px;font-weight:400;line-height:1.5;text-align:left;white-space:normal}
+.card b{display:block;margin-bottom:2px}.card span{display:block;color:var(--muted)}.card q,#sources q{display:block;margin-top:6px;color:var(--ink);quotes:"“" "”";font-size:13px}
+a.cite:hover .card,a.cite:focus .card,a.dot:hover .card,a.dot:focus .card{display:block}
+#sources ol.groups{list-style:none;padding:0}.group{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin:10px 0}.gtitle{font-weight:600}.gtitle small{display:block;color:var(--muted);font-weight:400;font-size:12px}
+.group ul{list-style:none;padding:0;margin:8px 0 0}.group li{display:flex;gap:10px;padding:6px 0;border-top:1px dashed var(--line);font-size:14px}.group li:target{background:#fffbe6}
+.num{flex:none;min-width:22px;height:20px;border-radius:6px;background:#eef2ff;color:var(--accent);font-size:12px;font-weight:700;text-align:center;line-height:20px}
+details{margin-top:12px;color:var(--muted);font-size:13px}ul.plain{padding-left:18px}a{color:var(--accent)}
+@media print{.card{display:none!important}body{background:#fff}}
+"""
+
+
+def _section(title, anchor, inner):
+    return f'<section id="{anchor}"><h2>{esc(title)}</h2>{inner}</section>'
+
+
+def render_claims(claims, sources):
+    if not claims:
+        return '<p class="note">这一节没有通过出处核验的分析。</p>'
+    return '<ul class="claims">' + "".join(f"<li>{esc(c['text'])}{sources.cite(c['sources'])}</li>" for c in claims) + "</ul>"
+
+
+def render_judgments(judgments, sources):
+    items = judgments["items"]
+    if not items:
+        return _section("核心判断", "judgments", '<p class="note">本次没有形成有证据支持的核心判断。</p>')
+    out = '<p class="note">以下是研究提出的判断建议，在结果卡片中逐条采纳后才成为正式判断。</p><ul class="claims">'
+    for item in items:
+        if item["kind"] == "new":
+            out += f'<li class="judgment">{esc(item["statement"])}{sources.cite(item["sources"])}</li>'
+            continue
+        name, tone = VERDICTS.get(item["verdict"], (item["verdict"], "muted"))
+        out += (
+            f'<li class="judgment"><span class="tag {tone} verdict">{name}</span>{esc(item["statement"])}'
+            f'<div class="reason">理由：{esc(item["reason"])}{sources.cite(item["sources"])}</div>'
+        )
+        if item.get("proposed_statement") and item["proposed_statement"] != item["statement"]:
+            out += f'<div class="proposal">建议改为：{esc(item["proposed_statement"])}</div>'
+        out += "</li>"
+    return _section("核心判断", "judgments", out + "</ul>")
+
+
+def render_annual(rows, observations, sources):
+    if not rows:
+        return _section("年度财务数据", "annual", '<p class="note">截止日前没有可核实的年度数据。</p>')
+    refs = {}
+    for o in observations:
+        refs.setdefault((o["end"], o["metric"]), []).append(o["source_id"])
+    derived = {"free_cashflow": ("operating_cashflow", "capex"), "net_margin": ("net_income", "revenue"), "debt_ratio": ("liabilities", "assets"), "cash_conversion": ("operating_cashflow", "net_income"), "revenue_growth": ("revenue",)}
+    out = '<p class="note">金额单位：亿美元；比率为百分比。数字旁的小圆点可查看来源申报。</p><div class="table-wrap"><table><thead><tr><th>指标</th>' + "".join(f"<th>{esc(r['period'])}</th>" for r in rows) + "</tr></thead><tbody>"
+    for key in ANNUAL_FIELDS:
+        out += f"<tr><th>{METRIC_NAMES[key]}</th>"
+        for r in rows:
+            ids = [i for m in derived.get(key, (key,)) for i in refs.get((r["period"], m), [])]
+            out += f"<td>{value_text(key, r.get(key))}{sources.dot(ids) if r.get(key) is not None else ''}</td>"
+        out += "</tr>"
+    return _section("年度财务数据", "annual", out + "</tbody></table></div>")
+
+
+def render_quarters(series, sources):
+    quarters = (series or {}).get("quarters") or []
+    if not quarters:
+        return _section("季度数据", "quarters", '<p class="note">截止日前没有可核实的季度数据。</p>')
+    out = (
+        f'<p class="note">最近 {len(quarters)} 个财季，金额单位：亿美元。带 † 的数值由累计数相减得出（例如第四季度 = 全年 − 前三季度），其余为申报中的单季数值。</p>'
+        '<div class="table-wrap"><table><thead><tr><th>指标</th>'
+        + "".join(f"<th>{esc(q['label'])}<br><small>{esc(q['end'])}</small></th>" for q in quarters)
+        + "</tr></thead><tbody>"
+    )
+    for metric in QUARTER_FIELDS:
+        out += f"<tr><th>{METRIC_NAMES[metric]}</th>"
+        for q in quarters:
+            value = q["values"].get(metric)
+            if not value:
+                out += "<td>—</td>"
+                continue
+            mark = " †" if value["basis"] == "derived" else ""
+            out += f"<td>{money(value['value'])}{mark}{sources.dot(value['sources'])}</td>"
+        out += "</tr>"
+    out += "</tbody></table></div>"
+    notes = [
+        f"{METRIC_NAMES.get(r['metric'], r['metric'])}（{r['end']}）：后续申报将 {money(r['from'])} 亿修订为 {money(r['to'])} 亿"
+        for r in series.get("revisions", [])
+    ] + list(series.get("notes", []))
+    if notes:
+        out += '<h3>修订与口径说明</h3><ul class="plain">' + "".join(f"<li>{esc(n)}</li>" for n in notes) + "</ul>"
+    return _section("季度数据", "quarters", out)
+
+
+def render_peer_table(peers, sources):
+    fields = ["revenue", "revenue_growth", "net_margin", "free_cashflow", "cash_conversion", "debt_ratio"]
+    out = (
+        f'<p class="note">每家公司取研究区间内最近一个财年，口径相同。金额单位：亿美元。</p><div class="table-wrap"><table><thead><tr><th>公司</th><th>财年末</th>'
+        + "".join(f"<th>{METRIC_NAMES[f]}</th>" for f in fields)
+        + "<th>市盈率</th><th>市销率</th></tr></thead><tbody>"
+    )
+    for company in peers["companies"]:
+        if company.get("missing"):
+            out += f'<tr><th>CIK {esc(company["cik"])}</th><td colspan="{len(fields) + 3}">数据没有取到</td></tr>'
+            continue
+        cls = ' class="primary"' if company.get("primary") else ""
+        out += f"<tr{cls}><th>{esc(company['name'])}</th><td>{esc(company.get('period') or '—')}</td>"
+        for f in fields:
+            value = company["values"].get(f)
+            out += f"<td>{value_text(f, value)}{sources.dot(company['sources'].get(f, [])) if value is not None else ''}</td>"
+        market = company.get("valuation") or {}
+        for key in ("pe", "ps"):
+            out += f"<td>{multiple(market.get(key))}{sources.dot(market.get('sources', [])) if market.get(key) is not None else ''}</td>"
+        out += "</tr>"
+    return out + "</tbody></table></div>"
+
+
+def render_valuation_table(valuation, sources):
+    if not valuation.get("rows"):
+        return f'<p class="note">估值未提供：{esc(valuation.get("reason") or "没有可用的股价")}</p>'
+    out = (
+        '<p class="note">股价取当日实际成交收盘价（已还原拆股），股数取公司在申报封面披露的流通股数。市盈率、市销率按对应财年的净利润和收入计算；截止日一行用最近一个财年。金额单位：亿美元。</p>'
+        '<div class="table-wrap"><table><thead><tr><th>时点</th><th>股价（美元）</th><th>流通股（亿股）</th><th>市值</th><th>市盈率</th><th>市销率</th><th>自由现金流收益率</th></tr></thead><tbody>'
+    )
+    for row in valuation["rows"]:
+        out += (
+            f"<tr><th>{esc(valuation_label(row))}</th><td>{row['price']:,.2f}{sources.dot(row['sources'][:1])}</td>"
+            f"<td>{row['shares'] / 1e8:,.2f}{sources.dot(row['sources'][1:2])}</td><td>{money(row['market_cap'])}</td>"
+            f"<td>{multiple(row.get('pe'))}</td><td>{multiple(row.get('ps'))}</td>"
+            f"<td>{'—' if row.get('fcf_yield') is None else format(row['fcf_yield'], '.1%')}</td></tr>"
+        )
+    out += "</tbody></table></div>"
+    if valuation.get("splits"):
+        out += '<p class="note">期间拆股：' + "；".join(f"{s['date']}（1 拆 {s['ratio']:g}）" for s in valuation["splits"]) + "</p>"
+    return out
+
+
+def render_comparison(comparison):
+    base, summary, headline = comparison["base"], comparison["summary"], comparison["headline"]
+    out = (
+        f'<p>与截止 {esc(str(base.get("as_of")))} 的上一版相比：新增申报 <b>{summary["new_filings"]}</b> 份，数值修订 <b>{summary["revisions"]}</b> 项，'
+        f'新增期间数值 <b>{summary["new_periods"]}</b> 项，无法直接比较 <b>{summary["incomparable"]}</b> 项。</p>'
+    )
+    if comparison["new_filings"]:
+        out += '<ul class="plain">' + "".join(
+            f'<li><a href="{esc(f["url"] or "", quote=True)}" target="_blank" rel="noopener">{esc(f["form"] or "")}（报告期 {esc(str(f["report_date"]))}）</a>，SEC 接受于 {esc(str(f["accepted"])[:10])}</li>'
+            for f in comparison["new_filings"]
+        ) + "</ul>"
+    out += f'<div class="table-wrap"><table><thead><tr><th>最新财年</th><th>上一版（{esc(str(headline["base_period"]))}）</th><th>本版（{esc(str(headline["period"]))}）</th></tr></thead><tbody>'
+    for key in ("revenue", "net_income", "operating_cashflow", "free_cashflow", "net_margin", "revenue_growth", "debt_ratio", "cash_conversion"):
+        value = headline["values"].get(key, {})
+        out += f"<tr><th>{METRIC_NAMES[key]}</th><td>{value_text(key, value.get('from'))}</td><td>{value_text(key, value.get('to'))}</td></tr>"
+    out += "</tbody></table></div>"
+    listed = [c for c in comparison["changes"] if c["kind"] != "new_period"][:40]
+    if listed:
+        kinds = {"revision": "修订", "incomparable": "不可比"}
+        out += '<h3>修订与不可比项目</h3><ul class="plain">'
+        for change in listed:
+            text = f"{kinds.get(change['kind'], change['kind'])} · {METRIC_NAMES.get(change['metric'], change['metric'])} · {change['end']}（{'年度' if change['scope'] == 'annual' else '季度'}）"
+            if change.get("from") is not None:
+                text += f"：{money(change['from'])} 亿"
+                if change.get("to") is not None:
+                    text += f" → {money(change['to'])} 亿"
+            if change.get("reason"):
+                text += f"；{change['reason']}"
+            out += f"<li>{esc(text)}</li>"
+        out += "</ul>"
+    return out
+
+
+def kpis(rows, valuation):
+    if not rows:
+        return ""
+    latest = rows[-1]
+    cards = [
+        (f"营业收入（{latest['period'][:4]} 财年）", money(latest.get("revenue")) + " 亿"),
+        ("收入增长率", value_text("revenue_growth", latest.get("revenue_growth"))),
+        ("净利率", value_text("net_margin", latest.get("net_margin"))),
+        ("自由现金流", money(latest.get("free_cashflow")) + " 亿" if latest.get("free_cashflow") is not None else "—"),
+    ]
+    now = next((r for r in (valuation or {}).get("rows", []) if r["id"] == "valuation:as_of"), None)
+    if now:
+        cards.append((f"市值（{now['price_date']}）", money(now["market_cap"]) + " 亿"))
+        cards.append(("市盈率（截止日）", multiple(now.get("pe"))))
+    return '<div class="kpis">' + "".join(f"<div class=\"kpi\"><b>{esc(v)}</b><span>{esc(k)}</span></div>" for k, v in cards) + "</div>"
+
+
+def load_peer_filings(root, peers):
+    """Accession -> filing details for every peer's sources."""
+    found = {}
+    for company in (peers or {}).get("companies", []):
+        if company.get("primary") or company.get("missing"):
+            continue
+        path = root / "peers" / company["cik"] / "sources.json"
+        if path.is_file():
+            for s in json.loads(path.read_text()):
+                found[s["id"]] = {"url": s.get("url"), "form": s.get("form"), "report_date": s.get("reportDate"), "accepted": s.get("acceptanceDateTime"), "company": company.get("name")}
+        for accession, url in (company.get("filings") or {}).items():
+            found.setdefault(accession, {"url": url, "company": company.get("name")})
+    return found
+
+
+def render(root, *, spec, company, rows, observations, sources_list, checks, analysis, quarters, peers, valuation, judgments, comparison, paragraphs):
+    filings = {
+        s["id"]: {"url": s.get("url"), "form": s.get("form"), "report_date": s.get("reportDate"), "accepted": s.get("acceptanceDateTime"), "company": company}
+        for s in sources_list
+    }
+    for accession, filing in load_peer_filings(root, peers).items():
+        filings.setdefault(accession, filing)
+    facts = {o["source_id"]: {"metric": o["metric"], "end": o["end"], "value": o["value"], "accession": o["accession"]} for o in observations}
+    for q in (quarters or {}).get("quarters", []):
+        for metric, value in q["values"].items():
+            for part in value["parts"]:
+                facts.setdefault(part["source_id"], {"metric": metric, "end": part["end"], "value": part["value"], "accession": part["accession"]})
+    for company_entry in (peers or {}).get("companies", []):
+        if company_entry.get("primary") or company_entry.get("missing"):
+            continue
+        path = root / "peers" / company_entry["cik"] / "observations.json"
+        if path.is_file():
+            for o in json.loads(path.read_text()):
+                facts.setdefault(o["source_id"], {"metric": o["metric"], "end": o["end"], "value": o["value"], "accession": o["accession"]})
+    sources = Sources(
+        company,
+        filings,
+        facts,
+        paragraphs,
+        {p["id"]: p for p in (valuation or {}).get("prices", [])},
+        {r["id"]: r for r in (valuation or {}).get("rows", [])},
+    )
+    state_name, tone = STATES.get(checks["state"], (checks["state"], "muted"))
+    period = f"研究区间 {spec.start} 至 {spec.as_of}" if spec.start else f"截止日 {spec.as_of}"
+    ticker = (valuation or {}).get("ticker")
+    head = (
+        f"<header><h1>{esc(company)}</h1><div class=\"meta\"><span class=\"tag {tone}\">{esc(state_name)}</span>"
+        + (f"<span>{esc(ticker)}</span>" if ticker else "")
+        + f"<span>CIK {esc(spec.cik)}</span><span>{esc(period)}</span><span>数据来源：SEC EDGAR 申报文件</span></div>"
+        + kpis(rows, valuation)
+        + "</header>"
+    )
+    gaps = [gap_text(g) for g in checks["gaps"]]
+    callout = '<div class="callout"><b>阅读前请注意</b><ul>' + "".join(f"<li>{esc(g)}</li>" for g in gaps) + "</ul></div>" if gaps else ""
+    body = ""
+    if judgments is not None:
+        body += render_judgments(judgments, sources)
+    for key, title in SECTION_TITLES:
+        claims = analysis.get(key)
+        if key == "changes":
+            if comparison is None and not claims:
+                continue
+            inner = render_claims(claims or [], sources) if claims else ""
+            if comparison is not None:
+                inner += render_comparison(comparison)
+            body += _section(title, key, inner)
+        elif key == "peers":
+            if not peers:
+                continue
+            body += _section(title, key, (render_claims(claims, sources) if claims else "") + render_peer_table(peers, sources))
+        elif key == "valuation":
+            if not valuation:
+                continue
+            body += _section(title, "valuation", (render_claims(claims, sources) if claims else "") + render_valuation_table(valuation, sources))
+        else:
+            body += _section(title, key, render_claims(claims or [], sources))
+    body += render_annual(rows, observations, sources)
+    body += render_quarters(quarters, sources)
+    if gaps:
+        body += _section("资料缺口", "gaps", '<ul class="plain">' + "".join(f"<li>{esc(g)}</li>" for g in gaps) + "</ul>")
+    body += sources.source_list([s["id"] for s in sources_list])
+    return (
+        '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+        f"<title>{esc(company)} · 公司研究</title><style>{STYLE}</style></head><body><main>{head}{callout}{body}</main></body></html>"
+    )
