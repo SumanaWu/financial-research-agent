@@ -52,3 +52,19 @@ def test_an_earnings_release_keeps_prose_and_drops_table_rows() -> None:
     sections = split_sections(blocks, "8-K")
     assert [p["text"][:7] for p in sections["press"]] == ["Revenue"]
     assert sections["press"][0]["heading"] == "Apple reports second quarter results"
+
+
+def test_sec_responses_are_shared_across_researches_and_refetched_when_stale(tmp_path, monkeypatch) -> None:
+    from src.company_research import cli
+
+    calls = []
+    monkeypatch.setattr(cli, "get_json", lambda url, identity: calls.append(url) or {"url": url})
+    cache = cli.sec_cache_dir(tmp_path / "research" / "thread-a")
+    assert cache == tmp_path / "research" / ".cache"
+    cutoff = datetime(2024, 12, 31, tzinfo=UTC)
+    first, hit = cli.cached_json("u", "id", cache, "facts.json", cutoff)
+    again, hit_again = cli.cached_json("u", "id", cache, "facts.json", cutoff)
+    assert (hit, hit_again, again, len(calls)) == (False, True, first, 1)
+    # A cutoff after the cached copy was fetched needs filings the copy may lack.
+    cli.cached_json("u", "id", cache, "facts.json", datetime(2999, 1, 1, tzinfo=UTC))
+    assert len(calls) == 2

@@ -44,6 +44,8 @@ MAX_FILING_BYTES = 20_000_000
 _MIN_INTERVAL = 0.15
 _rate_lock = threading.Lock()
 _last_request = [0.0]
+# Peers are collected by parallel processes; they share one pace through this file.
+_shared_pace = [None]
 # Subdirectories whose files are sealed into the manifest alongside top-level files.
 SEALED_DIRS = ("raw", "evidence", "analysis")
 UNSEALED = {"manifest.json", "scope.json", "progress.json"}
@@ -56,6 +58,23 @@ def _check_identity(identity):
 
 def _throttle():
     with _rate_lock:
+        if _shared_pace[0] is not None:
+            try:
+                import fcntl
+
+                with open(_shared_pace[0], "a+") as handle:
+                    fcntl.flock(handle, fcntl.LOCK_EX)
+                    handle.seek(0)
+                    last = float(handle.read() or 0)
+                    wait = last + _MIN_INTERVAL - time.time()
+                    if wait > 0:
+                        time.sleep(min(wait, 1.0))
+                    handle.seek(0)
+                    handle.truncate()
+                    handle.write(repr(time.time()))
+                return
+            except (OSError, ValueError, ImportError):
+                pass
         wait = _last_request[0] + _MIN_INTERVAL - time.monotonic()
         if wait > 0:
             time.sleep(wait)
@@ -83,6 +102,39 @@ def fetch(url, identity, *, limit=None, attempts=4):
 
 def get_json(url, identity):
     return json.loads(fetch(url, identity))
+
+
+def sec_cache_dir(root):
+    """research/.cache: SEC responses shared by every research in the workspace."""
+    for folder in [root, *root.parents]:
+        if folder.name == "research":
+            return folder / ".cache"
+    return None
+
+
+def cached_json(url, identity, cache, name, cutoff_at):
+    """GET ``url`` through the workspace cache. A cached copy fetched after the
+    cutoff already holds every filing accepted before it, and facts are chosen
+    by acceptance time, so it gives the same snapshot; an older copy is refetched."""
+    if cache is not None:
+        path, meta = cache / name, cache / (name + ".meta")
+        try:
+            fetched = datetime.fromisoformat(json.loads(meta.read_text())["fetched_at"])
+            if fetched >= cutoff_at:
+                return json.loads(path.read_text()), True
+        except (OSError, ValueError, KeyError):
+            pass
+    data = get_json(url, identity)
+    if cache is not None:
+        try:
+            cache.mkdir(parents=True, exist_ok=True)
+            for target, body in ((path, data), (meta, {"fetched_at": datetime.now(UTC).isoformat(), "url": url})):
+                temporary = target.with_suffix(target.suffix + f".{os.getpid()}.tmp")
+                temporary.write_text(json.dumps(body))
+                temporary.replace(target)
+        except OSError:
+            pass
+    return data, False
 
 
 def file_sha256(path):
@@ -128,26 +180,37 @@ def collect(spec, root, identity, *, documents=True):
     request = spec.model_dump(mode="json")
     raw = root / "raw"
     raw.mkdir(exist_ok=True)
-    submissions = get_json(
-        f"https://data.sec.gov/submissions/CIK{spec.cik}.json", identity
+    cache = sec_cache_dir(root)
+    if cache is not None:
+        try:
+            cache.mkdir(parents=True, exist_ok=True)
+            _shared_pace[0] = cache / "pace"
+        except OSError:
+            pass
+    cache = cache / spec.cik if cache is not None else None
+    hits = []
+    submissions, hit = cached_json(
+        f"https://data.sec.gov/submissions/CIK{spec.cik}.json", identity, cache, "submissions.json", spec.cutoff_at
     )
+    hits.append(hit)
     write(raw / "submissions.json", submissions)
     recent = submissions["filings"]["recent"]
     tables = [recent]
     for item in submissions["filings"].get("files", []):
         if item.get("filingFrom", "") <= spec.as_of.isoformat():
-            time.sleep(0.25)
-            table = get_json(
-                "https://data.sec.gov/submissions/" + item["name"], identity
+            table, hit = cached_json(
+                "https://data.sec.gov/submissions/" + item["name"], identity, cache, item["name"], spec.cutoff_at
             )
+            hits.append(hit)
             write(raw / item["name"], table)
             tables.append(table)
     filings = [
         dict(zip(table, values)) for table in tables for values in zip(*table.values())
     ]
-    facts = get_json(
-        f"https://data.sec.gov/api/xbrl/companyfacts/CIK{spec.cik}.json", identity
+    facts, hit = cached_json(
+        f"https://data.sec.gov/api/xbrl/companyfacts/CIK{spec.cik}.json", identity, cache, "companyfacts.json", spec.cutoff_at
     )
+    hits.append(hit)
     write(raw / "companyfacts.json", facts)
     observations = select_facts(facts, filings, cutoff(spec))
     periods = annual_periods(observations, spec.start)
@@ -190,6 +253,7 @@ def collect(spec, root, identity, *, documents=True):
         root / "snapshot.json",
         {
             "fetched_at": datetime.now(UTC).isoformat(),
+            "sec_cache": "hit" if all(hits) else "partial" if any(hits) else "miss",
             "company": submissions.get("name"),
             "sic": submissions.get("sic"),
             "sic_description": submissions.get("sicDescription"),
@@ -200,6 +264,7 @@ def collect(spec, root, identity, *, documents=True):
     return {
         "action": "collect",
         "cached": False,
+        "sec_cache": "hit" if all(hits) else "partial" if any(hits) else "miss",
         "company": submissions.get("name"),
         "sources": len(sources),
         "observations": len(observations),
