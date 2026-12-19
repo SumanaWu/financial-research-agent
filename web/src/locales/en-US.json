@@ -48,7 +48,23 @@
       "focusPlaceholder": "e.g. can services growth last",
       "startReview": "Start review",
       "identityInherited": "Using the previous version's SEC identity",
-      "openingMessage": "Run company-research for {{company}} as of {{date}}."
+      "openingMessage": "Run company-research for {{company}} as of {{date}}.",
+      "openingMessageRange": "Run company-research for {{company}} over {{start}} to {{date}}.",
+      "range": {
+        "label": "Research range",
+        "default": "Default",
+        "1y": "1 year",
+        "2y": "2 years",
+        "3y": "3 years",
+        "5y": "5 years",
+        "custom": "Custom",
+        "start": "Start date",
+        "defaultHint": "By default the research covers about two years before the as-of date: the last 8 fiscal quarters and the last 3 fiscal years, as before.",
+        "span": "Researching {{start}} to {{end}}: about {{quarters}} fiscal quarters and {{years}} fiscal years (periods ending inside the range; the company's own fiscal calendar decides).",
+        "order": "The start date must be before the as-of date.",
+        "short": "The range must span at least one year.",
+        "long": "The range can span at most ten years."
+      }
     },
     "step": {
       "collect": "Collect",
@@ -95,7 +111,9 @@
       "calculationMismatch": "Recomputed metrics differ from the delivered ones.",
       "balanceMismatch": "The balance sheet for {{period}} does not balance.",
       "badSource": "Cites an invalid or post-cutoff source: {{id}}",
-      "badAnalysis": "The “{{section}}” analysis has a format or citation problem."
+      "badAnalysis": "The “{{section}}” analysis has a format or citation problem.",
+      "fewYearsRange": "Fewer than two fiscal years in the research range, so annual growth cannot be calculated.",
+      "quarterStart": "Quarterly data only starts at {{date}}, later than the chosen research start."
     },
     "compare": {
       "since": "Compared with the {{date}} version:",
@@ -147,7 +165,9 @@
       "assets": "Total assets",
       "liabilities": "Total liabilities",
       "equity": "Shareholders' equity"
-    }
+    },
+    "rangeText": "{{start}} – {{end}}",
+    "range": "Range {{start}} – {{end}}"
   },
   "common": {
     "submit": "Submit",

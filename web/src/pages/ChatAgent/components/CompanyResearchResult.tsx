@@ -280,7 +280,7 @@ function VersionMenu({ threadId, current }: { threadId: string; current?: number
         <DropdownMenuLabel>{t('companyResearch.versions')}</DropdownMenuLabel>
         {list.map(v => (
           <DropdownMenuItem key={v.thread_id} disabled={v.thread_id === threadId} onSelect={() => navigate(`/chat/t/${v.thread_id}`)}>
-            v{v.version} · {v.as_of}{v.status === 'running' ? ` · ${t('companyResearch.running')}` : ''}
+            v{v.version} · {v.start ? t('companyResearch.rangeText', { start: v.start, end: v.as_of }) : v.as_of}{v.status === 'running' ? ` · ${t('companyResearch.running')}` : ''}
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>
@@ -351,7 +351,9 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
             <span className={cn('rounded-full px-2 py-0.5 text-xs font-medium', STATE_TONE[data.state])} data-testid="research-state">{t(`companyResearch.${data.state}`)}</span>
           </div>
           <p className="mt-0.5 text-xs text-(--color-text-tertiary)">
-            {t('companyResearch.asOf', { date: data.spec.as_of })} · CIK {data.spec.cik}
+            {data.spec.start
+              ? t('companyResearch.range', { start: data.spec.start, end: data.spec.as_of })
+              : t('companyResearch.asOf', { date: data.spec.as_of })} · CIK {data.spec.cik}
             {data.base_thread_id ? ` · ${t('companyResearch.reviewOf', { version: Math.max(1, (data.version ?? 2) - 1) })}` : ''}
           </p>
         </div>
@@ -414,7 +416,7 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
           <CompanyResearchDialog
             workspaceId={workspaceId}
             onOpenChange={setReviewing}
-            base={{ threadId, asOf: data.spec.as_of, company: { cik: data.spec.cik, name: title, ticker: '' } }}
+            base={{ threadId, asOf: data.spec.as_of, start: data.spec.start ?? null, company: { cik: data.spec.cik, name: title, ticker: '' } }}
           />
         )}
       </Dialog>

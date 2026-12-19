@@ -24,8 +24,37 @@ function todayInNewYork() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 }
 
+/** A date `years` before an ISO day; 29 February falls back to the 28th. */
+export function yearsBefore(day: string, years: number): string {
+  const [y, m, d] = day.split('-').map(Number);
+  const target = new Date(Date.UTC(y - years, m - 1, d));
+  if (target.getUTCMonth() !== m - 1) target.setUTCDate(0);
+  return target.toISOString().slice(0, 10);
+}
+
+/** Rough calendar span of a range, for the hint under the dates. */
+export function rangeSpan(start: string, end: string): { quarters: number; years: number } {
+  const [sy, sm, sd] = start.split('-').map(Number);
+  const [ey, em, ed] = end.split('-').map(Number);
+  const months = (ey - sy) * 12 + (em - sm) + (ed >= sd ? 0 : -1);
+  return { quarters: Math.max(0, Math.floor((months + 1) / 3)), years: Math.max(0, Math.floor((months + 1) / 12)) };
+}
+
+export const RANGE_PRESETS = ['default', '1y', '2y', '3y', '5y', 'custom'] as const;
+export type RangePreset = typeof RANGE_PRESETS[number];
+const PRESET_YEARS: Partial<Record<RangePreset, number>> = { '1y': 1, '2y': 2, '3y': 3, '5y': 5 };
+
+/** Why a chosen range cannot be used, or null. Mirrors the server's 1–10 year rule. */
+export function rangeProblem(start: string, asOf: string): 'order' | 'short' | 'long' | null {
+  if (!start) return null;
+  if (start >= asOf) return 'order';
+  if (start > yearsBefore(asOf, 1)) return 'short';
+  if (start < yearsBefore(asOf, 10)) return 'long';
+  return null;
+}
+
 /** The version a review starts from: same company, later cutoff. */
-export interface ResearchBase { threadId: string; company: ResearchCompany; asOf: string }
+export interface ResearchBase { threadId: string; company: ResearchCompany; asOf: string; start?: string | null }
 
 interface DialogProps {
   workspaceId: string;
@@ -41,16 +70,37 @@ export function CompanyResearchDialog({ workspaceId, onOpenChange, base }: Dialo
   const ids = useId();
   const [symbol, setSymbol] = useState('');
   const [asOf, setAsOf] = useState(todayInNewYork);
+  // No start means the original window: the last 8 fiscal quarters (about two years).
+  const [preset, setPreset] = useState<RangePreset>(() => (base?.start ? 'custom' : 'default'));
+  const [rangeStart, setRangeStart] = useState(() => base?.start ?? '');
   const [focus, setFocus] = useState('');
   const [identity, setIdentity] = useState(readIdentity);
   // A review inherits the base version's identity on the server, so it never has to ask.
   const [editingIdentity, setEditingIdentity] = useState(() => !base && !readIdentity());
   const [candidate, setCandidate] = useState<ResearchCompany | null>(base?.company ?? null);
   const [busy, setBusy] = useState<'resolve' | 'start' | null>(null);
-  const [error, setError] = useState<{ field: 'symbol' | 'date' | 'identity' | 'form'; text: string } | null>(null);
+  const [error, setError] = useState<{ field: 'symbol' | 'date' | 'range' | 'identity' | 'form'; text: string } | null>(null);
 
   const identityValid = identity.trim().length >= 3 && identity.includes('@');
   const dateValid = !base || asOf > base.asOf;
+  const problem = rangeProblem(rangeStart, asOf);
+  const span = rangeStart && !problem ? rangeSpan(rangeStart, asOf) : null;
+
+  const choosePreset = (next: RangePreset) => {
+    setPreset(next);
+    setError(null);
+    const years = PRESET_YEARS[next];
+    if (next === 'default') setRangeStart('');
+    else if (years) setRangeStart(yearsBefore(asOf, years));
+    else if (!rangeStart) setRangeStart(yearsBefore(asOf, 2));
+  };
+
+  const changeAsOf = (value: string) => {
+    setAsOf(value);
+    setError(null);
+    const years = PRESET_YEARS[preset];
+    if (years && value) setRangeStart(yearsBefore(value, years));
+  };
 
   const resolve = async () => {
     if (!symbol.trim()) { setError({ field: 'symbol', text: t('companyResearch.form.symbolRequired') }); return; }
@@ -69,23 +119,27 @@ export function CompanyResearchDialog({ workspaceId, onOpenChange, base }: Dialo
   const start = async () => {
     if (!candidate) return;
     if (!dateValid) { setError({ field: 'date', text: t('companyResearch.form.dateAfterBase', { date: base?.asOf }) }); return; }
+    if (problem) { setError({ field: 'range', text: t(`companyResearch.form.range.${problem}`) }); return; }
     if (!identityValid && !base) { setEditingIdentity(true); setError({ field: 'identity', text: t('companyResearch.form.identityRequired') }); return; }
     setBusy('start'); setError(null);
     try {
       if (identityValid) rememberIdentity(identity.trim());
-      const spec = { cik: candidate.cik, as_of: asOf, focus: focus.trim() };
+      const spec = { cik: candidate.cik, as_of: asOf, focus: focus.trim(), ...(rangeStart ? { start: rangeStart } : {}) };
+      const period = rangeStart ? t('companyResearch.rangeText', { start: rangeStart, end: asOf }) : asOf;
       const short = candidate.ticker || candidate.name;
       const named = candidate.ticker ? `${candidate.name} (${candidate.ticker}, CIK ${candidate.cik})` : `${candidate.name} (CIK ${candidate.cik})`;
       const thread = await createThreadWithTitle({
         workspaceId,
         firstQuery: '',
-        title: `${short} · ${asOf}${base ? ` · ${t('companyResearch.review')}` : ''}`,
+        title: `${short} · ${period}${base ? ` · ${t('companyResearch.review')}` : ''}`,
         companyResearch: spec,
         ...(identityValid ? { companyResearchIdentity: identity.trim() } : {}),
         ...(base ? { companyResearchBase: base.threadId } : {}),
       });
       onOpenChange(false);
-      navigate(`/chat/t/${thread.thread_id}`, { state: { workspaceId, skills: ['company-research'], initialMessage: t('companyResearch.form.openingMessage', { company: named, date: asOf }) } });
+      navigate(`/chat/t/${thread.thread_id}`, { state: { workspaceId, skills: ['company-research'], initialMessage: rangeStart
+        ? t('companyResearch.form.openingMessageRange', { company: named, start: rangeStart, date: asOf })
+        : t('companyResearch.form.openingMessage', { company: named, date: asOf }) } });
     } catch (err) {
       setError({ field: 'form', text: err instanceof Error ? err.message : String(err) });
     } finally { setBusy(null); }
@@ -96,7 +150,7 @@ export function CompanyResearchDialog({ workspaceId, onOpenChange, base }: Dialo
     void (candidate ? start() : resolve());
   };
 
-  const fieldError = (field: 'symbol' | 'date' | 'identity') => error?.field === field
+  const fieldError = (field: 'symbol' | 'date' | 'range' | 'identity') => error?.field === field
     ? <p id={`${ids}-${field}-error`} role="alert" className="text-xs font-normal text-(--color-loss)">{error.text}</p>
     : null;
 
@@ -139,11 +193,55 @@ export function CompanyResearchDialog({ workspaceId, onOpenChange, base }: Dialo
             value={asOf}
             min={base?.asOf}
             aria-invalid={error?.field === 'date'}
-            onChange={e => { setAsOf(e.target.value); setError(null); }}
+            onChange={e => changeAsOf(e.target.value)}
           />
           <span className="text-xs font-normal text-(--color-text-tertiary)">{t('companyResearch.form.dateHint')}</span>
           {fieldError('date')}
         </label>
+        <fieldset className="grid gap-1.5" data-testid="research-range">
+          <legend className="mb-1.5 text-sm font-medium text-(--color-text-secondary)">{t('companyResearch.form.range.label')}</legend>
+          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={t('companyResearch.form.range.label')}>
+            {RANGE_PRESETS.map(item => (
+              <button
+                key={item}
+                type="button"
+                role="radio"
+                aria-checked={preset === item}
+                onClick={() => choosePreset(item)}
+                className={cn(
+                  'rounded-full border px-2.5 py-0.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  preset === item
+                    ? 'border-(--color-accent-primary) bg-(--color-accent-soft) text-(--color-text-primary)'
+                    : 'border-(--color-border-subtle) text-(--color-text-tertiary) hover:text-(--color-text-secondary)',
+                )}
+              >
+                {t(`companyResearch.form.range.${item}`)}
+              </button>
+            ))}
+          </div>
+          {preset !== 'default' && (
+            <label className="grid gap-1 text-xs font-normal text-(--color-text-tertiary)">
+              {t('companyResearch.form.range.start')}
+              <Input
+                type="date"
+                value={rangeStart}
+                max={asOf}
+                aria-invalid={error?.field === 'range'}
+                aria-describedby={error?.field === 'range' ? `${ids}-range-error` : undefined}
+                onChange={e => { setRangeStart(e.target.value); setPreset('custom'); setError(null); }}
+              />
+            </label>
+          )}
+          <span className="text-xs font-normal text-(--color-text-tertiary)" data-testid="research-range-hint">
+            {span
+              ? t('companyResearch.form.range.span', { start: rangeStart, end: asOf, quarters: span.quarters, years: span.years })
+              : t('companyResearch.form.range.defaultHint')}
+          </span>
+          {problem && error?.field !== 'range' && (
+            <p className="text-xs font-normal text-(--color-loss)">{t(`companyResearch.form.range.${problem}`)}</p>
+          )}
+          {fieldError('range')}
+        </fieldset>
         <label className={LABEL}>
           {t('companyResearch.focus')}
           <Textarea rows={2} value={focus} maxLength={2000} placeholder={t('companyResearch.form.focusPlaceholder')} onChange={e => setFocus(e.target.value)} />

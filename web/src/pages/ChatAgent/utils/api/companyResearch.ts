@@ -66,7 +66,7 @@ export interface ResearchComparison {
 export interface ResearchDelivery {
   state: ResearchState;
   root: string;
-  spec: { cik: string; as_of: string; focus?: string };
+  spec: { cik: string; as_of: string; start?: string | null; focus?: string };
   company?: string | null;
   gaps?: string[];
   errors?: string[];
@@ -83,6 +83,7 @@ export interface ResearchVersion {
   thread_id: string;
   title?: string | null;
   as_of: string | null;
+  start?: string | null;
   version: number;
   base_thread_id?: string | null;
   created_at?: string | null;
