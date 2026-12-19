@@ -90,3 +90,18 @@ def test_bank_capex_gaps_fold_into_the_financial_note() -> None:
     assert "2024-12-31:capex" not in out["gaps"] and "2024-12-31:equity" in out["gaps"]
     assert FINANCIAL_GAP in out["gaps"]
     assert not any(g.startswith("Quarterly values unavailable") for g in out["gaps"])
+
+
+def test_minority_interest_closes_the_balance_sheet() -> None:
+    from src.company_research.core import calculate, validate_bundle, ResearchRequest
+
+    def fact(metric, value, tag):
+        return {"metric": metric, "value": value, "unit": "USD", "start": None, "end": "2024-12-28", "tag": tag,
+                "accession": "0000077476-25-000007", "published_at": "2025-02-03T16:00:00-05:00",
+                "source_id": f"0000077476-25-000007:{tag}:2024-12-28"}
+
+    observations = [fact("assets", 1000, "Assets"), fact("liabilities", 800, "Liabilities"),
+                    fact("equity", 190, "StockholdersEquity"), fact("noncontrolling_interest", 10, "MinorityInterest")]
+    spec = ResearchRequest(cik="77476", as_of="2025-06-30")
+    out = validate_bundle(spec, observations, calculate(observations))
+    assert not any(e.startswith("balance_sheet_mismatch") for e in out["errors"])

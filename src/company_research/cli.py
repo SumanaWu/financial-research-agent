@@ -637,7 +637,8 @@ def build(root, *, preserve_workbook=False):
             overview.append(["Research range", f"{spec.start} – {spec.as_of}"])
         overview.append(["Delivery", checks["state"]])
         financials = wb.create_sheet("Financials")
-        financials.append(["Period", *fields[:7]])
+        # Column I: minority interest, which the balance check counts with equity.
+        financials.append(["Period", *fields[:7], "noncontrolling_interest"])
         metrics = wb.create_sheet("Metrics")
         metrics.append(
             [
@@ -669,7 +670,7 @@ def build(root, *, preserve_workbook=False):
         for gap in checks["gaps"]:
             overview.append(["Data gap", gap])
         for i, row in enumerate(all_rows, 2):
-            financials.append([row["period"], *(row.get(k) for k in fields[:7])])
+            financials.append([row["period"], *(row.get(k) for k in fields[:7]), row.get("noncontrolling_interest")])
             metrics.append(
                 [
                     row["period"],
@@ -737,7 +738,7 @@ def build(root, *, preserve_workbook=False):
             ws.append(
                 [
                     "Balance sheet " + row["period"],
-                    f'=IF(COUNT(Financials!D{i}:F{i})=3,Financials!D{i}-Financials!E{i}-Financials!F{i},"" )',
+                    f'=IF(COUNT(Financials!D{i}:F{i})=3,Financials!D{i}-Financials!E{i}-Financials!F{i}-N(Financials!I{i}),"" )',
                     f'=IF(B{check_row}="","MISSING",IF(ABS(B{check_row})<=MAX(1,ABS(Financials!D{i})*0.000001),"OK","FAIL"))',
                 ]
             )

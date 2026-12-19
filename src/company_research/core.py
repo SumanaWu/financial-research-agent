@@ -136,7 +136,11 @@ TAGS = {
 # Some companies (Coca-Cola among them) never tag total liabilities; it is then
 # total liabilities and equity minus equity, from the same filing.
 LSE_TAG = "LiabilitiesAndStockholdersEquity"
-_SELECT_TAGS = {**TAGS, "_lse": [LSE_TAG]}
+# Equity attributable to the parent leaves out minority holders, so assets
+# balance against liabilities, equity and this.
+NCI_TAG = "MinorityInterest"
+_SELECT_TAGS = {**TAGS, "_lse": [LSE_TAG], "noncontrolling_interest": [NCI_TAG]}
+_INSTANT = ("assets", "liabilities", "equity", "_lse", "noncontrolling_interest")
 
 
 def _derive_liabilities(result):
@@ -144,10 +148,12 @@ def _derive_liabilities(result):
     totals = {r["end"]: r for r in result if r["metric"] == "_lse"}
     result = [r for r in result if r["metric"] != "_lse"]
     tagged = {r["end"] for r in result if r["metric"] == "liabilities"}
+    derived = set()
     for equity in [r for r in result if r["metric"] == "equity"]:
         total = totals.get(equity["end"])
         if equity["end"] in tagged or not total or total["accession"] != equity["accession"]:
             continue
+        derived.add(equity["end"])
         result.append(
             {
                 **total,
@@ -156,7 +162,8 @@ def _derive_liabilities(result):
                 "derived": f"{LSE_TAG} − {equity['tag']}",
             }
         )
-    return result
+    # A derived liabilities figure already holds the minority interest.
+    return [r for r in result if not (r["metric"] == "noncontrolling_interest" and r["end"] in derived)]
 
 
 def select_facts(companyfacts, filings, end, *, annual=True):
@@ -198,7 +205,7 @@ def select_facts(companyfacts, filings, end, *, annual=True):
                     ("10-K", "10-K/A") if annual else ("10-Q", "10-Q/A")
                 ):
                     continue
-                if metric in ("assets", "liabilities", "equity", "_lse"):
+                if metric in _INSTANT:
                     if fact.get("start"):
                         continue
                     # Do not mix quarterly instants into annual comparison columns.
@@ -300,7 +307,7 @@ def validate_bundle(spec, observations, rows):
         errors.append("calculation_mismatch")
     for row in rows:
         if all(k in row for k in ("assets", "liabilities", "equity")):
-            delta = abs(row["assets"] - row["liabilities"] - row["equity"])
+            delta = abs(row["assets"] - row["liabilities"] - row["equity"] - row.get("noncontrolling_interest", 0))
             if delta > max(1, abs(row["assets"]) * 1e-6):
                 errors.append("balance_sheet_mismatch:" + row["period"])
     gaps = [
