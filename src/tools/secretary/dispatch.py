@@ -135,10 +135,40 @@ async def _unreachable_computer(workspace_id: str) -> str | None:
     return f'computer "{name}"' if name else "a computer of the user's own"
 
 
-def _research_title(spec: dict) -> str:
+def _research_title(spec: dict, tickers: dict[str, str] | None = None) -> str:
+    """The thread's title as the research form writes it: tickers when SEC
+    names them (``AAPL vs MSFT, GOOGL · period``), else the CIK."""
+    tickers = tickers or {}
+
+    def name(cik: str) -> str:
+        return tickers.get(str(cik).zfill(10)) or f"CIK {cik}"
+
     period = f"{spec['start']} 至 {spec['as_of']}" if spec.get("start") else str(spec["as_of"])
-    peers = f" vs {len(spec['peers'])} 家同业" if spec.get("peers") else ""
-    return f"CIK {spec['cik']}{peers} · {period}"
+    peers = f" vs {', '.join(name(p) for p in spec['peers'])}" if spec.get("peers") else ""
+    return f"{name(spec['cik'])}{peers} · {period}"
+
+
+async def _sec_tickers(identity: str, ciks: list[str]) -> dict[str, str]:
+    """CIK → ticker from SEC's current mapping; empty when SEC can't be read
+    (the title then falls back to the CIK)."""
+    import asyncio
+
+    from src.company_research.cli import get_json
+
+    try:
+        data = await asyncio.to_thread(
+            get_json, "https://www.sec.gov/files/company_tickers.json", identity
+        )
+    except Exception as e:
+        logger.warning(f"SEC ticker lookup failed: {e}")
+        return {}
+    wanted = {str(c).zfill(10) for c in ciks}
+    found: dict[str, str] = {}
+    for row in data.values():
+        cik = str(row.get("cik_str", "")).zfill(10)
+        if cik in wanted and cik not in found:
+            found[cik] = row.get("ticker", "")
+    return found
 
 
 async def _research_metadata(company_research: dict, user_id: str) -> tuple[dict | None, str | None]:
@@ -352,7 +382,13 @@ async def dispatch(
                     conversation_thread_id=thread_id,
                     workspace_id=workspace_id,
                     current_status="completed",
-                    title=_research_title(spec),
+                    title=_research_title(
+                        spec,
+                        await _sec_tickers(
+                            research_metadata["company_research_identity"],
+                            [spec["cik"], *spec.get("peers", [])],
+                        ),
+                    ),
                     metadata=research_metadata,
                     platform="web",
                 )

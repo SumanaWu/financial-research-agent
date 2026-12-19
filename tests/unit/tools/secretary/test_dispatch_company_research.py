@@ -37,6 +37,9 @@ async def _delegate(args: dict, identity: str | None = "Tester t@example.org"):
     ), patch(
         "src.server.database.conversation.threads_read.latest_research_identity",
         AsyncMock(return_value=identity),
+    ), patch(
+        "src.tools.secretary.dispatch._sec_tickers",
+        AsyncMock(return_value={"0000019617": "JPM"}),
     ), patch("src.server.database.conversation.create_thread", created), patch(
         "aiohttp.ClientSession", return_value=FakeSession(FakeResp())
     ):
@@ -82,3 +85,13 @@ async def test_a_bad_scope_is_refused_before_anything_runs():
     )
     assert "not a valid scope" in json.dumps(payload)
     created.assert_not_awaited()
+
+
+def test_hand_off_title_names_tickers_and_falls_back_to_cik():
+    from src.tools.secretary.dispatch import _research_title
+
+    spec = {"cik": "19617", "as_of": "2025-06-30", "start": None, "peers": ["70858", "72971"]}
+    assert _research_title(spec, {"0000019617": "JPM", "0000070858": "BAC"}) == (
+        "JPM vs BAC, CIK 72971 · 2025-06-30"
+    )
+    assert _research_title({"cik": "19617", "as_of": "2025-06-30"}) == "CIK 19617 · 2025-06-30"
