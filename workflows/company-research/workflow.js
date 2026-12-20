@@ -143,6 +143,37 @@ units.forEach((unit, i) => {
   unit.open = (drafts[i] && [...(drafts[i].open_questions || []), ...(drafts[i].needs || [])]) || []
 })
 
+// 2. A writer that said what it lacks gets the folder's other evidence for it and one more try.
+const supplemented = []
+const wanting = units.filter((unit, i) => drafts[i] && unit.kind !== 'reviews' &&
+  (((drafts[i].needs || []).length) || drafts[i].status === 'blocked'))
+await parallel(wanting.map((unit) => async () => {
+  const draft = drafts[units.indexOf(unit)]
+  const needs = ((draft.needs || []).length ? draft.needs : (draft.open_questions || [])).slice(0, 6)
+  if (!needs.length) return
+  const extra = await research('supplement', { task: unit.key, needs }).catch((e) => {
+    log(`${unit.key}: supplement failed (${String(e && e.message || e)})`)
+    return null
+  })
+  if (!extra || !extra.paragraphs) {
+    supplemented.push({ section: unit.key, needs, paragraphs: 0, rewritten: false })
+    return
+  }
+  const write = unit.write
+  unit.write = () => `${write()}\n${extra.text}`
+  unit.brief = `${unit.brief}\n${extra.text}`
+  const again = await agent(
+    `${unit.write()}\n## 你上一稿说缺少\n${JSON.stringify(needs)}\nThe supplement above is what the research folder holds for that. Write the part again, complete, using it; whatever is still missing goes in open_questions.`,
+    { agentType: unit.agentType, label: `${unit.label} (supplemented)`, schema: schemaOf[unit.kind], timeout: TIMEOUT.write },
+  ).catch(() => null)
+  const items = itemsOf(unit, again)
+  if (items) {
+    unit.items = items
+    unit.open = [...(again.open_questions || []), ...(again.needs || [])]
+  }
+  supplemented.push({ section: unit.key, needs, paragraphs: extra.paragraphs, rewritten: Boolean(items) })
+}))
+
 // The drafts as finalize and the program check read them.
 const payload = () => {
   const analysis = {}
@@ -177,7 +208,7 @@ const verify = (unit, issues, round) => twice(() => agent(
 phase('Check and verify')
 const firstCheck = await research('check', payload())
 const verdicts = await parallel(units.map((unit) => () => unit.items ? verify(unit, programIssues(firstCheck, unit), 1) : Promise.resolve(null)))
-const quality = { first_issues: 0, program_issues: 0, verifier_issues: 0, revised: [], removed: [], unchecked: [], open_questions: {} }
+const quality = { supplemented, first_issues: 0, program_issues: 0, verifier_issues: 0, revised: [], removed: [], unchecked: [], open_questions: {} }
 units.forEach((unit, i) => {
   const fromProgram = programIssues(firstCheck, unit)
   const fromVerifier = (verdicts[i] && verdicts[i].issues) || []
@@ -256,8 +287,12 @@ quality.uncovered = Object.fromEntries(units.filter((u) => u.uncovered && u.unco
 
 phase('Seal delivery')
 const sealed = await research('finalize', { analysis, judgments: finalDraft.judgments, quality })
+// What the main agent reports from, without opening files.
 return {
   status: sealed.state,
+  root,
+  files: ['report.html', 'research.xlsx', 'quality.json'].map((name) => `${root}/${name}`),
+  supplemented: supplemented.map((s) => s.section),
   errors: sealed.errors,
   gaps: sealed.gaps,
   claims: sealed.claims,

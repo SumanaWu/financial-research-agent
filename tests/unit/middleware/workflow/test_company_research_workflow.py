@@ -295,3 +295,38 @@ async def test_without_the_valuation_analyst_the_sec_analyst_writes_valuation() 
     await _run(host)
     assert "valuation" in final(host)["analysis"]
     assert host.opts["Valuation"]["agentType"] == "sec-analyst"
+
+
+class NeedyHost(Host):
+    """The trends writer says what it lacks on its first draft."""
+
+    async def agent(self, prompt: str, opts: dict[str, Any]) -> Any:
+        if opts["label"] == "Financial trends":
+            self.labels.append(opts["label"])
+            self.prompts[opts["label"]] = prompt
+            self.opts[opts["label"]] = opts
+            return {"status": "partial", "claims": [{"text": "half", "sources": ["a"]}], "open_questions": [], "needs": ["2023 segment revenue"]}
+        return await super().agent(prompt, opts)
+
+    async def research(self, action: str, opts: dict[str, Any]) -> Any:
+        if action == "supplement":
+            self.calls.append((action, opts))
+            return {"task": opts["task"], "paragraphs": 2, "text": "<supplement trends>"}
+        return await super().research(action, opts)
+
+
+@pytest.mark.asyncio
+async def test_a_writer_that_names_what_it_lacks_gets_it_and_writes_again() -> None:
+    host = NeedyHost(new(), editor={"summary": [], "drop": [], "judgment_conflicts": []})
+    await _run(host)
+    asked = [opts for action, opts in host.calls if action == "supplement"]
+    assert asked == [{"task": "trends", "needs": ["2023 segment revenue"]}]
+    prompt = host.prompts["Financial trends (supplemented)"]
+    assert "<supplement trends>" in prompt and "2023 segment revenue" in prompt
+    # The verifier sees the supplement too, since the writer cited from it.
+    assert "<supplement trends>" in host.prompts["Verify Financial trends"]
+    result = final(host)
+    assert result["analysis"]["trends"][0]["text"] == "Financial trends (supplemented)"
+    assert result["quality"]["supplemented"] == [
+        {"section": "trends", "needs": ["2023 segment revenue"], "paragraphs": 2, "rewritten": True}
+    ]

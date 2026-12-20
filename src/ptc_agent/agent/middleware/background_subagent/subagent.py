@@ -38,6 +38,12 @@ from ptc_agent.agent.middleware.background_subagent.registry import (
     BackgroundTaskRegistry,
     TransportLostError,
 )
+from ptc_agent.agent.middleware.background_subagent.task_envelope import (
+    DeliverableError,
+    compose_task_prompt,
+    correction_prompt,
+    read_deliverable,
+)
 from ptc_agent.agent.middleware.background_subagent.token_forwarder import (
     _SubagentTokenForwarder,
 )
@@ -181,6 +187,12 @@ Args:
     subagent_type: Which subagent to use (e.g. "general-purpose"). Required for "init".
     action: "init" (new task, default), "update" (instruct a running task), "resume" (continue a completed or stopped task from its checkpoint, with its prior context intact)
     task_id: The target task's short alphanumeric ID. Required for "update" and "resume".
+    inputs, scope, deliverable, acceptance: Optional task form for "init".
+        inputs lists files to read first; scope says what may be used;
+        deliverable is the JSON Schema of the answer (a reply that does not
+        match is sent back once for correction, then the task fails);
+        acceptance lists checks the answer must pass. Use deliverable when
+        you will act on the answer's fields rather than read it.
 
 Returns:
     A task ID immediately, not the subagent's work. The subagent runs
@@ -602,6 +614,41 @@ def return_command_with_state_update(result: dict, tool_call_id: str) -> Command
     )
 
 
+def _final_text(result: dict) -> str:
+    """The last thing a subagent said, read as ``return_command_with_state_update`` reads it."""
+    return next(
+        (
+            message.text.rstrip()
+            for message in reversed(result.get("messages") or [])
+            if getattr(message, "type", None) == "ai" and message.text.strip()
+        ),
+        "",
+    )
+
+
+def _correction_state(
+    result: dict, reason: str | None, schema: dict[str, Any], checkpointed: bool
+) -> dict:
+    """The input that sends a subagent its one correction.
+
+    A checkpointed run picks its conversation up from the checkpoint, so it
+    gets the follow-up alone; otherwise the follow-up rides on the messages
+    it already has.
+    """
+    follow_up = HumanMessage(content=correction_prompt(reason or "unreadable", schema))
+    if checkpointed:
+        return {"messages": [follow_up]}
+    return {**result, "messages": [*result["messages"], follow_up]}
+
+
+def _require_deliverable(result: dict, schema: dict[str, Any]) -> None:
+    fits, _value, reason = read_deliverable(_final_text(result), schema)
+    if not fits:
+        raise DeliverableError(
+            f"The answer did not match the deliverable after one correction: {reason}"
+        )
+
+
 def _create_task_tool(
     *,
     subagent_graphs: dict[str, Any],
@@ -687,10 +734,39 @@ def _create_task_tool(
             str | None,
             "Task ID. Required for update and resume actions.",
         ] = None,
+        inputs: Annotated[
+            list[str] | None,
+            "Optional, init only: files the subagent should read first.",
+        ] = None,
+        scope: Annotated[
+            str | None,
+            "Optional, init only: what the subagent may and may not use.",
+        ] = None,
+        deliverable: Annotated[
+            dict[str, Any] | None,
+            "Optional, init only: JSON Schema the final answer must match. "
+            "A reply that does not match is sent back once for correction.",
+        ] = None,
+        acceptance: Annotated[
+            list[str] | None,
+            "Optional, init only: checks the answer must pass.",
+        ] = None,
         runtime: ToolRuntime = None,  # type: ignore[assignment]
     ) -> str | ToolMessage | Command:
         # Resolve subagent_type based on action
         effective_type = subagent_type
+        schema = deliverable if action == "init" else None
+        if action == "init":
+            try:
+                prompt = compose_task_prompt(
+                    prompt,
+                    inputs=inputs,
+                    scope=scope,
+                    deliverable=deliverable,
+                    acceptance=acceptance,
+                )
+            except ValueError as error:
+                return _launch_refusal(f"Error: {error}", runtime)
         if action == "update" or action == "resume":
             # For resume/follow-up, type is inferred; validate if explicitly provided
             _bg_checkpoint_ns, resume_type = _get_background_task_context()
@@ -760,6 +836,14 @@ def _create_task_tool(
             result = subagent.invoke(
                 subagent_state, _without_stream_tee(with_run_tracer(config))
             )
+            if schema is not None:
+                fits, _value, reason = read_deliverable(_final_text(result), schema)
+                if not fits:
+                    result = subagent.invoke(
+                        _correction_state(result, reason, schema, bool(config.get("configurable"))),
+                        _without_stream_tee(with_run_tracer(config)),
+                    )
+                    _require_deliverable(result, schema)
         if not runtime.tool_call_id:
             value_error_msg = "Tool call ID is required for subagent invocation"
             raise ValueError(value_error_msg)
@@ -786,10 +870,39 @@ def _create_task_tool(
             str | None,
             "Task ID. Required for update and resume actions.",
         ] = None,
+        inputs: Annotated[
+            list[str] | None,
+            "Optional, init only: files the subagent should read first.",
+        ] = None,
+        scope: Annotated[
+            str | None,
+            "Optional, init only: what the subagent may and may not use.",
+        ] = None,
+        deliverable: Annotated[
+            dict[str, Any] | None,
+            "Optional, init only: JSON Schema the final answer must match. "
+            "A reply that does not match is sent back once for correction.",
+        ] = None,
+        acceptance: Annotated[
+            list[str] | None,
+            "Optional, init only: checks the answer must pass.",
+        ] = None,
         runtime: ToolRuntime = None,  # type: ignore[assignment]
     ) -> str | ToolMessage | Command:
         # Resolve subagent_type based on action
         effective_type = subagent_type
+        schema = deliverable if action == "init" else None
+        if action == "init":
+            try:
+                prompt = compose_task_prompt(
+                    prompt,
+                    inputs=inputs,
+                    scope=scope,
+                    deliverable=deliverable,
+                    acceptance=acceptance,
+                )
+            except ValueError as error:
+                return _launch_refusal(f"Error: {error}", runtime)
 
         # Set for both init and resume of managed background tasks.
         bg_checkpoint_ns, resume_type = _get_background_task_context()
@@ -900,6 +1013,23 @@ def _create_task_tool(
                 config["callbacks"] = callbacks
 
             result = await _arun_subagent_streaming(subagent, subagent_state, config)
+
+        if schema is not None:
+            fits, _value, reason = read_deliverable(_final_text(result), schema)
+            if not fits:
+                logger.info(
+                    "Task deliverable did not match; asking for one correction",
+                    subagent_type=effective_type,
+                    reason=reason,
+                )
+                result = await _arun_subagent_streaming(
+                    subagent,
+                    _correction_state(
+                        result, reason, schema, bool(checkpointer and config)
+                    ),
+                    config,
+                )
+                _require_deliverable(result, schema)
 
         if not runtime.tool_call_id:
             value_error_msg = "Tool call ID is required for subagent invocation"

@@ -127,3 +127,23 @@ def test_finalize_writes_quality_and_the_report_explains_the_checks(tmp_path):
     assert quality["support_rate"] == 1.0 and quality["coverage_rate"] is not None
     report = (tmp_path / "report.html").read_text()
     assert "执行摘要" in report and "核对说明" in report and "坏句子" in report
+
+
+def test_supplement_brings_paragraphs_the_brief_did_not_carry(tmp_path):
+    from src.company_research.briefs import supplement
+
+    prepared(tmp_path)
+    brief = (tmp_path / "briefs" / "business.md").read_text()
+    result = supplement(tmp_path, "business", ["competition risk"])
+    assert result["paragraphs"] >= 1
+    ids = [line.split("]")[0][1:] for line in result["text"].splitlines() if line.startswith("[")]
+    assert ids and all(f"[{i}]" not in brief for i in ids)
+    assert any("competition" in line.lower() for line in result["text"].splitlines() if line.startswith("["))
+
+
+def test_supplement_says_so_when_nothing_matches(tmp_path):
+    from src.company_research.briefs import supplement
+
+    prepared(tmp_path)
+    result = supplement(tmp_path, "risks", ["zzzz unobtainium"])
+    assert result["paragraphs"] == 0 and "找不到" in result["text"]

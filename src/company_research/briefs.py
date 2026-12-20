@@ -493,3 +493,59 @@ def build_briefs(root: Path, *, sections=(), base_judgments=()) -> dict:
             summary["truncated"].append(task)
     (folder / "index.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
     return summary
+
+
+SUPPLEMENT_CHARS = 40_000
+_YEAR = re.compile(r"\b(20\d\d)\b")
+_PARA_ID = re.compile(r"\b(\d{10}-\d{2}-\d{6}#[a-z]+-p\d+)\b")
+
+
+def need_terms(needs) -> tuple[list[str], set[str], set[str]]:
+    """(words, years, paragraph IDs) a subagent's ``needs`` name."""
+    text = " ".join(str(n) for n in needs or [])
+    words = [w.lower() for w in _WORD.findall(text) if w.lower() not in _STOP]
+    return sorted(set(words)), set(_YEAR.findall(text)), set(_PARA_ID.findall(text))
+
+
+def supplement(root: Path, task: str, needs) -> dict:
+    """More evidence for a subagent that said what it lacks.
+
+    Paragraphs its brief did not carry, the ones its ``needs`` name first:
+    a paragraph ID it asks for, then paragraphs whose words or year match,
+    then what the brief left out for space. Nothing is written; the
+    workflow sends the text with the task again.
+    """
+    brief = root / "briefs" / f"{task}.md"
+    shown = set(re.findall(r"^\[([^\]]+)\]", brief.read_text(encoding="utf-8"), re.M)) if brief.exists() else set()
+    words, years, wanted = need_terms(needs)
+    filings = load_evidence(root)
+    request = _load(root, "request.json", {}) or {}
+    own = {p["id"] for p in select_paragraphs(filings, task, terms=focus_terms(request.get("focus")))} if not task.startswith("review-") else set()
+    scored = []
+    for order, filing in enumerate(filings):
+        for section in filing.get("sections") or {}:
+            for p in _paragraphs(filing, section):
+                if p["id"] in shown:
+                    continue
+                text = (p.get("heading", "") + " " + p.get("text", "")).lower()
+                score = 0
+                if p["id"] in wanted:
+                    score += 100
+                score += sum(3 for w in words if re.search(r"\b" + re.escape(w) + r"\b", text))
+                if years and any(y in (p.get("report_date") or "") or y in text for y in years):
+                    score += 1
+                if p["id"] in own:
+                    score += 1
+                if score:
+                    scored.append((-score, order, p))
+    scored.sort(key=lambda item: (item[0], item[1]))
+    kept, _left = fit([p for _, _, p in scored], SUPPLEMENT_CHARS)
+    lines = [f"# 补充证据：{TASK_TITLES.get(task, task)}", ""]
+    if not kept:
+        lines.append("研究文件夹里找不到与所缺内容相关的其他段落。仍缺的部分写进 open_questions，不要猜。")
+    for p in kept:
+        heading = f"〔{p['heading']}〕" if p.get("heading") else ""
+        lines.append(f"[{p['id']}] {p.get('form')} {p.get('report_date') or ''} {heading}{p['text']}")
+    if kept:
+        lines += ["", "以上段落 ID 都可以引用。"]
+    return {"task": task, "paragraphs": len(kept), "text": "\n".join(lines) + "\n"}

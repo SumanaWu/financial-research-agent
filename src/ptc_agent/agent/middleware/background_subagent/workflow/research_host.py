@@ -28,6 +28,7 @@ RESEARCH_ACTIONS: dict[str, int] = {
     "collect_peer": 600,
     "prepare": 600,
     "check": 180,
+    "supplement": 120,
     "finalize": 300,
 }
 # Host-only actions: read a file the program wrote, no sandbox command.
@@ -38,6 +39,8 @@ ANALYSIS_SECTIONS = _BASE + _OPTIONAL
 _BRIEF_NAME = re.compile(r"^(common|[a-z]+|review-J\d{1,3})$")
 MAX_BRIEF_CHARS = 400_000
 MAX_QUALITY_CHARS = 200_000
+MAX_NEEDS = 6
+MAX_NEED_CHARS = 300
 MAX_JUDGMENTS = 12
 MAX_CLAIMS = 60
 MAX_CLAIM_CHARS = 2000
@@ -120,6 +123,7 @@ def build_command(
     xlsx_scripts: str | None,
     base_root: str | None = None,
     cik: str | None = None,
+    task: str | None = None,
 ) -> str:
     parts = []
     if workspace:
@@ -133,6 +137,8 @@ def build_command(
         argv += ["--base-root", base_root]
     if action == "collect_peer" and cik:
         argv += ["--cik", cik]
+    if action == "supplement" and task:
+        argv += ["--task", task]
     parts.append(" ".join(shlex.quote(a) for a in argv))
     return " && ".join(parts)
 
@@ -226,6 +232,21 @@ async def run_research_action(
         if ok is False:
             raise WorkflowHostError("Could not save the quality record")
 
+    task = None
+    if action == "supplement":
+        task = str(opts.get("task") or "")
+        needs = opts.get("needs")
+        if not _BRIEF_NAME.match(task) or task == "common":
+            raise WorkflowUsageError("research('supplement', {task, needs}) needs a task brief name such as 'trends'")
+        if not isinstance(needs, list) or not needs or not all(isinstance(n, str) for n in needs):
+            raise WorkflowUsageError("research('supplement', {task, needs}) needs a non-empty list of strings")
+        ok = await backend.awrite_text(
+            f"{root}/analysis/needs-{task}.json",
+            json.dumps([n[:MAX_NEED_CHARS] for n in needs[:MAX_NEEDS]], ensure_ascii=False),
+        )
+        if ok is False:
+            raise WorkflowHostError("Could not save what the subagent needs")
+
     peer = None
     if action == "collect_peer":
         peers = [str(p).zfill(10) for p in ((scope.get("spec") or {}).get("peers") or [])]
@@ -251,6 +272,7 @@ async def run_research_action(
         xlsx_scripts=xlsx_scripts,
         base_root=research_root(base_thread) if base_thread else None,
         cik=peer,
+        task=task,
     )
     if env:
         # The identity rides in the environment of the last command only.

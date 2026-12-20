@@ -39,7 +39,7 @@ from .core import (
     validate_analysis,
     validate_bundle,
 )
-from .briefs import build_briefs
+from .briefs import build_briefs, supplement
 from .check import run_check
 from .evidence import build_evidence, evidence_ids, paragraph_lookup
 
@@ -1157,7 +1157,7 @@ def run_final_check(root):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "action", choices=["collect", "collect_peer", "build", "render", "seal", "prepare", "check", "finalize"]
+        "action", choices=["collect", "collect_peer", "build", "render", "seal", "prepare", "check", "supplement", "finalize"]
     )
     parser.add_argument("--root", required=True)
     parser.add_argument("--request-json")
@@ -1167,6 +1167,7 @@ def main():
     parser.add_argument("--identity-file")
     parser.add_argument("--xlsx-scripts")
     parser.add_argument("--base-root")
+    parser.add_argument("--task")
     args = parser.parse_args()
     root = Path(args.root)
     if args.action == "collect":
@@ -1192,6 +1193,10 @@ def main():
         )
     elif args.action == "check":
         print(json.dumps(run_check(root), ensure_ascii=False))
+    elif args.action == "supplement":
+        # The needs come from the host, written where only drafts live.
+        needs = json.loads((root / "analysis" / f"needs-{args.task}.json").read_text(encoding="utf-8"))
+        print(json.dumps(supplement(root, args.task or "", needs), ensure_ascii=False))
     elif args.action == "finalize":
         print(json.dumps(finalize(root), ensure_ascii=False))
     elif args.action == "render":

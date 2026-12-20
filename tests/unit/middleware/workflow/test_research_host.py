@@ -302,3 +302,22 @@ async def test_finalize_saves_the_quality_record() -> None:
     backend = ExecBackend()
     await _run(backend, "finalize", opts={"analysis": {}, "quality": {"first_issues": 2}})
     assert json.loads(backend.writes["research/t-1/analysis/quality_inputs.json"]) == {"first_issues": 2}
+
+
+@pytest.mark.asyncio
+async def test_supplement_saves_the_needs_for_its_task_then_runs() -> None:
+    backend = ExecBackend('{"task": "trends", "paragraphs": 1, "text": "x"}')
+    result = await _run(backend, "supplement", opts={"task": "trends", "needs": ["2023 segment revenue"]})
+    assert result["paragraphs"] == 1
+    assert json.loads(backend.writes["research/t-1/analysis/needs-trends.json"]) == ["2023 segment revenue"]
+    assert "company_research.cli supplement --root research/t-1 --task trends" in backend.commands[0][0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "opts",
+    [{"task": "common", "needs": ["x"]}, {"task": "../x", "needs": ["x"]}, {"task": "trends", "needs": []}, {"task": "trends", "needs": [1]}],
+)
+async def test_supplement_needs_a_task_and_what_is_missing(opts) -> None:
+    with pytest.raises(WorkflowUsageError):
+        await _run(ExecBackend(), "supplement", opts=opts)

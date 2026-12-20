@@ -249,6 +249,16 @@ subagents:
   #       tool_guide: true
   #       data_processing: true
   #       visualizations: true
+  #
+  # Per-role model and reasoning effort: naming a built-in changes only the
+  # fields given. Unset, every subagent runs on the main model. For example,
+  # to give the research checkers a stronger model and more reasoning (compare
+  # quality.json across runs before keeping it):
+  #   verifier:
+  #     model: "<a stronger model>"   # a key of src/llms/manifest/models.json
+  #     reasoning_effort: high
+  #   research-editor:
+  #     reasoning_effort: high
 
 # Compaction Middleware Configuration
 # Automatically compacts conversation context when approaching token limits
