@@ -7,6 +7,9 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from fastapi import HTTPException
 
+# These tests need the optional claude-code extra (claude-agent-sdk).
+pytest.importorskip("claude_agent_sdk")
+
 from ptc_agent.config.agent import Admitted, AgentConfig, CredentialSource, LLMConfig
 from ptc_agent.config.core import DaytonaConfig, FilesystemConfig, LoggingConfig, MCPConfig, SandboxConfig, SecurityConfig
 from src.llms.claude_code import ClaudeCodeTarget, ClaudeTurnFailed

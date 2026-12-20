@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from contextlib import asynccontextmanager
+import importlib.util
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -21,6 +22,12 @@ from src.server.services.claude_code.plan import PlanState, UserPlan, credits_un
 from src.server.services.llm import claude_code as admission
 from src.server.services.llm.claude_code import claude_code_refusal, require_plan
 from tests.unit.server.services.claude_code.fakes import Cache, serving
+
+# Claude Code runs through ptc_agent.agent.claude_code.runtime, which needs
+# the optional claude-code extra (claude-agent-sdk).
+needs_sdk = pytest.mark.skipif(
+    importlib.util.find_spec("claude_agent_sdk") is None, reason="claude-code extra not installed"
+)
 
 NOW = datetime(2026, 11, 6, 19, 5, tzinfo=UTC)
 UNTIL = datetime(2026, 11, 6, 20, 40, tzinfo=UTC)
@@ -447,6 +454,7 @@ async def test_an_unreadable_row_bills_nothing_and_an_unreadable_choice_reads_as
     assert await check_would_bill("u", "saved") is False
 
 
+@needs_sdk
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("flagged", "kept"), [(False, "works"), (True, "refused")])
 async def test_a_saved_tokens_check_that_would_bill_sends_nothing_and_keeps_the_last_answer(
@@ -463,6 +471,7 @@ async def test_a_saved_tokens_check_that_would_bill_sends_nothing_and_keeps_the_
     keep.assert_awaited_once_with("key", kept)
 
 
+@needs_sdk
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("last", "kept"), [(None, "works"), ("works", "works"), ("refused", "refused"), ("unknown", "works")])
 async def test_a_machines_check_that_would_bill_sends_nothing_and_keeps_the_last_answer(rows, monkeypatch, last, kept):
@@ -545,6 +554,7 @@ async def test_the_plan_choice_is_read_from_the_row_not_the_cache(monkeypatch):
     reads.assert_awaited_once_with("u", cached=False)
 
 
+@needs_sdk
 @pytest.mark.asyncio
 async def test_a_token_saved_after_its_check_met_the_limit_keeps_the_limit_for_the_next_turn(rows, monkeypatch):
     @asynccontextmanager

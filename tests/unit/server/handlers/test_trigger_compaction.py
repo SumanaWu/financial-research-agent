@@ -9,6 +9,7 @@ the summarizer alone (``compact_messages``) on the same config.
 """
 
 from contextlib import AsyncExitStack, ExitStack, asynccontextmanager, contextmanager
+import importlib.util
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -27,6 +28,12 @@ from ptc_agent.core.project_context import ProjectContext
 from fastapi import HTTPException
 
 from src.server.database.workspace_folders import WorkspaceFolderMoving
+
+# Claude Code runs through ptc_agent.agent.claude_code.runtime, which needs
+# the optional claude-code extra (claude-agent-sdk).
+needs_sdk = pytest.mark.skipif(
+    importlib.util.find_spec("claude_agent_sdk") is None, reason="claude-code extra not installed"
+)
 
 
 HANDLER = "src.server.handlers.thread_maintenance"
@@ -1442,6 +1449,7 @@ async def _compact_claude_code_thread(base_config, held_model, *, compaction=Non
     return stub, ask, resolve, outcome
 
 
+@needs_sdk
 @pytest.mark.asyncio
 @pytest.mark.parametrize("held_model", ["claude-sonnet-5-5-code", None])
 async def test_a_claude_code_thread_is_compacted_by_claude_code(base_config, held_model):
@@ -1463,6 +1471,7 @@ async def test_a_claude_code_thread_is_compacted_by_claude_code(base_config, hel
     assert "messages" not in written
 
 
+@needs_sdk
 @pytest.mark.asyncio
 async def test_a_claude_code_compactions_summary_request_lands_in_the_usage_records(base_config, usage_rows):
     """On the compact's row, as an API thread's summary calls do."""
@@ -1555,6 +1564,7 @@ async def test_a_compaction_whose_login_anthropic_refused_is_refused_as_admissio
     assert {k: outcome.detail[k] for k in ("type", "reason")} == {"type": "claude_code_off", "reason": "signed_out"}
 
 
+@needs_sdk
 @pytest.mark.asyncio
 async def test_a_thread_another_model_last_replied_on_is_not_compacted_by_claude_code(base_config):
     """A held model that cannot run falls back to the account default, which
@@ -1864,6 +1874,7 @@ async def test_a_compact_that_calls_no_model_records_nothing(base_config, usage_
     assert usage_rows == []
 
 
+@needs_sdk
 @pytest.mark.asyncio
 async def test_a_claude_code_thread_waiting_on_the_user_is_refused_before_the_cli_compacts(base_config):
     """The compaction's CLI would load the session with the call pending and

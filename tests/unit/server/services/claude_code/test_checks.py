@@ -6,6 +6,9 @@ import asyncio
 
 import pytest
 
+# These tests need the optional claude-code extra (claude-agent-sdk).
+pytest.importorskip("claude_agent_sdk")
+
 from ptc_agent.agent.claude_code.runtime import TOKEN_CHECK_TIMEOUT_S
 from src.server.services.claude_code import checks
 from tests.unit.server.services.claude_code.fakes import Cache, serving

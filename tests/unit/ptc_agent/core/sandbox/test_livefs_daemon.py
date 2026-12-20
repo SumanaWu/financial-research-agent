@@ -939,6 +939,9 @@ def test_a_folder_still_changing_as_it_is_copied_aside_waits_for_the_next_link(
 
 def test_root_lays_the_links_as_the_folders_owner(box, monkeypatch):
     """Root following a symlink the user planted could write anywhere."""
+    if box.root.stat().st_uid == 0:
+        # Run as root (a CI container): the folder is root's own, nothing to drop to.
+        pytest.skip("the test folder is owned by root")
     calls, made = [], []
     monkeypatch.setattr(daemon.os, "geteuid", lambda: 0)
     monkeypatch.setattr(daemon.os, "getegid", lambda: 0)

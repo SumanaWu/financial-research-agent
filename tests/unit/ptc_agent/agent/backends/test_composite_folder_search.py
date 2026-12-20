@@ -55,6 +55,9 @@ from ptc_agent.agent.filesystem_routes import (
     IdentityGates,
     build_filesystem_backend,
 )
+from ptc_agent.agent.middleware.background_subagent.workflow.prebuilt import (
+    get_prebuilt_workflows,
+)
 from ptc_agent.agent.tools.glob import create_glob_tool
 from ptc_agent.agent.tools.grep import create_grep_tool
 from ptc_agent.core.paths import (
@@ -333,7 +336,9 @@ class TestGlobFromTheFolder:
         assert set(await _glob(files, ".agents/user/**/*.json")) == json_files
         assert set(await _glob(files, "**/*.json", ".agents/user")) == json_files
         assert set(await _glob(files, f"{ROOT}/.agents/user/**/*.json")) == json_files
-        assert await _glob(files, "**/*.js", ".agents/workflows") == [WORKFLOW]
+        # The user's saved script plus the repo-shipped ones, read-only beside it.
+        shipped = [f"{ROOT}/.agents/workflows/{key}" for key in get_prebuilt_workflows().files()]
+        assert await _glob(files, "**/*.js", ".agents/workflows") == sorted([WORKFLOW, *shipped])
 
     @pytest.mark.asyncio
     async def test_a_bare_name_matches_at_any_depth(self, files):

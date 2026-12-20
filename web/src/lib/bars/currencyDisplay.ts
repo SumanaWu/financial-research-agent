@@ -59,7 +59,8 @@ export function chartPriceFormat(display: {
 }): PriceFormatCustom {
   return {
     type: 'custom',
-    minMove: 10 ** -chartPlaces(display.current.decimals),
+    // 1 / 10^n is exact for the places a price shows; 10 ** -n is not (10 ** -4 = 0.00009999…).
+    minMove: 1 / 10 ** chartPlaces(display.current.decimals),
     formatter: (price: number) => formatPrice(price, display.current.code, display.current.decimals),
   };
 }

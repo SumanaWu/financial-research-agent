@@ -6,6 +6,7 @@ the plan it read is written."""
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import re
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
@@ -31,6 +32,12 @@ from src.server.services.claude_code.saved import SavedHome, check_lock
 from src.server.services.oauth_signin import OAuthRefusal
 from tests.conftest import create_test_app
 from tests.unit.server.services.claude_code.fakes import Cache, serving
+
+# Claude Code runs through ptc_agent.agent.claude_code.runtime, which needs
+# the optional claude-code extra (claude-agent-sdk).
+needs_sdk = pytest.mark.skipif(
+    importlib.util.find_spec("claude_agent_sdk") is None, reason="claude-code extra not installed"
+)
 
 NOW = datetime(2026, 11, 7, 8, 0, tzinfo=UTC)
 TOKEN = "sk-ant-oat01-placeholder"
@@ -416,6 +423,7 @@ async def test_a_sign_in_code_pasted_again_answers_with_the_plan_and_the_hold_as
         assert ((await SavedHome("u").current()).check_in, (await home.current()).check_in) == (100, 200)
 
 
+@needs_sdk
 @pytest.mark.asyncio
 async def test_a_tokens_check_answers_once_the_plan_it_read_is_written(monkeypatch):
     written = []
@@ -619,6 +627,7 @@ async def test_a_check_whose_plan_was_not_written_says_so_and_keeps_its_hold(req
         await asyncio.wait(set(plan_module._writes))
 
 
+@needs_sdk
 @pytest.mark.asyncio
 async def test_the_route_checks_through_the_cli_once_and_answers_held_with_how_long(monkeypatch, holds):
     async def yes(*_):

@@ -267,13 +267,6 @@
         "is_reasoning": true,
         "description": "Google's flagship reasoning model, for complex software engineering, deep mathematical and scientific problem solving, and autonomous multi-step agents",
         "pricing": {
-          "input": 2.0,
-          "cached_input": 0.1,
-          "output": 10.0,
-          "unit": "per_1m_tokens"
-        },
-        "scheduled_pricing": {
-          "effective_from": "2026-12-01",
           "input": 4.0,
           "cached_input": 0.2,
           "output": 20.0,
@@ -286,13 +279,6 @@
         "is_reasoning": true,
         "description": "Google's most capable reasoning model, above Gemini 4 Argon, for the hardest multi-step agentic, coding and scientific work",
         "pricing": {
-          "input": 2.0,
-          "cached_input": 0.1,
-          "output": 10.0,
-          "unit": "per_1m_tokens"
-        },
-        "scheduled_pricing": {
-          "effective_from": "2026-12-01",
           "input": 4.0,
           "cached_input": 0.2,
           "output": 20.0,

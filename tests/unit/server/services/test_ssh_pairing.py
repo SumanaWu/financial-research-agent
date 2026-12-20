@@ -426,24 +426,24 @@ async def test_the_script_parses(monkeypatch, tunnels):
 # and the setup lock, a file the shell creates exclusively.
 _RENDERED = {
     ("https://finworkbench.example.com", False): (
-        "164822f6f1dd3da3692d25d8303c49b61072679dcd8ca7f2cdaf75bb167738ea"
+        "69cd8e0589fcd728d6632dcfa9b0a261e5749e701cda981bd6b0265953999621"
     ),
     ("https://finworkbench.example.com", True): (
-        "6ea0ced1a79cd6ee8e48f6468bbef77698bee3e4fa8c6f25b2255a4d987d30d4"
+        "2ae8f1ac0a836d9e5d6698b34c482509df5f6812e3a7ef28a6221ef8fe9a4aa7"
     ),
     ("http://127.0.0.1:8000", False): (
-        "075b2891f7524801fa0f587509217b062dfac0790f4d8b04e9b5abfa77cac524"
+        "83072cd6342e8df13dea26bc1c0d03a421d6e6f0a5d8498ff9076384aeead8ff"
     ),
     ("http://127.0.0.1:8000", True): (
-        "8e556cc62a2fbc5219b8ccd348cd27600d763a33b040a6c8d8171309eea48b5b"
+        "37c35d68fdc3244a6bb5095b5139fa0ba8fb0512bb97e4e1ebc4de9f52cea14c"
     ),
     ("http://[::1]:8000", False): (
-        "2b70537889e0496254c0999740ee53fc4bec8f71d9307c85dcde00e176327d1e"
+        "5315aeb67ceba071518baa1d028ce614bf0e3fceed04dd7351916466e60745a2"
     ),
     ("http://[::1]:8000", True): (
-        "7ff69889589a79c8b474a37b7b041af6e735a1c82cbb1b836eacd621077feeac"
+        "df71a004a37d9cfd8139b6b2189c5e18a83d44147b06724dfaba43f51f4d0b67"
     ),
-    (None, False): "59d0a2e548d9fa61be969ee269ed92e8620e74903b4fc7f3357faf1a8c489c89",
+    (None, False): "6a948f216ecd11ff25d39dcec71eabfb920f561a588e8ce4700db30eb1389399",
 }
 
 

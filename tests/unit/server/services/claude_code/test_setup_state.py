@@ -8,6 +8,9 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+# These tests need the optional claude-code extra (claude-agent-sdk).
+pytest.importorskip("claude_agent_sdk")
+
 from src.config.features import FeatureGate
 from src.server.database.home_workspace import get_home_workspace_id
 from src.server.database.claude_code_hosted import Custody

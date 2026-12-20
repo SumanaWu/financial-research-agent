@@ -29,7 +29,8 @@ describe('ImageReply with a slow image', () => {
   const slowImage = () => {
     let arrive = (_: Response) => {};
     vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { arrive = resolve; })));
-    return () => arrive(new Response(new Blob(['x'], { type: 'image/png' })));
+    // Bytes, not a jsdom Blob: Node's Response streams its body and jsdom's Blob has no stream().
+    return () => arrive(new Response(new TextEncoder().encode('x'), { headers: { 'Content-Type': 'image/png' } }));
   };
 
   it('adds it to the draft it was asked from', async () => {

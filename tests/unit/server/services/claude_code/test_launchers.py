@@ -12,6 +12,9 @@ from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
 
+# These tests need the optional claude-code extra (claude-agent-sdk).
+pytest.importorskip("claude_agent_sdk")
+
 from ptc_agent.agent.claude_code.launcher import LocalLauncher
 from ptc_agent.agent.claude_code.sandbox_launcher import SandboxLink
 from ptc_agent.agent.claude_code.ssh_launcher import SSHLauncher

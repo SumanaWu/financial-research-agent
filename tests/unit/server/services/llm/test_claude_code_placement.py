@@ -10,6 +10,9 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from fastapi import HTTPException
 
+# These tests need the optional claude-code extra (claude-agent-sdk).
+pytest.importorskip("claude_agent_sdk")
+
 from ptc_agent.agent.claude_code.launcher import Credential
 from ptc_agent.core import claude_code_managed
 from ptc_agent.core.sandbox.providers.ssh import MUSL_UNSUPPORTED

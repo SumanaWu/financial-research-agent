@@ -14,6 +14,9 @@ import pytest_asyncio
 from fastapi.responses import JSONResponse
 from httpx import ASGITransport, AsyncClient
 
+# These tests need the optional claude-code extra (claude-agent-sdk).
+pytest.importorskip("claude_agent_sdk")
+
 from ptc_agent.core import claude_code_managed
 from src.server.app import claude_code as route
 from src.server.services import claude_oauth

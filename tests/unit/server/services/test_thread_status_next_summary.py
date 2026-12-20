@@ -4,6 +4,7 @@ last answer left, the user's ``cold_compaction`` included."""
 
 from __future__ import annotations
 
+import importlib.util
 from types import SimpleNamespace
 
 import pytest
@@ -13,6 +14,12 @@ from ptc_agent.agent.middleware.runtime_context.frozen_prompt import STATE_SYSTE
 from ptc_agent.agent.prompts import release
 from src.server.services import thread_status
 from src.server.utils import checkpoint_helpers
+
+# Claude Code runs through ptc_agent.agent.claude_code.runtime, which needs
+# the optional claude-code extra (claude-agent-sdk).
+needs_sdk = pytest.mark.skipif(
+    importlib.util.find_spec("claude_agent_sdk") is None, reason="claude-code extra not installed"
+)
 
 COLD = 7_000
 THRESHOLD = 10_000
@@ -172,6 +179,7 @@ def _claude_session(tokens: int) -> dict:
     return {"session_id": "s", "pinned": pin, "entries": [{"type": "assistant", "timestamp": stamp, "message": {"usage": usage}}]}
 
 
+@needs_sdk
 @pytest.mark.asyncio
 async def test_a_claude_code_thread_is_told_from_its_session_and_the_rules_its_last_turn_ran_under(monkeypatch):
     """Its turn start compacts by its own rules (``claude_code.compaction``),
@@ -194,6 +202,7 @@ async def test_a_thread_another_model_answered_since_is_told_by_the_main_agents_
     assert await thread_status.read_next_summary("t-1", latest={}, values=values) is None
 
 
+@needs_sdk
 @pytest.mark.asyncio
 async def test_a_claude_code_threads_session_is_replayed_from_its_checkpoints(monkeypatch):
     """A raw checkpoint holds none of it: the channel keeps only its writes."""

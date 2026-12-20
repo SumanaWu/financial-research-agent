@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -170,6 +171,9 @@ def current_pins() -> dict[str, Any]:
 def test_every_catalog_model_resolves_builds_and_sends_what_it_did(model_name):
     pins = json.loads(LOCK_PATH.read_text())
     assert model_name in pins, "a new catalog model: run python -m tests.unit.llms.test_request_lock"
+    if model_name.endswith("-code") and importlib.util.find_spec("claude_agent_sdk") is None:
+        # Claude Code models build through the optional claude-code extra.
+        pytest.skip("claude-code extra (claude-agent-sdk) not installed")
     assert capture(model_name) == pins[model_name]
 
 

@@ -20,6 +20,9 @@ import structlog
 from fastapi.responses import JSONResponse
 from httpx import ASGITransport, AsyncClient
 
+# These tests need the optional claude-code extra (claude-agent-sdk).
+pytest.importorskip("claude_agent_sdk")
+
 from ptc_agent.agent.claude_code.cli_install import CliMissing, CliUnsupported
 from ptc_agent.agent.claude_code.machine_token import MachineState
 from ptc_agent.agent.claude_code.ssh_launcher import START_TIMEOUT_S, SSHLauncher

@@ -20,6 +20,9 @@ from fastapi import HTTPException
 from fastapi.responses import JSONResponse
 from httpx import ASGITransport, AsyncClient
 
+# These tests need the optional claude-code extra (claude-agent-sdk).
+pytest.importorskip("claude_agent_sdk")
+
 from ptc_agent.agent.claude_code.launcher import Credential
 from ptc_agent.config.core import SandboxConfig
 from src.llms.claude_code import ClaudeTurnFailed
