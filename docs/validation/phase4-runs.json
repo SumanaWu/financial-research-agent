@@ -1,0 +1,175 @@
+{
+  "date": "2026-12-20",
+  "commit": "c071db0",
+  "rows": [
+    {
+      "label": "aapl-new",
+      "thread_id": "b32b6a46-2bdf-490f-8422-b110947d5428",
+      "state": "partial",
+      "errors": 0,
+      "gaps": 0,
+      "claims": 38,
+      "judgments": 5,
+      "dropped": 0,
+      "support_rate": 1.0,
+      "number_rate": 0.9928,
+      "coverage_rate": 1.0,
+      "contradictions": 3,
+      "collect_s": 5.2,
+      "prepare_s": 2.0,
+      "analysis_s": 466.7,
+      "finalize_s": 0.9,
+      "total_s": 475.2,
+      "calls": 290,
+      "input_tokens": 14785300,
+      "cache_rate": 0.901,
+      "output_tokens": 355905,
+      "cost_usd": 0.4729,
+      "by_kind": {
+        "task": {
+          "calls": 265,
+          "cost_usd": 0.4612
+        },
+        "ptc": {
+          "calls": 25,
+          "cost_usd": 0.0117
+        }
+      },
+      "note": "Round 1. Follow-up question answered (8 claims, 0 removed); Word memo generated (memo/memo.docx, 118/118 numbers matched, 2 unverifiable sentences dropped). run_ledger.json present; card shows time and cost. Bench totals for this thread include the follow-up and the memo; the research run alone was 136 calls, $0.3083.",
+      "baseline": {
+        "claims": 29,
+        "total_s": 119.3,
+        "calls": 146,
+        "cost_usd": 0.1228,
+        "first_issues": null
+      },
+      "research_only": {
+        "calls": 136,
+        "cost_usd": 0.3083,
+        "total_s": 475.2
+      }
+    },
+    {
+      "label": "aapl-review-prefix",
+      "thread_id": "37900370-04ed-42eb-b3a7-f02a0a377bad",
+      "state": "partial",
+      "errors": 0,
+      "gaps": 0,
+      "claims": 45,
+      "judgments": 3,
+      "dropped": 4,
+      "support_rate": 1.0,
+      "number_rate": 0.9793,
+      "coverage_rate": 1.0,
+      "contradictions": 2,
+      "collect_s": 4.1,
+      "prepare_s": 1.7,
+      "analysis_s": 383.6,
+      "finalize_s": 0.9,
+      "total_s": 390.6,
+      "calls": 135,
+      "input_tokens": 6994250,
+      "cache_rate": 0.792,
+      "output_tokens": 254772,
+      "cost_usd": 0.3881,
+      "by_kind": {
+        "task": {
+          "calls": 121,
+          "cost_usd": 0.3822
+        },
+        "ptc": {
+          "calls": 14,
+          "cost_usd": 0.0059
+        }
+      },
+      "note": "Round 2 before c071db0: 2 of 5 earlier judgments vanished from the review list (one review removed by a false program flag on a six-month cash flow). Superseded by aapl-review.",
+      "baseline": {
+        "claims": 35,
+        "total_s": 122.2,
+        "calls": 233,
+        "cost_usd": 0.2022,
+        "first_issues": null
+      }
+    },
+    {
+      "label": "aapl-review",
+      "thread_id": "45306192-462a-40b8-96d8-149d88dbb733",
+      "state": "partial",
+      "errors": 0,
+      "gaps": 0,
+      "claims": 41,
+      "judgments": 5,
+      "dropped": 1,
+      "support_rate": 1.0,
+      "number_rate": 0.9967,
+      "coverage_rate": 1.0,
+      "contradictions": 5,
+      "collect_s": 4.0,
+      "prepare_s": 1.9,
+      "analysis_s": 451.1,
+      "finalize_s": 1.1,
+      "total_s": 458.5,
+      "calls": 155,
+      "input_tokens": 9479068,
+      "cache_rate": 0.848,
+      "output_tokens": 256922,
+      "cost_usd": 0.3948,
+      "by_kind": {
+        "task": {
+          "calls": 145,
+          "cost_usd": 0.389
+        },
+        "ptc": {
+          "calls": 10,
+          "cost_usd": 0.0057
+        }
+      },
+      "note": "Round 2 re-run on c071db0: all 5 earlier judgments have a verdict (J1 mixed, J2 support, J3 mixed, J4 support, J5 kept as insufficient after its revised review was removed). Report turn completed.",
+      "baseline": {
+        "claims": 35,
+        "total_s": 122.2,
+        "calls": 233,
+        "cost_usd": 0.2022,
+        "first_issues": null
+      }
+    },
+    {
+      "label": "nvda-peers",
+      "thread_id": "42a98434-9e7e-4dca-8e8b-fa65090c265d",
+      "state": "partial",
+      "errors": 0,
+      "gaps": 0,
+      "claims": 42,
+      "judgments": 4,
+      "dropped": 2,
+      "support_rate": 1.0,
+      "number_rate": 1.0,
+      "coverage_rate": 1.0,
+      "contradictions": 6,
+      "collect_s": 5.6,
+      "prepare_s": 2.0,
+      "analysis_s": 510.0,
+      "finalize_s": 1.9,
+      "total_s": 520.0,
+      "calls": 190,
+      "input_tokens": 11981505,
+      "cache_rate": 0.889,
+      "output_tokens": 350481,
+      "cost_usd": 0.4416,
+      "by_kind": {
+        "task": {
+          "calls": 190,
+          "cost_usd": 0.4416
+        }
+      },
+      "note": "Round 3 with AMD and INTC peers, all three priced. Workflow completed; the report turn errored because the backend container was recreated at 12:32Z mid-turn. One judgment removed: it summed three quarters (911.66 = 260.44+300.40+350.82), which the program check does not form.",
+      "baseline": {
+        "claims": 38,
+        "total_s": 111.3,
+        "calls": 139,
+        "cost_usd": 0.1263,
+        "first_issues": null
+      }
+    }
+  ]
+}

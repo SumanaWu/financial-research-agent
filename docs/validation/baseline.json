@@ -1,0 +1,138 @@
+{
+  "aapl-new": {
+    "label": "aapl-new",
+    "thread_id": "b9e7cd4f-6158-4cfe-9007-f389116d35e9",
+    "state": "partial",
+    "errors": 0,
+    "gaps": 1,
+    "claims": 29,
+    "judgments": 5,
+    "dropped": 1,
+    "support_rate": null,
+    "number_rate": null,
+    "coverage_rate": null,
+    "contradictions": null,
+    "collect_s": 5.3,
+    "prepare_s": 2.0,
+    "analysis_s": 111.1,
+    "finalize_s": 0.7,
+    "total_s": 119.3,
+    "calls": 146,
+    "input_tokens": 7433257,
+    "cache_rate": 0.95,
+    "output_tokens": 76740,
+    "cost_usd": 0.1228,
+    "by_kind": {
+      "ptc": {
+        "calls": 13,
+        "cost_usd": 0.0087
+      },
+      "task": {
+        "calls": 133,
+        "cost_usd": 0.1141
+      }
+    }
+  },
+  "aapl-review": {
+    "label": "aapl-review",
+    "thread_id": "f171e97e-07df-4419-886d-46d50b57ea85",
+    "state": "partial",
+    "errors": 0,
+    "gaps": 1,
+    "claims": 35,
+    "judgments": 5,
+    "dropped": 1,
+    "support_rate": null,
+    "number_rate": null,
+    "coverage_rate": null,
+    "contradictions": null,
+    "collect_s": 5.1,
+    "prepare_s": 1.7,
+    "analysis_s": 114.6,
+    "finalize_s": 0.7,
+    "total_s": 122.2,
+    "calls": 233,
+    "input_tokens": 10448497,
+    "cache_rate": 0.942,
+    "output_tokens": 135040,
+    "cost_usd": 0.2022,
+    "by_kind": {
+      "ptc": {
+        "calls": 23,
+        "cost_usd": 0.0185
+      },
+      "task": {
+        "calls": 210,
+        "cost_usd": 0.1837
+      }
+    }
+  },
+  "nvda-peers": {
+    "label": "nvda-peers",
+    "thread_id": "04f1b13d-5f4b-4b99-a57d-d46eaa4b9694",
+    "state": "partial",
+    "errors": 0,
+    "gaps": 0,
+    "claims": 38,
+    "judgments": 5,
+    "dropped": 0,
+    "support_rate": null,
+    "number_rate": null,
+    "coverage_rate": null,
+    "contradictions": null,
+    "collect_s": 5.0,
+    "prepare_s": 1.9,
+    "analysis_s": 101.1,
+    "finalize_s": 0.8,
+    "total_s": 111.3,
+    "calls": 139,
+    "input_tokens": 6364765,
+    "cache_rate": 0.943,
+    "output_tokens": 90425,
+    "cost_usd": 0.1263,
+    "by_kind": {
+      "ptc": {
+        "calls": 30,
+        "cost_usd": 0.021
+      },
+      "task": {
+        "calls": 109,
+        "cost_usd": 0.1053
+      }
+    }
+  },
+  "ko-new": {
+    "label": "ko-new",
+    "thread_id": "fb08c8de-7fba-43f9-8685-43cd7d4617f9",
+    "state": "partial",
+    "errors": 0,
+    "gaps": 0,
+    "claims": 30,
+    "judgments": 5,
+    "dropped": 0,
+    "support_rate": null,
+    "number_rate": null,
+    "coverage_rate": null,
+    "contradictions": null,
+    "collect_s": 6.8,
+    "prepare_s": 2.5,
+    "analysis_s": 118.3,
+    "finalize_s": 0.7,
+    "total_s": 128.4,
+    "calls": 145,
+    "input_tokens": 6628951,
+    "cache_rate": 0.949,
+    "output_tokens": 69884,
+    "cost_usd": 0.1114,
+    "by_kind": {
+      "ptc": {
+        "calls": 29,
+        "cost_usd": 0.017
+      },
+      "task": {
+        "calls": 116,
+        "cost_usd": 0.0944
+      }
+    }
+  }
+}
