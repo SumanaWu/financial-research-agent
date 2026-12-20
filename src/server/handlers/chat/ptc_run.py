@@ -495,6 +495,12 @@ async def astream_ptc_workflow(
                     "base_thread_id": research_meta.get("company_research_base"),
                     "version": research_meta.get("company_research_version") or 1,
                     "base_judgments": [],
+                    # The result card's "continue from the failure" button.
+                    "resume": any(
+                        getattr(ctx, "type", None) == "company_research"
+                        and getattr(ctx, "action", None) == "resume"
+                        for ctx in (request.additional_context or [])
+                    ),
                 }
                 if research_scope["base_thread_id"]:
                     # The base version's confirmed judgments are what this review re-tests.
@@ -506,11 +512,20 @@ async def astream_ptc_workflow(
                 user_input += (
                     "\nCompany research scope (immutable): "
                     + json.dumps(research_spec)
-                    + "\nUse the company-research skill: run the company-research workflow."
+                    + "\nUse the company-research skill. The server starts the company-research"
+                    + " workflow itself on the thread's first message and on a resume; start it"
+                    + " yourself only when the user asks for a rebuild."
                     + " If it fails, report its error and stop: never run the collector"
                     + " yourself, edit or test workflow scripts, rerun without being asked,"
                     + " or make up an SEC identity. Output directory: research/"
                     + thread_id
+                    + (
+                        "\nThe user asked to continue the failed run: the server has"
+                        " restarted the workflow with resume, which skips the parts the"
+                        " earlier run finished. Do not start another run."
+                        if research_scope["resume"]
+                        else ""
+                    )
                     + (
                         "\nThis research reviews base version thread "
                         + research_meta["company_research_base"]

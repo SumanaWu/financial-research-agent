@@ -31,14 +31,17 @@ RESEARCH_ACTIONS: dict[str, int] = {
     "supplement": 120,
     "finalize": 300,
 }
-# Host-only actions: read a file the program wrote, no sandbox command.
-READ_ACTIONS = ("brief",)
+# Host-only actions, no sandbox command: read a brief the program wrote, and
+# save or read back a stage of the workflow's own work (for resuming a run).
+READ_ACTIONS = ("brief", "save", "stage")
 # Steps shown on the result card; check and brief run inside "analysis".
 TRACKED_ACTIONS = ("collect", "collect_peer", "prepare", "finalize")
 ANALYSIS_SECTIONS = _BASE + _OPTIONAL
 _BRIEF_NAME = re.compile(r"^(common|[a-z]+|review-J\d{1,3})$")
 MAX_BRIEF_CHARS = 400_000
 MAX_QUALITY_CHARS = 200_000
+MAX_STAGE_CHARS = 600_000
+_STAGE_KEY = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 MAX_NEEDS = 6
 MAX_NEED_CHARS = 300
 MAX_JUDGMENTS = 12
@@ -180,6 +183,8 @@ async def run_research_action(
 
     if action == "brief":
         return await _read_brief(backend, root, opts)
+    if action in ("save", "stage"):
+        return await _stage(backend, root, action, opts)
 
     if action == "prepare":
         # The base judgments a review re-tests, ahead of prepare so their briefs
@@ -308,6 +313,32 @@ async def _read_brief(backend: Any, root: str, opts: dict[str, Any]) -> dict[str
     if text is None:
         raise WorkflowHostError(f"Brief '{task}' was not written by prepare")
     return {"task": task, "text": text[:MAX_BRIEF_CHARS]}
+
+
+async def _stage(backend: Any, root: str, action: str, opts: dict[str, Any]) -> dict[str, Any]:
+    """Save or read one stage of the workflow's work: analysis/stages/<key>.json.
+
+    A resumed run reads these back and skips what an earlier run finished.
+    """
+    key = str(opts.get("key") or "")
+    if not _STAGE_KEY.match(key):
+        raise WorkflowUsageError(f"research('{action}', {{key}}) needs a key of lowercase letters, digits and dashes")
+    path = f"{root}/analysis/stages/{key}.json"
+    if action == "save":
+        text = json.dumps(opts.get("data"), ensure_ascii=False)
+        if len(text) > MAX_STAGE_CHARS:
+            raise WorkflowUsageError(f"research('save') data for '{key}' is too large")
+        if await backend.awrite_text(path, text) is False:
+            raise WorkflowHostError(f"Could not save stage '{key}'")
+        return {"key": key, "saved": True}
+    reader = getattr(backend, "aread_text", None)
+    text = await reader(path) if reader else None
+    if not text:
+        return {"key": key, "data": None}
+    try:
+        return {"key": key, "data": json.loads(text)}
+    except json.JSONDecodeError:
+        return {"key": key, "data": None}
 
 
 # Steps the result card shows, in order. "analysis" spans the gap between the

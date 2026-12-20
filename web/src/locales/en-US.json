@@ -241,7 +241,10 @@
         "summary": "Summary",
         "focus": "Research focus"
       }
-    }
+    },
+    "failedResumeHint": "This run stopped at “{{step}}”. You can continue from where it failed; finished parts are not redone.",
+    "resume": "Continue from the failure",
+    "resumeMessage": "Continue this research from where it failed"
   },
   "common": {
     "submit": "Submit",

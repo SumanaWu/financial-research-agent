@@ -410,11 +410,13 @@ function TabButton({ active, onClick, children }: { active: boolean; onClick: ()
   );
 }
 
-export default function CompanyResearchResult({ threadId, workspaceId, onOpenFile }: { threadId: string; workspaceId: string; onOpenFile?: (path: string) => void }) {
+export default function CompanyResearchResult({ threadId, workspaceId, onOpenFile, onResume }: { threadId: string; workspaceId: string; onOpenFile?: (path: string) => void; onResume?: (message: string) => void }) {
   const { t } = useTranslation();
   const [feedback, setFeedback] = useState<{ threadId: string; status: 'checking' | 'done' | 'error' } | null>(null);
   const [tab, setTab] = useState<Tab>('overview');
   const [reviewing, setReviewing] = useState(false);
+  // The failed run a resume was sent for, so the button is not pressed twice for it.
+  const [resumeSent, setResumeSent] = useState<string | null>(null);
   const [updates, setUpdates] = useState<{ status: 'checking' | 'error' } | ResearchUpdates | null>(null);
   const checkUpdates = async () => {
     setUpdates({ status: 'checking' });
@@ -522,7 +524,12 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
         )}
         {failed && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-(--color-loss-soft) px-3 py-2 text-sm text-(--color-loss)" role="alert">
-            <span>{t('companyResearch.failedHint', { step: data.progress?.current ? t(`companyResearch.step.${data.progress.current}`, { defaultValue: data.progress.current }) : '—' })}</span>
+            <span>{t(onResume ? 'companyResearch.failedResumeHint' : 'companyResearch.failedHint', { step: data.progress?.current ? t(`companyResearch.step.${data.progress.current}`, { defaultValue: data.progress.current }) : '—' })}</span>
+            {onResume && (
+              <Button size="sm" variant="outline" className="h-7 gap-1.5 text-xs" disabled={resumeSent === data.progress?.run_id} onClick={() => { setResumeSent(data.progress?.run_id ?? ''); onResume(t('companyResearch.resumeMessage')); }}>
+                <RefreshCw className="size-3.5" aria-hidden />{t('companyResearch.resume')}
+              </Button>
+            )}
           </div>
         )}
         {tabs.length > 1 && (

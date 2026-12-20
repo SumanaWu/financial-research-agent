@@ -1145,6 +1145,7 @@ class PTCAgent:
         # RunWorkflow: programmatic subagent orchestration (main agent only —
         # deliberately absent from subagent tool sets, so children can't nest
         # workflows).
+        research_launch = None
         if gates.workflow_tool and subagent_task_middleware is not None:
             from ptc_agent.agent.middleware.background_subagent.dispatch import (
                 SubagentDispatcher,
@@ -1169,6 +1170,15 @@ class PTCAgent:
                 research_scope=research_scope if research_only else None,
             )
             tools.append(run_workflow_tool)
+            if research_only and research_scope is not None:
+                from ptc_agent.agent.middleware.research_launch import (
+                    ResearchLaunchMiddleware,
+                )
+
+                # The workflow starts before the model can do anything else.
+                research_launch = ResearchLaunchMiddleware(
+                    resume=bool(research_scope.get("resume"))
+                )
 
         # The chart-layer tool, main agent only: appended after the subagent
         # snapshot above, which the default general-purpose subagent is built
@@ -1263,6 +1273,7 @@ class PTCAgent:
                 *shared_middleware,
                 skill_loader_middleware,
                 *main_only_middleware,
+                research_launch,
                 image_capture,
                 StreamHeartbeatMiddleware(),
                 main_compaction,

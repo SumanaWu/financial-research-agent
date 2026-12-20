@@ -15,6 +15,7 @@ export interface ResearchStep { status: 'waiting' | 'running' | 'done' | 'failed
 
 export interface ResearchProgress {
   status: 'running' | 'completed' | 'failed' | 'interrupted' | string;
+  run_id?: string;
   current?: string | null;
   error?: string | null;
   started_at?: number;

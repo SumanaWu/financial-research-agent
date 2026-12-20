@@ -127,8 +127,44 @@ for (let i = 0; i < reviewTargets.length; i += 4) {
 const schemaOf = { claims: CLAIMS, judgments: JUDGMENTS, reviews: REVIEWS }
 const itemsOf = (unit, result) => (result && Array.isArray(result[unit.kind])) ? result[unit.kind] : null
 
+// Stages: each part's draft and its checked final text are saved as they
+// finish, so a resumed run (args.resume) skips what an earlier run completed.
+// The stamp ties a stage to this preparation; a stage from other briefs is ignored.
+const resuming = Boolean(typeof args !== 'undefined' && args && args.resume)
+const stamp = JSON.stringify([prepared.as_of || null, sections, baseJudgments.map((j) => j.id), prepared.briefs || null])
+const stageOf = async (key) => {
+  if (!resuming) return null
+  const got = await research('stage', { key }).catch(() => null)
+  return got && got.data && got.data.stamp === stamp ? got.data : null
+}
+const save = (key, data) => research('save', { key, data: { stamp, ...data } }).catch((e) => log(`could not save stage ${key}: ${String(e && e.message || e)}`))
+const withExtra = (unit, extra) => {
+  if (!extra) return
+  const write = unit.write
+  unit.extra = extra
+  unit.write = () => `${write()}\n${extra}`
+  unit.brief = `${unit.brief}\n${extra}`
+}
+for (const unit of units) {
+  unit.q = { program: 0, verifier: 0, revised: false, removed: [], unchecked: [], uncovered: [] }
+  const finished = await stageOf(`done-${unit.key}`)
+  const drafted = finished ? null : await stageOf(`draft-${unit.key}`)
+  const stage = finished || drafted
+  if (stage) {
+    withExtra(unit, stage.extra)
+    unit.items = stage.items
+    unit.open = stage.open || []
+    unit.supplement = stage.supplement || null
+  }
+  if (finished) { unit.finished = true; unit.q = finished.q }
+  unit.restored = Boolean(stage)
+}
+const restored = units.filter((u) => u.restored).map((u) => u.key)
+if (restored.length) log(`resuming: ${restored.length} part(s) restored (${restored.join(', ')})`)
+const fresh = units.filter((u) => !u.restored)
+
 // 1. First drafts, all at once.
-const drafts = await parallel(units.map((unit) => () => timed(unit.key, () =>
+const drafts = await parallel(fresh.map((unit) => () => timed(unit.key, () =>
   twice(() => agent(unit.write(), { agentType: unit.agentType, label: unit.label, schema: schemaOf[unit.kind], timeout: TIMEOUT.write })
     // A dispatch error (not a failed run, which returns null) means the
     // specialist is not offered here: the SEC analyst writes the part instead.
@@ -138,17 +174,17 @@ const drafts = await parallel(units.map((unit) => () => timed(unit.key, () =>
       unit.agentType = 'sec-analyst'
       return agent(unit.write(), { agentType: 'sec-analyst', label: unit.label, schema: schemaOf[unit.kind], timeout: TIMEOUT.write })
     })))))
-units.forEach((unit, i) => {
+fresh.forEach((unit, i) => {
+  unit.draft = drafts[i]
   unit.items = itemsOf(unit, drafts[i])
   unit.open = (drafts[i] && [...(drafts[i].open_questions || []), ...(drafts[i].needs || [])]) || []
 })
 
 // 2. A writer that said what it lacks gets the folder's other evidence for it and one more try.
-const supplemented = []
-const wanting = units.filter((unit, i) => drafts[i] && unit.kind !== 'reviews' &&
-  (((drafts[i].needs || []).length) || drafts[i].status === 'blocked'))
+const wanting = fresh.filter((unit) => unit.draft && unit.kind !== 'reviews' &&
+  (((unit.draft.needs || []).length) || unit.draft.status === 'blocked'))
 await parallel(wanting.map((unit) => async () => {
-  const draft = drafts[units.indexOf(unit)]
+  const draft = unit.draft
   const needs = ((draft.needs || []).length ? draft.needs : (draft.open_questions || [])).slice(0, 6)
   if (!needs.length) return
   const extra = await research('supplement', { task: unit.key, needs }).catch((e) => {
@@ -156,12 +192,10 @@ await parallel(wanting.map((unit) => async () => {
     return null
   })
   if (!extra || !extra.paragraphs) {
-    supplemented.push({ section: unit.key, needs, paragraphs: 0, rewritten: false })
+    unit.supplement = { section: unit.key, needs, paragraphs: 0, rewritten: false }
     return
   }
-  const write = unit.write
-  unit.write = () => `${write()}\n${extra.text}`
-  unit.brief = `${unit.brief}\n${extra.text}`
+  withExtra(unit, extra.text)
   const again = await agent(
     `${unit.write()}\n## 你上一稿说缺少\n${JSON.stringify(needs)}\nThe supplement above is what the research folder holds for that. Write the part again, complete, using it; whatever is still missing goes in open_questions.`,
     { agentType: unit.agentType, label: `${unit.label} (supplemented)`, schema: schemaOf[unit.kind], timeout: TIMEOUT.write },
@@ -171,8 +205,10 @@ await parallel(wanting.map((unit) => async () => {
     unit.items = items
     unit.open = [...(again.open_questions || []), ...(again.needs || [])]
   }
-  supplemented.push({ section: unit.key, needs, paragraphs: extra.paragraphs, rewritten: Boolean(items) })
+  unit.supplement = { section: unit.key, needs, paragraphs: extra.paragraphs, rewritten: Boolean(items) }
 }))
+await parallel(fresh.filter((u) => u.items).map((unit) => () =>
+  save(`draft-${unit.key}`, { items: unit.items, open: unit.open, extra: unit.extra || null, supplement: unit.supplement || null })))
 
 // The drafts as finalize and the program check read them.
 const payload = () => {
@@ -204,31 +240,32 @@ const verify = (unit, issues, round) => twice(() => agent(
   )}\nThe two briefs above are the evidence the writer had.\n## 草稿（第 ${round} 稿）\n${numbered(unit)}\n## 程序发现的问题\n${JSON.stringify(issues)}\nReturn {"pass": true|false, "issues": [{"claim": 0, "problem": "...", "fix": "..."}]}.`,
   { agentType: 'verifier', label: `Verify ${unit.label}${round > 1 ? ' (revised)' : ''}`, schema: VERDICT, timeout: TIMEOUT.verify },
 ))
+const finish = (unit) => save(`done-${unit.key}`, { items: unit.items, open: unit.open, extra: unit.extra || null, supplement: unit.supplement || null, q: unit.q })
 
 phase('Check and verify')
-const firstCheck = await research('check', payload())
-const verdicts = await parallel(units.map((unit) => () => unit.items ? verify(unit, programIssues(firstCheck, unit), 1) : Promise.resolve(null)))
-const quality = { supplemented, first_issues: 0, program_issues: 0, verifier_issues: 0, revised: [], removed: [], unchecked: [], open_questions: {} }
-units.forEach((unit, i) => {
+const open = units.filter((unit) => unit.items && !unit.finished)
+const firstCheck = open.length ? await research('check', payload()) : {}
+const verdicts = await parallel(open.map((unit) => () => verify(unit, programIssues(firstCheck, unit), 1)))
+open.forEach((unit, i) => {
   const fromProgram = programIssues(firstCheck, unit)
   const fromVerifier = (verdicts[i] && verdicts[i].issues) || []
-  if (unit.items && !verdicts[i]) quality.unchecked.push(unit.key)
+  if (!verdicts[i]) unit.q.unchecked.push(unit.key)
   unit.issues = fromProgram.concat(fromVerifier.map((v) => ({ claim: v.claim, problem: v.problem, fix: v.fix || '', by: 'verifier' })))
-  quality.program_issues += fromProgram.length
-  quality.verifier_issues += fromVerifier.length
-  quality.first_issues += unit.issues.length
-  if (unit.open.length) quality.open_questions[unit.key] = unit.open
+  unit.q.program = fromProgram.length
+  unit.q.verifier = fromVerifier.length
 })
+// A part with nothing to fix is finished now.
+await parallel(open.filter((unit) => !unit.issues.length).map((unit) => () => finish(unit)))
 
 phase('Revise')
-const toRevise = units.filter((unit) => unit.items && unit.issues.length)
+const toRevise = open.filter((unit) => unit.issues.length)
 const revised = await parallel(toRevise.map((unit) => () => twice(() => agent(
   `${unit.write()}\n## 你的上一稿\n${numbered(unit)}\n## 核对发现的问题（程序和核验员）\n${JSON.stringify(unit.issues)}\nRevise the draft: fix every problem listed (correct the number or the citation, narrow the claim to what the evidence says, or delete the sentence), add a claim for each uncovered checklist item the evidence supports, and keep sentences that had no problem unchanged. Return the complete revised JSON in the same format.`,
   { agentType: unit.agentType, label: `Revise ${unit.label}`, schema: schemaOf[unit.kind], timeout: TIMEOUT.write },
 ))))
 toRevise.forEach((unit, i) => {
   const items = itemsOf(unit, revised[i])
-  if (items) { unit.items = items; quality.revised.push(unit.key) }
+  if (items) { unit.items = items; unit.q.revised = true }
 })
 // Second check on what was revised: a claim still failing is removed, with its reason recorded.
 if (toRevise.length) {
@@ -237,18 +274,33 @@ if (toRevise.length) {
   toRevise.forEach((unit, i) => {
     const failing = programIssues(secondCheck, unit).filter((x) => x.claim !== null && !/^没有覆盖/.test(x.problem))
       .concat(((second[i] && second[i].issues) || []))
-    if (!second[i]) quality.unchecked.push(`${unit.key} (revised)`)
+    if (!second[i]) unit.q.unchecked.push(`${unit.key} (revised)`)
     const drop = new Set(failing.map((x) => x.claim).filter((c) => Number.isInteger(c)))
     unit.items.forEach((item, index) => {
       if (drop.has(index)) {
         const reason = failing.filter((x) => x.claim === index).map((x) => x.problem).join('；')
-        quality.removed.push({ section: unit.key, text: String(item[unit.field] || '').slice(0, 200), reason })
+        unit.q.removed.push({ section: unit.key, text: String(item[unit.field] || '').slice(0, 200), reason })
       }
     })
     unit.items = unit.items.filter((_, index) => !drop.has(index))
-    unit.uncovered = programIssues(secondCheck, unit).filter((x) => x.claim === null).map((x) => x.problem)
+    unit.q.uncovered = programIssues(secondCheck, unit).filter((x) => x.claim === null).map((x) => x.problem)
   })
+  await parallel(toRevise.map((unit) => () => finish(unit)))
 }
+
+// The record of what the checks found and did, across this run and any it resumed.
+const quality = {
+  supplemented: units.filter((u) => u.supplement).map((u) => u.supplement),
+  program_issues: units.reduce((n, u) => n + u.q.program, 0),
+  verifier_issues: units.reduce((n, u) => n + u.q.verifier, 0),
+  revised: units.filter((u) => u.q.revised).map((u) => u.key),
+  removed: units.flatMap((u) => u.q.removed),
+  unchecked: units.flatMap((u) => u.q.unchecked),
+  open_questions: Object.fromEntries(units.filter((u) => u.open && u.open.length).map((u) => [u.key, u.open])),
+  uncovered: Object.fromEntries(units.filter((u) => u.q.uncovered.length).map((u) => [u.key, u.q.uncovered])),
+  resumed: restored,
+}
+quality.first_issues = quality.program_issues + quality.verifier_issues
 
 phase('Edit')
 const finalDraft = payload()
@@ -256,7 +308,9 @@ const listing = Object.entries(finalDraft.analysis).map(([section, claims]) =>
   `### ${section}\n` + claims.map((c, i) => `${section}:${i} ${JSON.stringify(c)}`).join('\n')).join('\n') +
   '\n### judgments\n' + finalDraft.judgments.candidates.map((j, i) => `J${i + 1} ${JSON.stringify(j)}`).join('\n') +
   '\n### reviews\n' + finalDraft.judgments.reviews.map((r) => `${r.base_id} ${JSON.stringify(r)}`).join('\n')
-const edited = await twice(() => agent(
+// A resumed run whose parts were all finished keeps the editor's earlier pass too.
+const editorStage = restored.length === units.length ? await stageOf('editor') : null
+const edited = editorStage ? editorStage.edited : await twice(() => agent(
   `${common}\n${envelope(
     'Read the whole research below as its editor. (1) List sentences that repeat another (keep the better-sourced one) and sentences that contradict another (keep the one the evidence supports better) in drop, by their ref such as "trends:3". (2) List core judgments (J1...) or reviews (by base_id) that the analysis does not support or contradicts, in judgment_conflicts. (3) Write a 3-5 sentence executive summary that only restates what the analysis and judgments already say, each sentence citing the same source IDs that the claims it rests on cite.' + (prepared.focus ? ` (4) In focus, answer the research focus "${prepared.focus}" in one or two cited sentences, from the analysis only.` : ''),
     '{"summary": [{"text", "sources"}], "focus": [{"text", "sources"}], "drop": [{"ref", "reason"}], "judgment_conflicts": [{"id", "reason"}]}',
@@ -264,6 +318,7 @@ const edited = await twice(() => agent(
   )}\n## 全文\n${listing}\n${CITE}`,
   { agentType: 'research-editor', label: 'Editor', schema: EDIT, timeout: TIMEOUT.edit },
 ).catch(() => null))
+if (edited && !editorStage) await save('editor', { edited })
 const analysis = finalDraft.analysis
 const editor = { drop: [], judgment_conflicts: [], ran: Boolean(edited) }
 if (edited) {
@@ -283,7 +338,6 @@ if (edited) {
   quality.unchecked.push('editor')
 }
 quality.editor = editor
-quality.uncovered = Object.fromEntries(units.filter((u) => u.uncovered && u.uncovered.length).map((u) => [u.key, u.uncovered]))
 
 phase('Seal delivery')
 const sealed = await research('finalize', { analysis, judgments: finalDraft.judgments, quality })
@@ -292,7 +346,8 @@ return {
   status: sealed.state,
   root,
   files: ['report.html', 'research.xlsx', 'quality.json'].map((name) => `${root}/${name}`),
-  supplemented: supplemented.map((s) => s.section),
+  supplemented: quality.supplemented.map((s) => s.section),
+  resumed: restored,
   errors: sealed.errors,
   gaps: sealed.gaps,
   claims: sealed.claims,

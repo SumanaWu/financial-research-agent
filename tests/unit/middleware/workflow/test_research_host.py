@@ -321,3 +321,22 @@ async def test_supplement_saves_the_needs_for_its_task_then_runs() -> None:
 async def test_supplement_needs_a_task_and_what_is_missing(opts) -> None:
     with pytest.raises(WorkflowUsageError):
         await _run(ExecBackend(), "supplement", opts=opts)
+
+
+@pytest.mark.asyncio
+async def test_stages_are_saved_and_read_back_without_a_sandbox_command() -> None:
+    backend = ReadBackend({})
+    await _run(backend, "save", opts={"key": "done-trends", "data": {"stamp": "s", "items": []}})
+    path = "research/t-1/analysis/stages/done-trends.json"
+    assert json.loads(backend.writes[path]) == {"stamp": "s", "items": []}
+    backend.files[path] = backend.writes[path]
+    assert (await _run(backend, "stage", opts={"key": "done-trends"}))["data"]["stamp"] == "s"
+    assert (await _run(backend, "stage", opts={"key": "draft-risks"}))["data"] is None
+    assert backend.commands == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("key", ["../x", "", "Done", "a" * 41])
+async def test_stage_keys_are_fixed(key: str) -> None:
+    with pytest.raises(WorkflowUsageError):
+        await _run(ReadBackend({}), "save", opts={"key": key, "data": {}})

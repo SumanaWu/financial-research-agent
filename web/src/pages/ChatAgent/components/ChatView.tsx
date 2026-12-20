@@ -1654,7 +1654,7 @@ function ChatView({ workspaceId, threadId, initialTaskId, onBack, workspaceName:
                             />
                           </DispatchStatusProvider>
                         </MessageActionsProvider>
-                        {!isHome && <CompanyResearchResult workspaceId={workspaceId} threadId={currentThreadId ?? threadId} onOpenFile={path => handleOpenFileFromChat(path)} />}
+                        {!isHome && <CompanyResearchResult workspaceId={workspaceId} threadId={currentThreadId ?? threadId} onOpenFile={path => handleOpenFileFromChat(path)} onResume={message => { void stableSendMessage(message, [{ type: 'company_research', action: 'resume' }]); }} />}
                         <TranscriptStatus
                           modelStatus={modelStatus}
                           isLoading={isLoading}

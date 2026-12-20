@@ -115,8 +115,10 @@ def final(host):
 async def test_new_research_writes_checks_verifies_edits_and_seals() -> None:
     host = Host(new(), editor={"summary": [{"text": "Summary.", "sources": ["a#business-p1"]}], "drop": [], "judgment_conflicts": []})
     await _run(host)
-    actions = [c[0] for c in host.calls if c[0] != "brief"]
+    actions = [c[0] for c in host.calls if c[0] not in ("brief", "save", "stage")]
     assert actions == ["collect", "prepare", "check", "finalize"]
+    saved = [c[1]["key"] for c in host.calls if c[0] == "save"]
+    assert {"draft-business", "done-business", "done-judgments", "editor"} <= set(saved)
     writers = [label for label in host.labels if host.opts[label]["agentType"] in WRITERS]
     assert sorted(writers) == ["Business", "Core judgments", "Financial trends", "Risks"]
     assert sorted(label for label in host.labels if label.startswith("Verify")) == [
@@ -330,3 +332,72 @@ async def test_a_writer_that_names_what_it_lacks_gets_it_and_writes_again() -> N
     assert result["quality"]["supplemented"] == [
         {"section": "trends", "needs": ["2023 segment revenue"], "paragraphs": 2, "rewritten": True}
     ]
+
+
+class StagedHost(Host):
+    """Keeps saved stages across runs; finalize fails while ``broken``."""
+
+    def __init__(self, *a, **kw) -> None:
+        super().__init__(*a, **kw)
+        self.stages: dict[str, Any] = {}
+        self.broken = True
+
+    async def research(self, action: str, opts: dict[str, Any]) -> Any:
+        if action == "save":
+            self.calls.append((action, opts))
+            self.stages[opts["key"]] = opts["data"]
+            return {"key": opts["key"], "saved": True}
+        if action == "stage":
+            self.calls.append((action, opts))
+            return {"key": opts["key"], "data": self.stages.get(opts["key"])}
+        if action == "finalize" and self.broken:
+            raise RuntimeError("finalize failed")
+        return await super().research(action, opts)
+
+
+@pytest.mark.asyncio
+async def test_a_resumed_run_skips_the_parts_an_earlier_run_finished() -> None:
+    host = StagedHost(
+        new(),
+        verifier_issues={"Risks": [{"claim": 0, "problem": "段落不支撑"}]},
+        editor={"summary": [{"text": "S.", "sources": ["a"]}], "drop": [], "judgment_conflicts": []},
+    )
+    first = await run_workflow_script(SCRIPT, None, host, WorkflowLimits())
+    assert first.status != "completed"
+    dispatched = len(host.labels)
+    host.broken = False
+    host.calls.clear()
+    second = await run_workflow_script(SCRIPT, {"resume": True}, host, WorkflowLimits())
+    assert second.status == "completed", second.error
+    # Nothing is written, checked or edited again: every part and the editor were saved.
+    assert len(host.labels) == dispatched
+    result = final(host)
+    assert [c["text"] for c in result["analysis"]["risks"]] == ["Risks revised", "Risks two"]
+    assert result["analysis"]["summary"] == [{"text": "S.", "sources": ["a"]}]
+    quality = result["quality"]
+    assert quality["revised"] == ["risks"] and quality["verifier_issues"] == 1
+    assert sorted(quality["resumed"]) == ["business", "judgments", "risks", "trends"]
+
+
+@pytest.mark.asyncio
+async def test_a_resume_redoes_only_the_parts_without_a_saved_stage() -> None:
+    host = StagedHost(new(), editor={"summary": [], "drop": [], "judgment_conflicts": []})
+    await run_workflow_script(SCRIPT, None, host, WorkflowLimits())
+    del host.stages["done-trends"], host.stages["draft-trends"]
+    host.broken = False
+    host.labels.clear()
+    outcome = await run_workflow_script(SCRIPT, {"resume": True}, host, WorkflowLimits())
+    assert outcome.status == "completed", outcome.error
+    assert sorted(host.labels) == ["Editor", "Financial trends", "Verify Financial trends"]
+
+
+@pytest.mark.asyncio
+async def test_stages_from_other_briefs_are_ignored() -> None:
+    host = StagedHost(new(), editor={"summary": [], "drop": [], "judgment_conflicts": []})
+    await run_workflow_script(SCRIPT, None, host, WorkflowLimits())
+    host.prepared = {**host.prepared, "as_of": "2026-01-31"}
+    host.broken = False
+    host.labels.clear()
+    outcome = await run_workflow_script(SCRIPT, {"resume": True}, host, WorkflowLimits())
+    assert outcome.status == "completed", outcome.error
+    assert "Business" in host.labels and "Core judgments" in host.labels

@@ -241,7 +241,10 @@
         "summary": "执行摘要",
         "focus": "研究重点"
       }
-    }
+    },
+    "failedResumeHint": "这次运行停在「{{step}}」。可以从失败处继续，已完成的部分不会重做。",
+    "resume": "从失败处继续",
+    "resumeMessage": "从失败处继续这次研究"
   },
   "common": {
     "submit": "提交",

@@ -12,7 +12,7 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => k
 
 const delivery: ResearchDelivery = { state: 'partial', root: 'research/test', spec: { cik: '0000320193', as_of: '2024-12-31' } };
 
-const renderCard = (props: { onOpenFile?: (path: string) => void } = {}) =>
+const renderCard = (props: { onOpenFile?: (path: string) => void; onResume?: (message: string) => void } = {}) =>
   render(<QueryClientProvider client={new QueryClient()}><CompanyResearchResult threadId="test" workspaceId="ws" {...props} /></QueryClientProvider>);
 
 beforeEach(() => {
@@ -135,4 +135,19 @@ it('shows how the text was checked in the quality tab', async () => {
   expect(panel).toHaveTextContent('40/40');
   expect(panel).toHaveTextContent('96%');
   expect(panel).toHaveTextContent('A weak sentence');
+});
+
+it('continues a failed run from where it stopped, once per run', async () => {
+  const onResume = vi.fn();
+  vi.mocked(getResearchDelivery).mockResolvedValue({
+    ...delivery,
+    state: 'failed',
+    progress: { status: 'failed', run_id: 'r1', current: 'analysis', steps: { collect: { status: 'done' }, prepare: { status: 'done' }, analysis: { status: 'failed' } } },
+  });
+  renderCard({ onResume });
+  const button = await screen.findByRole('button', { name: /companyResearch.resume/ });
+  expect(screen.getByText('companyResearch.failedResumeHint')).toBeInTheDocument();
+  fireEvent.click(button);
+  expect(onResume).toHaveBeenCalledWith('companyResearch.resumeMessage');
+  expect(button).toBeDisabled();
 });

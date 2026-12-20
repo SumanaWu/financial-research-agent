@@ -68,6 +68,17 @@ class DirectiveContext(AdditionalContextBase):
     content: str = Field(..., description="Directive text to inject inline with user message")
 
 
+class CompanyResearchContext(AdditionalContextBase):
+    """An action on a company-research thread sent with the user's message.
+
+    ``resume`` restarts the thread's failed workflow run from where it stopped;
+    the server starts the run itself, so nothing is added to the prompt.
+    """
+
+    type: Literal["company_research"] = "company_research"
+    action: Literal["resume"] = Field(..., description="What to do with the thread's research")
+
+
 class WidgetContext(AdditionalContextBase):
     """Context attached from a dashboard widget snapshot.
 
@@ -165,6 +176,7 @@ AdditionalContext = Annotated[
         Annotated[DirectiveContext, Tag("directive")],
         Annotated[WidgetContext, Tag("widget")],
         Annotated[ChartSelectionContext, Tag("chart_selection")],
+        Annotated[CompanyResearchContext, Tag("company_research")],
     ],
     Discriminator(lambda v: v.get("type") if isinstance(v, dict) else getattr(v, "type", None)),
 ]
