@@ -129,7 +129,7 @@ for (let i = 0; i < reviewTargets.length; i += 4) {
   const briefs = []
   for (const judgment of batch) briefs.push(await briefOf(`review-${judgment.id}`))
   units.push({
-    key: `reviews${i / 4 + 1}`, kind: 'reviews', field: 'reason', label: `Review ${batch.map((j) => j.id).join(' ')}`, agentType: 'sec-analyst', brief: briefs.join('\n'),
+    key: `reviews${i / 4 + 1}`, kind: 'reviews', field: 'reason', label: `Review ${batch.map((j) => j.id).join(' ')}`, agentType: 'sec-analyst', brief: briefs.join('\n'), targets: batch.map((j) => j.id),
     write: () => `${common}\n${briefs.join('\n')}\n${envelope(`Test each earlier judgment above (${batch.map((j) => j.id).join(', ')}) against the evidence now available, especially the new filings. For each give a verdict: "support" (new evidence confirms it), "weaken" (new evidence contradicts part of it), "mixed" (evidence points both ways) or "insufficient" (nothing new bears on it); the reason in one or two sentences; and, when the verdict is weaken or mixed, a revised statement in proposed_statement (otherwise repeat the original).`, '{"status", "reviews": [{"base_id", "verdict", "reason", "proposed_statement", "sources"}]}', '每条旧判断都有一个结论和引用')}\n${CITE}\nReturn {"status": "done", "reviews": [{"base_id": "J1", "verdict": "...", "reason": "...", "proposed_statement": "...", "sources": ["..."]}], "open_questions": []}.`,
   })
 }
@@ -249,7 +249,24 @@ const verify = (unit, issues, round) => twice(() => agent(
   )}\nThe two briefs above are the evidence the writer had.\n## 草稿（第 ${round} 稿）\n${numbered(unit)}\n## 程序发现的问题\n${JSON.stringify(issues)}\nReturn {"pass": true|false, "issues": [{"claim": 0, "problem": "...", "fix": "..."}]}.`,
   { agentType: 'verifier', label: `Verify ${unit.label}${round > 1 ? ' (revised)' : ''}`, schema: VERDICT, timeout: TIMEOUT.verify },
 ))
-const finish = (unit) => save(`done-${unit.key}`, { items: unit.items, open: unit.open, extra: unit.extra || null, supplement: unit.supplement || null, q: unit.q })
+// Every earlier judgment a batch was given gets a verdict: one whose review was
+// not returned, or was removed by the checks, stays as it was ("insufficient",
+// no new wording), so the judgments tab and the next review still list it.
+const coverReviews = (unit) => {
+  if (unit.kind !== 'reviews' || !unit.items) return
+  const given = new Set(unit.items.map((r) => r && r.base_id))
+  for (const id of unit.targets || []) {
+    if (given.has(id)) continue
+    const removed = unit.q.removed.some((r) => r.section === unit.key)
+    unit.items.push({
+      base_id: id,
+      verdict: 'insufficient',
+      reason: removed ? '这次复核的结论没有通过核对，原判断保持不变。' : '这次复核没有给出结论，原判断保持不变。',
+      sources: [],
+    })
+  }
+}
+const finish = (unit) => { coverReviews(unit); return save(`done-${unit.key}`, { items: unit.items, open: unit.open, extra: unit.extra || null, supplement: unit.supplement || null, q: unit.q }) }
 
 phase('Check and verify')
 const open = units.filter((unit) => unit.items && !unit.finished)

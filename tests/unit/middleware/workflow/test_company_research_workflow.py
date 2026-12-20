@@ -406,3 +406,27 @@ async def test_stages_from_other_briefs_are_ignored() -> None:
     outcome = await run_workflow_script(SCRIPT, {"resume": True}, host, WorkflowLimits())
     assert outcome.status == "completed", outcome.error
     assert "Business" in host.labels and "Core judgments" in host.labels
+
+
+@pytest.mark.asyncio
+async def test_a_judgment_without_a_checked_review_stays_as_it_was() -> None:
+    """AAPL acceptance: two of five reviews were removed by the checks and the
+    two judgments vanished from the review list instead of staying as they were."""
+
+    class SkipJ2(Host):
+        async def agent(self, prompt: str, opts: dict[str, Any]) -> Any:
+            result = await super().agent(prompt, opts)
+            if opts["label"].startswith("Review") and isinstance(result, dict):
+                result["reviews"] = [r for r in result["reviews"] if r["base_id"] != "J2"]
+            return result
+
+    base = [{"id": f"J{i}", "statement": f"Judgment {i}."} for i in range(1, 4)]
+    host = SkipJ2(
+        {"base_thread_id": "base", "base_judgments": base, "sections": ["business", "changes"]},
+        editor={"summary": [], "drop": [], "judgment_conflicts": []},
+    )
+    await _run(host)
+    reviews = {r["base_id"]: r for r in final(host)["judgments"]["reviews"]}
+    assert set(reviews) == {"J1", "J2", "J3"}
+    assert reviews["J2"]["verdict"] == "insufficient" and reviews["J2"]["sources"] == []
+    assert reviews["J1"]["verdict"] == "weaken"

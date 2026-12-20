@@ -172,3 +172,16 @@ def test_price_ids_exist_and_every_cited_fact_is_matched(tmp_path):
         {"text": text, "sources": ["valuation:as_of", "price:AAPL:2024-12-31", *[o["source_id"] for o in observations]]},
     ])
     assert issues == []
+
+
+def test_a_year_to_date_fact_behind_a_derived_quarter_keeps_its_own_value(tmp_path):
+    """AAPL review: the six-month operating cash flow (538.87 亿) was flagged
+    because its ID only carried the derived single-quarter value."""
+    ytd = "acc2:NetCashProvidedByUsedInOperatingActivities:2025-03-29"
+    q1 = "acc1:NetCashProvidedByUsedInOperatingActivities:2024-12-28"
+    write(tmp_path / "quarters.json", {"quarters": [{"label": "FY2025 Q2", "values": {"operating_cashflow": {
+        "value": 23952000000, "basis": "derived", "sources": [ytd, q1],
+        "parts": [{"source_id": ytd, "value": 53887000000}, {"source_id": q1, "value": 29935000000}],
+    }}}]})
+    refs = References(tmp_path)
+    assert check_claims(refs, "trends", [{"text": "上半年经营现金流 538.87 亿美元。", "sources": [ytd]}]) == []

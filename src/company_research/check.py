@@ -185,6 +185,12 @@ class References:
                 for source in value.get("sources") or []:
                     self._add(source, value.get("value"), metric, "quarter")
                     self.kind_of.setdefault(source, "quarter")
+                # A derived quarter cites year-to-date facts: each also stands
+                # for its own reported value (a six-month cash flow, say).
+                for part in value.get("parts") or []:
+                    if isinstance(part, dict) and part.get("source_id"):
+                        self._add(part["source_id"], part.get("value"), metric, "quarter")
+                        self.kind_of.setdefault(part["source_id"], "quarter")
         for row in self.valuation.get("rows") or []:
             for key in ("price", "market_cap", "pe", "ps", "fcf_yield", "shares", "ev", "ev_ebitda"):
                 if row.get(key) is not None:
