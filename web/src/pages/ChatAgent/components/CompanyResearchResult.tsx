@@ -289,7 +289,7 @@ function JudgmentCard({ item, decision, busy, onDecide }: { item: JudgmentItem; 
       {changed ? <details className="mt-2 text-sm text-(--color-text-secondary)"><summary className="cursor-pointer">{t('companyResearch.original')}</summary>{item.statement}</details>
         : <p className="text-sm text-(--color-text-primary)">{item.statement}</p>}
       {changed && <p className="mt-1 text-sm text-(--color-text-primary)">{item.proposed_statement}</p>}
-      {item.reason && <p className="mt-1.5 text-xs text-(--color-text-secondary)">{item.reason}</p>}
+      {item.reason && <p className="mt-1.5 text-sm leading-6 text-(--color-text-secondary)">{item.reason}</p>}
       <div className="mt-2.5 flex items-center gap-2">
         <Button size="sm" variant={decision === 'adopted' ? 'default' : 'outline'} className="min-h-9 gap-1 px-2.5 text-xs" disabled={busy || (review && !item.sources.length)} aria-pressed={decision === 'adopted'} onClick={() => onDecide(decision === 'adopted' ? null : 'adopted')}>
           <Check className="size-3" aria-hidden />{t('companyResearch.judgment.adopt')}
@@ -419,10 +419,20 @@ function VersionMenu({ threadId, current }: { threadId: string; current?: number
   );
 }
 
+function useSectionLabel() {
+  const { t } = useTranslation();
+  return (key: string) => {
+    if (/^J\d+$/.test(key)) return key;
+    const part = key.replace(' (revised)', '').replace(/\d+$/, '');
+    const label = t('companyResearch.quality.part.' + part, { defaultValue: key });
+    return part === 'reviews' ? label + ' ' + key.slice(part.length) : label;
+  };
+}
+
 function Quality({ quality, run }: { quality: ResearchQuality; run?: ResearchRunLedger | null }) {
   const { t } = useTranslation();
   const rate = (value?: number | null) => (value === null || value === undefined ? '—' : `${Math.round(value * 1000) / 10}%`);
-  const section = (key: string) => t(`companyResearch.quality.part.${key.replace(/\d+$/, '').replace(' (revised)', '')}`, { defaultValue: key });
+  const section = useSectionLabel();
   const tiles: [string, string][] = [
     ['numbers', quality.numbers.checked ? `${quality.numbers.matched ?? 0}/${quality.numbers.checked}` : '—'],
     ['coverage', rate(quality.coverage_rate)],
@@ -490,7 +500,7 @@ function RunLedger({ run }: { run: ResearchRunLedger }) {
 function TabButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <button type="button" role="tab" aria-selected={active} onClick={onClick}
-      className={cn('tap-target -mb-px border-b-2 px-1 pb-2 text-sm transition-colors', active ? 'border-(--color-text-primary) font-medium text-(--color-text-primary)' : 'border-transparent text-(--color-text-tertiary) hover:text-(--color-text-secondary)')}>
+      className={cn('min-h-10 border-b-2 px-2 py-2 text-sm whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2', active ? 'border-(--color-text-primary) font-medium text-(--color-text-primary)' : 'border-transparent text-(--color-text-secondary) hover:bg-(--color-bg-hover) hover:text-(--color-text-primary)')}>
       {children}
     </button>
   );
@@ -499,6 +509,7 @@ function TabButton({ active, onClick, children }: { active: boolean; onClick: ()
 export default function CompanyResearchResult({ threadId, workspaceId, onOpenFile, onReport, onResume, onMemo }: { threadId: string; workspaceId: string; onOpenFile?: (path: string) => void; onReport?: (message: string) => void; onResume?: (message: string) => void; onMemo?: (message: string, format: 'docx' | 'pdf') => void }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const sectionLabel = useSectionLabel();
   const repair = useMutation({
     mutationFn: (data: ResearchDelivery) => createThreadWithTitle({
       workspaceId, companyResearchRepair: threadId, firstQuery: '',
@@ -577,7 +588,7 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
       <header className="flex flex-wrap items-start justify-between gap-3 border-b border-(--color-border-subtle) px-4 py-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="truncate text-base font-semibold text-(--color-text-primary)">{title}</h3>
+            <h3 className="min-w-0 text-base font-semibold wrap-anywhere text-(--color-text-primary)">{title}</h3>
             <VersionMenu threadId={threadId} current={data.version} />
             <span className={cn('rounded-full px-2 py-0.5 text-xs font-medium', STATE_TONE[data.state])} data-testid="research-state">{pending.length && delivered ? t('companyResearch.partialLabel') : t(`companyResearch.${data.state}`)}</span>
           </div>
@@ -590,12 +601,12 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {delivered && has('report.html') && (
-            <Button size="sm" className="h-8 gap-1.5 text-xs" onClick={openReport}><FileText className="size-3.5" aria-hidden />{t('companyResearch.openReport')}</Button>
+            <Button size="sm" className="min-h-9 gap-1.5 text-sm" onClick={openReport}><FileText className="size-3.5" aria-hidden />{t('companyResearch.openReport')}</Button>
           )}
           {delivered && has('research.xlsx') && (
-            <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs" onClick={() => download('research.xlsx')}><Download className="size-3.5" aria-hidden />{t('companyResearch.downloadExcel')}</Button>
+            <Button size="sm" variant="outline" className="min-h-9 gap-1.5 text-sm" onClick={() => download('research.xlsx')}><Download className="size-3.5" aria-hidden />{t('companyResearch.downloadExcel')}</Button>
           )}
-          {delivered && <Button size="sm" variant="outline" onClick={() => setReviewing(true)}>{t('companyResearch.startReview')}</Button>}
+          {delivered && <Button size="sm" variant="outline" className="min-h-9 text-sm" onClick={() => setReviewing(true)}>{t('companyResearch.startReview')}</Button>}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button type="button" className="tap-target inline-flex min-h-9 gap-1 px-2 text-sm items-center justify-center rounded-md text-(--color-text-secondary) hover:bg-(--color-bg-hover) hover:text-(--color-text-primary) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={t('companyResearch.more')}>{delivered && t('companyResearch.export')}<MoreHorizontal className="size-4" aria-hidden /></button>
@@ -625,7 +636,7 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
       <div className="space-y-4 px-4 py-3">
         {delivered && data.highlight && <p className="text-sm leading-6 text-(--color-text-primary)">{data.highlight}</p>}
         {delivered && pending.length > 0 && <button className="w-full rounded-md bg-(--color-warning-soft) p-3 text-left text-sm text-(--color-warning)" onClick={() => setTab('quality')}>
-          {t('companyResearch.partialReview')} · {pending.join('、')}
+          {t('companyResearch.partialReview')} · {pending.map(sectionLabel).join('、')}
         </button>}
         <div aria-hidden className="flex gap-1">
           {(data.spec.peers?.length ? PEER_STEPS : STEPS).map(name => <span key={name} className={cn('size-1.5', data.progress?.steps?.[name]?.status === 'done' ? 'bg-(--color-success)' : 'bg-(--color-border-default)')} />)}
@@ -670,7 +681,7 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
           </div>
         )}
         {tabs.length > 1 && (
-          <div role="tablist" className="flex gap-4 overflow-x-auto whitespace-nowrap border-b border-(--color-border-subtle)">
+          <div role="tablist" className="flex flex-wrap gap-x-3 gap-y-1 border-b border-(--color-border-subtle)">
             {tabs.map(name => (
               <TabButton key={name} active={activeTab === name} onClick={() => setTab(name)}>
                 {t(`companyResearch.tab.${name}`)}

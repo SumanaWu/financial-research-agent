@@ -146,6 +146,7 @@ it('shows how the text was checked in the quality tab', async () => {
       coverage_rate: 0.96,
       support_rate: 1,
       first_issues: 5,
+      pending: ['trends', 'reviews2', 'J4'],
       revised: ['trends'],
       removed: [{ section: 'risks', text: 'A weak sentence', reason: 'not supported' }],
       dropped: [],
@@ -160,7 +161,10 @@ it('shows how the text was checked in the quality tab', async () => {
     },
   });
   renderCard();
-  fireEvent.click(await screen.findByRole('tab', { name: 'companyResearch.tab.quality' }));
+  const pending = await screen.findByRole('button', { name: /companyResearch.partialReview/ });
+  expect(pending).toHaveTextContent('companyResearch.quality.part.trends、companyResearch.quality.part.reviews 2、J4');
+  fireEvent.click(pending);
+  expect(screen.getByRole('tab', { name: 'companyResearch.tab.quality' })).toHaveAttribute('aria-selected', 'true');
   const panel = screen.getByTestId('research-quality');
   expect(panel).toHaveTextContent('40/40');
   expect(panel).toHaveTextContent('96%');

@@ -290,8 +290,17 @@ section{scroll-margin:16px}.claims{background:white;border:1px solid var(--line)
 .claims li{border:none;border-radius:0;border-bottom:1px solid var(--line);margin:0;padding:13px 0}
 .claims li:last-child{border:none}#focus li:first-child,#summary li:first-child{font-size:17px;font-weight:550}
 .group li>div,.kpi{min-width:0}.group li>div{overflow-x:auto}
-a.cite{min-width:23px;line-height:23px;margin:2px}a.dot{width:12px;height:12px;border:3px solid transparent;box-sizing:content-box;background-clip:content-box}
-@media(max-width:640px){nav{flex-wrap:nowrap;overflow-x:auto;white-space:nowrap}main{padding:20px 14px 48px}h1{font-size:23px}h2{margin-top:24px}.kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.kpi b{font-size:17px}.card{position:fixed;bottom:12px;max-height:40vh;overflow:auto}.claims{padding:0 12px}a.dot{border-width:7px}}
+a.cite{min-width:23px;line-height:23px;margin:2px}a.dot{width:8px;height:8px;border:8px solid transparent;box-sizing:content-box;background-clip:content-box}
+@media screen and (min-width:960px) and (min-height:600px){
+html{scroll-padding-top:64px}
+nav{position:sticky;top:0;z-index:5;background:#fbfbfc;flex-wrap:nowrap;overflow-x:auto;white-space:nowrap}
+nav a:focus-visible{outline-offset:-2px}
+}
+@media screen{
+.table-wrap a.dot .card{position:fixed;left:auto;right:16px;bottom:16px;transform:none;max-height:40vh;overflow:auto;pointer-events:none}
+nav a{white-space:nowrap}
+}
+@media(max-width:640px){nav{gap:0 16px}main{padding:20px 14px 48px}h1{font-size:23px}h2{margin-top:24px}.kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.kpi b{font-size:17px}.card{position:fixed;bottom:12px;max-height:40vh;overflow:auto}.claims{padding:0 12px}a.dot{border-width:10px}}
 .trend{margin:18px 0;break-inside:avoid}.trend li{display:grid;grid-template-columns:4.5em 1fr 6em;align-items:center;gap:10px;font-size:13px;margin:6px 0;text-align:right}
 .trend ol{padding:0}.trend i{height:9px;background:var(--accent);border-radius:2px;opacity:.78}.trend li:last-child i{opacity:1}
 .periods{display:flex;gap:16px;margin-top:28px}
@@ -300,7 +309,7 @@ a.cite{min-width:23px;line-height:23px;margin:2px}a.dot{width:12px;height:12px;b
 main:has(#annual:target) [href="#annual"],main:has(#quarters:target) [href="#quarters"]{background:var(--soft);font-weight:600}}
 @media screen and (prefers-color-scheme:dark){
 :root{--ink:#e1e7ef;--muted:#afbac9;--line:#364050;--soft:#222b36;--accent:#9abaff;--good:#7be2ba;--good-bg:#123c34;--bad:#ffa39b;--bad-bg:#502520;--warn:#ffd47f;--warn-bg:#493615}
-body{background:#121820}.claims,.claims li,.group,.table-wrap,.kpi,.card{background:#19212c}
+body,nav{background:#121820}.claims,.claims li,.group,.table-wrap,.kpi,.card{background:#19212c}
 a.cite,.num,tr.primary td,tr.primary th{background:#253756}.group li:target{background:var(--warn-bg)}}
 @media print{
 @page{size:A4;margin:16mm}
@@ -711,7 +720,11 @@ def render(root, *, spec, company, rows, observations, sources_list, checks, ana
     if gaps:
         body += _section("资料缺口", "gaps", '<ul class="plain">' + "".join(f"<li>{esc(g)}</li>" for g in gaps) + "</ul>")
     body += sources.source_list([s["id"] for s in sources_list])
-    links = "".join(f'<a href="#{key}">{title}</a>' for key, title in re.findall(r'<section id="([a-z]+)"><h2>([^<]+)</h2>', body))
+    sections = re.findall(r'<section id="([a-z]+)"><h2>([^<]+)</h2>', body)
+    links = "".join(
+        f'<a href="#{key}">{"研究重点" if key == "focus" else title}</a>'
+        for key, title in sections
+    )
     body = '<nav aria-label="报告目录">' + links + '</nav>' + body
     return (
         '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
