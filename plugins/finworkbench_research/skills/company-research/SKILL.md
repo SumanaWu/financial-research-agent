@@ -13,7 +13,7 @@ description: Standardized US company research at a historical cutoff, with SEC e
 
 **During a research thread:** do not edit agent.md, memory files or anything outside the research folder, and do not re-verify the delivered files yourself; the server's check on the result card is the verification.
 
-**Follow-up questions:** answer from the files already in the research folder (observations.json, metrics.json, evidence/, analysis.json, validation.json) with their source IDs. Do not relaunch the workflow for a question.
+**Follow-up questions:** a one-line fact the result card or the scope already shows (the cutoff date, the delivery state) you answer directly. Any other question about the research runs the `research-question` workflow: RunWorkflow with `workflow: "research-question"` and `params: {"question": "<the user's question, in their words>"}`, then end your turn. When it reports back, reply with its `answer` as given (sentences with [n] marks and the source list), and say plainly if some sentences were removed as unverified or the answer was not checked. Do not add figures of your own, and do not relaunch the company-research workflow for a question.
 
 **Narrative correction the user asks for:** edit analysis.json (claims are `{text, sources}`; every source must be an observation source_id, a filing accession or an evidence paragraph ID), then run `python -m company_research.cli render --root ROOT` and `python -m company_research.cli seal --root ROOT`. Never rebuild or edit the workbook, raw/ or evidence/.
 

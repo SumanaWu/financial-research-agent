@@ -1208,7 +1208,7 @@ def run_final_check(root):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "action", choices=["collect", "collect_peer", "build", "render", "seal", "prepare", "check", "supplement", "finalize"]
+        "action", choices=["collect", "collect_peer", "build", "render", "seal", "prepare", "check", "supplement", "finalize", "question", "check_answer", "answer"]
     )
     parser.add_argument("--root", required=True)
     parser.add_argument("--request-json")
@@ -1219,6 +1219,7 @@ def main():
     parser.add_argument("--xlsx-scripts")
     parser.add_argument("--base-root")
     parser.add_argument("--task")
+    parser.add_argument("--qid")
     args = parser.parse_args()
     root = Path(args.root)
     if args.action == "collect":
@@ -1248,6 +1249,11 @@ def main():
         # The needs come from the host, written where only drafts live.
         needs = json.loads((root / "analysis" / f"needs-{args.task}.json").read_text(encoding="utf-8"))
         print(json.dumps(supplement(root, args.task or "", needs), ensure_ascii=False))
+    elif args.action in ("question", "check_answer", "answer"):
+        from .question import check_answer, question_brief, render_answer
+
+        run = {"question": question_brief, "check_answer": check_answer, "answer": render_answer}[args.action]
+        print(json.dumps(run(root, args.qid or ""), ensure_ascii=False))
     elif args.action == "finalize":
         print(json.dumps(finalize(root), ensure_ascii=False))
     elif args.action == "render":

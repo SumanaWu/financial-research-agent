@@ -1,0 +1,13 @@
+{
+  "purpose": "Answer a follow-up question about a delivered company research from its own research folder, with numbered sources, checked by the program and a verifier like the report.",
+  "use_when": "In a company-research thread, the user asks a question that needs evidence from the filings or calculation from the research data (more than a one-line fact such as the cutoff date).",
+  "avoid_when": "One-line facts already on the result card; anything needing data after the research cutoff, the web or live prices; a new company or date (that is a new research).",
+  "returns": "The answer as markdown with [n] source marks and a source list, the claims kept, sentences removed as unverified, and the answer file under research/<thread id>/answers/.",
+  "side_effects": "Writes only research/<thread id>/answers/<qid>/; the sealed report is not changed.",
+  "params": {
+    "type": "object",
+    "properties": { "question": { "type": "string", "minLength": 2, "maxLength": 500 } },
+    "required": ["question"],
+    "additionalProperties": false
+  }
+}

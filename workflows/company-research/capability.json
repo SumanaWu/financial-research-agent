@@ -1,8 +1,16 @@
 {
   "purpose": "Point-in-time research of one US company, optionally against up to four peers, from SEC filings: data, metrics, earnings-release and filing evidence, point-in-time valuation multiples, analysis written from program-built briefs, checked claim by claim by the program and a verifier, revised once and edited as a whole, core judgments, HTML report and Excel, sealed and checked.",
-  "use_when": "A company-research thread (started from the research form, or a review of an earlier version). The server holds the scope; call it with no params.",
+  "use_when": "A company-research thread (started from the research form, or a review of an earlier version). The server starts it on the thread's first message; call it with no params only for a rebuild the user asks for. params {resume: true} continues a failed run.",
   "avoid_when": "Ordinary chat questions about a company, loose comparisons asked in chat (data-prep and equity-analyst) or anything needing live, intraday market data.",
   "returns": "Delivery state, errors, gaps, claim counts, judgments, quality record (numbers checked, coverage, claims removed) and the comparison summary; files in research/<thread id>/ including quality.json.",
   "side_effects": "Downloads SEC filings in the sandbox; writes only the research folder.",
-  "params": {}
+  "params": {
+    "type": "object",
+    "properties": {
+      "resume": {
+        "type": "boolean"
+      }
+    },
+    "additionalProperties": false
+  }
 }

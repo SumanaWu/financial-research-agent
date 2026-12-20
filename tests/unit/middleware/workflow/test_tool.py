@@ -1008,3 +1008,24 @@ def test_an_ordinary_workspace_script_survives_canonicalization() -> None:
     forms = tool_module._script_path_forms(_PathBackend(), "workflows/company_internal.js")
 
     assert not any(_script_path_is_unreadable(form) for form in forms)
+
+
+class _CardedPrebuilt(FakePrebuilt):
+    def card(self, name: str) -> Any:
+        from types import SimpleNamespace
+
+        return SimpleNamespace(params={
+            "type": "object",
+            "properties": {"question": {"type": "string", "minLength": 2}},
+            "required": ["question"],
+            "additionalProperties": False,
+        })
+
+
+@pytest.mark.asyncio
+async def test_a_shipped_workflow_refuses_params_its_card_does_not_accept() -> None:
+    workflow_tool = _make_tool(FakeBackend(), prebuilt=_CardedPrebuilt({"alpha": _script("alpha")}))
+    refused = await workflow_tool.coroutine(workflow="alpha", params={"q": "x"})
+    assert refused.startswith("Error: ") and "参数不对" in refused and "question" in refused
+    started = await workflow_tool.coroutine(workflow="alpha", params={"question": "为什么？"})
+    assert "Workflow: alpha" in started

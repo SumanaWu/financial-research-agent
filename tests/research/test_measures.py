@@ -115,3 +115,29 @@ def test_a_number_cited_from_a_table_is_checked_against_it(tmp_path):
     assert not [i for i in good if "对不上" in i["problem"]]
     bad = check_claims(refs, "trends", [{"text": "服务收入 990 亿美元。", "sources": [f"{ACC}#table-p1"]}])
     assert any("990" in i["problem"] for i in bad)
+
+
+def test_a_question_gets_a_brief_a_check_and_a_numbered_answer(tmp_path):
+    from src.company_research.question import check_answer, question_brief, question_terms, render_answer
+
+    assert {"services", "gross margin"} <= set(question_terms("服务业务的毛利率怎么变的？"))
+    bundle(tmp_path)
+    prepare(tmp_path, xlsx_scripts=None)
+    folder = tmp_path / "answers" / "q1734567890123"
+    folder.mkdir(parents=True)
+    write(folder / "question.json", {"question": "服务收入为什么增长？"})
+    brief = question_brief(tmp_path, "q1734567890123")
+    text = (folder / "brief.md").read_text()
+    assert brief["paragraphs"] >= 1 and f"[{ACC}#mdna-p1]" in text and "研究简报" in text
+    write(folder / "draft.json", {"claims": [
+        {"text": "服务收入增长带动净销售额上升。", "sources": [f"{ACC}#mdna-p1"]},
+        {"text": "收入 3 亿美元。", "sources": [f"{ACC}:Tag:revenue"]},
+    ]})
+    issues = check_answer(tmp_path, "q1734567890123")["issues"]
+    assert [i["claim"] for i in issues] == [1]
+    write(folder / "notes.json", {"checked": True, "unverified": ["收入 3 亿美元。"]})
+    write(folder / "draft.json", {"claims": [{"text": "服务收入增长带动净销售额上升。", "sources": [f"{ACC}#mdna-p1"]}]})
+    answer = render_answer(tmp_path, "q1734567890123")
+    assert answer["markdown"].startswith("服务收入增长带动净销售额上升。[1]")
+    assert "[1] " in answer["markdown"] and "未能核实" in answer["markdown"]
+    assert (folder / "answer.md").is_file()

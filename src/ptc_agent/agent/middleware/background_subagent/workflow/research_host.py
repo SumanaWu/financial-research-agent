@@ -29,11 +29,14 @@ RESEARCH_ACTIONS: dict[str, int] = {
     "prepare": 600,
     "check": 180,
     "supplement": 120,
+    "ask": 120,
+    "check_answer": 120,
+    "answer": 120,
     "finalize": 300,
 }
 # Host-only actions, no sandbox command: read a brief the program wrote, and
 # save or read back a stage of the workflow's own work (for resuming a run).
-READ_ACTIONS = ("brief", "save", "stage")
+READ_ACTIONS = ("brief", "save", "stage", "answer_brief")
 # Steps shown on the result card; check and brief run inside "analysis".
 TRACKED_ACTIONS = ("collect", "collect_peer", "prepare", "finalize")
 ANALYSIS_SECTIONS = _BASE + _OPTIONAL
@@ -42,6 +45,9 @@ MAX_BRIEF_CHARS = 400_000
 MAX_QUALITY_CHARS = 200_000
 MAX_STAGE_CHARS = 600_000
 _STAGE_KEY = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+_QID = re.compile(r"^q\d{10,16}$")
+MAX_QUESTION_CHARS = 500
+MAX_ANSWER_CLAIMS = 12
 MAX_NEEDS = 6
 MAX_NEED_CHARS = 300
 MAX_JUDGMENTS = 12
@@ -127,6 +133,7 @@ def build_command(
     base_root: str | None = None,
     cik: str | None = None,
     task: str | None = None,
+    qid: str | None = None,
 ) -> str:
     parts = []
     if workspace:
@@ -142,6 +149,10 @@ def build_command(
         argv += ["--cik", cik]
     if action == "supplement" and task:
         argv += ["--task", task]
+    if action in ("ask", "check_answer", "answer") and qid:
+        # The CLI names the first step "question".
+        argv[3] = "question" if action == "ask" else action
+        argv += ["--qid", qid]
     parts.append(" ".join(shlex.quote(a) for a in argv))
     return " && ".join(parts)
 
@@ -185,6 +196,33 @@ async def run_research_action(
         return await _read_brief(backend, root, opts)
     if action in ("save", "stage"):
         return await _stage(backend, root, action, opts)
+    if action == "answer_brief":
+        qid = _qid(opts)
+        reader = getattr(backend, "aread_text", None)
+        text = await reader(f"{root}/answers/{qid}/brief.md") if reader else None
+        if text is None:
+            raise WorkflowHostError(f"No brief for question {qid}")
+        return {"qid": qid, "text": text[:MAX_BRIEF_CHARS]}
+
+    qid = None
+    if action == "ask":
+        question = opts.get("question")
+        if not isinstance(question, str) or not question.strip():
+            raise WorkflowUsageError("research('ask', {question}) needs the question text")
+        qid = f"q{time.time_ns() // 1_000_000}"
+        await _write(backend, f"{root}/answers/{qid}/question.json", {"question": question.strip()[:MAX_QUESTION_CHARS]})
+    elif action in ("check_answer", "answer"):
+        qid = _qid(opts)
+        claims = _clean_claims(opts.get("claims"))
+        if claims is None:
+            raise WorkflowUsageError(f"research('{action}', {{qid, claims}}) needs the answer's claims")
+        await _write(backend, f"{root}/answers/{qid}/draft.json", {"claims": claims[:MAX_ANSWER_CLAIMS]})
+        if action == "answer":
+            notes = opts.get("notes") if isinstance(opts.get("notes"), dict) else {}
+            await _write(backend, f"{root}/answers/{qid}/notes.json", {
+                "checked": bool(notes.get("checked")),
+                "unverified": [str(u)[:MAX_CLAIM_CHARS] for u in (notes.get("unverified") or [])[:MAX_ANSWER_CLAIMS]],
+            })
 
     if action == "prepare":
         # The base judgments a review re-tests, ahead of prepare so their briefs
@@ -278,6 +316,7 @@ async def run_research_action(
         base_root=research_root(base_thread) if base_thread else None,
         cik=peer,
         task=task,
+        qid=qid,
     )
     if env:
         # The identity rides in the environment of the last command only.
@@ -313,6 +352,18 @@ async def _read_brief(backend: Any, root: str, opts: dict[str, Any]) -> dict[str
     if text is None:
         raise WorkflowHostError(f"Brief '{task}' was not written by prepare")
     return {"task": task, "text": text[:MAX_BRIEF_CHARS]}
+
+
+def _qid(opts: dict[str, Any]) -> str:
+    qid = str(opts.get("qid") or "")
+    if not _QID.match(qid):
+        raise WorkflowUsageError("research(...) needs the qid that research('ask') returned")
+    return qid
+
+
+async def _write(backend: Any, path: str, value: Any) -> None:
+    if await backend.awrite_text(path, json.dumps(value, ensure_ascii=False)) is False:
+        raise WorkflowHostError(f"Could not write {path.rsplit('/', 1)[-1]}")
 
 
 async def _stage(backend: Any, root: str, action: str, opts: dict[str, Any]) -> dict[str, Any]:

@@ -57,7 +57,7 @@ from src.observability import mark_tool_failed
 logger = structlog.get_logger(__name__)
 
 # Shipped research pipelines: always the shipped script, never a saved one.
-RESEARCH_WORKFLOWS = frozenset({"company-research"})
+RESEARCH_WORKFLOWS = frozenset({"company-research", "research-question", "research-memo"})
 
 # Derived from the canonical path vocabulary rather than re-spelled here: a
 # script under one of these lives in the store or in agent infrastructure, not
@@ -274,6 +274,25 @@ def create_run_workflow_tool(
                 return content, "builtin"
         return None
 
+    def _check_params(name: str, params: Any) -> None:
+        """Refuse params a shipped workflow's card does not accept, saying why in plain words."""
+        lookup = getattr(prebuilt_workflows, "card", None)
+        card = lookup(name) if lookup is not None else None
+        schema = getattr(card, "params", None)
+        if not schema or not schema.get("type"):
+            return
+        from jsonschema import Draft202012Validator
+
+        value = {} if params is None else params
+        errors = sorted(Draft202012Validator(schema).iter_errors(value), key=lambda e: list(e.path))
+        if errors:
+            first = errors[0]
+            where = ".".join(str(p) for p in first.path) or "params"
+            raise _Refused(
+                f"工作流 '{name}' 的参数不对（{where}：{first.message}）。"
+                f"它接受的参数是：{json.dumps(schema, ensure_ascii=False)}"
+            )
+
     def _unknown_workflow_error(name: str) -> str:
         names = prebuilt_workflows.names() if prebuilt_workflows is not None else []
         available = (
@@ -450,6 +469,8 @@ def create_run_workflow_tool(
         script, script_source = await _resolve_script(
             script, script_path, workflow
         )
+        if workflow is not None and script_source == "builtin":
+            _check_params(workflow, params)
 
         from src.config.settings import get_workflow_orchestration_config
 

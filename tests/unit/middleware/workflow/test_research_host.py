@@ -340,3 +340,23 @@ async def test_stages_are_saved_and_read_back_without_a_sandbox_command() -> Non
 async def test_stage_keys_are_fixed(key: str) -> None:
     with pytest.raises(WorkflowUsageError):
         await _run(ReadBackend({}), "save", opts={"key": key, "data": {}})
+
+
+@pytest.mark.asyncio
+async def test_ask_saves_the_question_and_runs_the_question_brief() -> None:
+    backend = ExecBackend('{"qid": "q1", "paragraphs": 3}')
+    await _run(backend, "ask", opts={"question": " 服务毛利率？ "})
+    (path, content), = [(p, c) for p, c in backend.writes.items() if p.endswith("question.json")]
+    qid = path.split("/")[-2]
+    assert json.loads(content) == {"question": "服务毛利率？"}
+    assert f"company_research.cli question --root research/t-1 --qid {qid}" in backend.commands[0][0]
+
+
+@pytest.mark.asyncio
+async def test_answer_saves_draft_and_notes_then_renders() -> None:
+    backend = ExecBackend('{"qid": "q1734567890123", "markdown": "x"}')
+    await _run(backend, "answer", opts={"qid": "q1734567890123", "claims": [{"text": "t", "sources": ["a"]}], "notes": {"checked": True, "unverified": ["u"]}})
+    assert json.loads(backend.writes["research/t-1/answers/q1734567890123/notes.json"]) == {"checked": True, "unverified": ["u"]}
+    assert "company_research.cli answer --root research/t-1 --qid q1734567890123" in backend.commands[0][0]
+    with pytest.raises(WorkflowUsageError):
+        await _run(ExecBackend(), "answer", opts={"qid": "../x", "claims": []})

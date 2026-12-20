@@ -543,7 +543,8 @@ def render_quality(quality):
     return _section("核对说明", "quality", inner)
 
 
-def render(root, *, spec, company, rows, observations, sources_list, checks, analysis, quarters, peers, valuation, judgments, comparison, paragraphs):
+def build_sources(root, *, company, observations, sources_list, quarters, peers, valuation, paragraphs):
+    """Every citable ID of a research folder, resolvable to words."""
     filings = {
         s["id"]: {"url": s.get("url"), "form": s.get("form"), "report_date": s.get("reportDate"), "accepted": s.get("acceptanceDateTime"), "company": company}
         for s in sources_list
@@ -569,6 +570,20 @@ def render(root, *, spec, company, rows, observations, sources_list, checks, ana
         paragraphs,
         {p["id"]: p for p in (valuation or {}).get("prices", [])},
         {r["id"]: r for r in (valuation or {}).get("rows", [])},
+    )
+    return sources
+
+
+def render(root, *, spec, company, rows, observations, sources_list, checks, analysis, quarters, peers, valuation, judgments, comparison, paragraphs):
+    sources = build_sources(
+        root,
+        company=company,
+        observations=observations,
+        sources_list=sources_list,
+        quarters=quarters,
+        peers=peers,
+        valuation=valuation,
+        paragraphs=paragraphs,
     )
     state_name, tone = STATES.get(checks["state"], (checks["state"], "muted"))
     period = f"研究区间 {spec.start} 至 {spec.as_of}" if spec.start else f"截止日 {spec.as_of}"
