@@ -136,9 +136,14 @@ interface MessageListProps {
   /** The turns this view has drawn running, kept by the view so they outlive
    *  the list (see `useTurnPresentation`). */
   ranHere?: Set<number>;
+  /** Drawn right after the thread's first turn (a company research's result
+   *  card, which belongs to the turn that started it), so later turns stack
+   *  below it. When the first turn is not loaded (older history is paged
+   *  out) it leads the list, still above every later turn. */
+  afterFirstTurn?: React.ReactNode;
 }
 
-function MessageList({ messages: latest, isLoading, isLoadingHistory, isSubagentView, readOnly, allowFiles, feedbackByTurn, dispatcherContext, starting, ranHere: rememberedRanHere }: MessageListProps): React.ReactElement | null {
+function MessageList({ messages: latest, isLoading, isLoadingHistory, isSubagentView, readOnly, allowFiles, feedbackByTurn, dispatcherContext, starting, ranHere: rememberedRanHere, afterFirstTurn }: MessageListProps): React.ReactElement | null {
   // A history load writes the transcript an event at a time as its response
   // arrives. Drawn as it went, a finished turn showed its work open above no
   // answer and then folded it away once the answer and its end landed. The
@@ -347,7 +352,9 @@ function MessageList({ messages: latest, isLoading, isLoadingHistory, isSubagent
 
   // Empty state - show when no messages exist (hidden in subagent view)
   if (messages.length === 0) {
-    if (isSubagentView || starting) return null;
+    if (isSubagentView) return null;
+    // A research run that is starting already has its progress card.
+    if (starting) return afterFirstTurn ? <>{afterFirstTurn}</> : null;
     if (isLoadingHistory) {
       return (
         <div className="space-y-6 py-4 animate-pulse">
@@ -382,6 +389,7 @@ function MessageList({ messages: latest, isLoading, isLoadingHistory, isSubagent
         <p className="text-sm" style={{ color: 'var(--color-text-tertiary)' }}>
           Start a conversation by typing a message below
         </p>
+        {afterFirstTurn}
       </div>
     );
   }
@@ -391,13 +399,36 @@ function MessageList({ messages: latest, isLoading, isLoadingHistory, isSubagent
   // Here it re-rendered, and re-ran its query hook, on every streamed frame.
   // sibling-space-y, not space-y: NotificationDivider's own my-1 would
   // otherwise replace the gap below it.
+  // Where the anchored block goes: after the last row of turn 0, or first when
+  // turn 0 is not among the loaded rows.
+  let anchorAfter = -1;
+  if (afterFirstTurn) {
+    items.forEach((item, k) => {
+      if (item.kind === 'quiet') {
+        if (item.checks.some((check) => check.turnIndex === 0)) anchorAfter = k;
+        return;
+      }
+      if (visible[item.index].turnIndex === 0) anchorAfter = k;
+    });
+  }
+  const anchor = afterFirstTurn ? <div key="after-first-turn" data-after-first-turn="">{afterFirstTurn}</div> : null;
   const list = (
     <ProseTypingContext value={typing}>
     <CollapseClockContext value={collapseClock}>
     {/* Measured, so the cards lay out for this column: a desktop chat panel
         beside a chart is narrower than any phone layout assumes. */}
     <CardColumn className={`font-content ${isMobile ? 'sibling-space-y-4' : 'sibling-space-y-6'}`}>
-      {items.map((item) => {
+      {items.flatMap((item, k) => {
+        // One flat keyed list, so moving the anchor never remounts a row.
+        const row = renderItem(item);
+        if (k === 0 && anchorAfter === -1) return [anchor, row];
+        return anchorAfter === k ? [row, anchor] : [row];
+      })}
+    </CardColumn>
+    </CollapseClockContext>
+    </ProseTypingContext>
+  );
+  function renderItem(item: (typeof items)[number]): React.ReactNode {
         if (item.kind === 'quiet') {
           return <QuietChecksRow key={`quiet-checks-${item.checks[0].turnIndex}`} checks={item.checks} />;
         }
@@ -483,11 +514,7 @@ function MessageList({ messages: latest, isLoading, isLoadingHistory, isSubagent
             <MessageBubble {...bubbleProps} />
           </div>
         );
-      })}
-    </CardColumn>
-    </CollapseClockContext>
-    </ProseTypingContext>
-  );
+  }
   return <HandoffPlacesContext value={places}>{list}</HandoffPlacesContext>;
 }
 

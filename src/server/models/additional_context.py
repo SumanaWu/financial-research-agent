@@ -79,6 +79,7 @@ class CompanyResearchContext(AdditionalContextBase):
     type: Literal["company_research"] = "company_research"
     action: Literal["resume", "memo", "report"] = Field(..., description="What to do with the thread's research")
     format: Literal["docx", "pdf"] | None = Field(None, description="The memo's file format (memo only)")
+    auto: bool = Field(False, description="A resume the server started itself after a backend restart (resume only)")
 
 
 class WidgetContext(AdditionalContextBase):

@@ -67,6 +67,10 @@ class OwedResume:
     tasks: Sequence[StoppedTask] = ()
     #: The interrupted run, when its input never reached the graph.
     retry_run_id: Optional[str] = None
+    #: A company-research workflow the restart (or a dead worker) stopped
+    #: before it delivered: the turn restarts it with resume, as the result
+    #: card's "continue" button does, once per research version.
+    research_resume: bool = False
 
     @property
     def report_source(self) -> None:
@@ -82,6 +86,13 @@ class OwedResume:
             )
         if self.tasks:
             lines.append(self.stopped_tasks_notice(also=self.interrupted))
+        if self.research_resume:
+            lines.append(
+                "The company-research workflow was stopped by a backend restart before it"
+                " delivered. The server has restarted it with resume, which reuses every"
+                " part the stopped run had saved. Do not start another run; report its"
+                " result when it finishes."
+            )
         lines.append("</system>")
         return "\n".join(lines)
 
@@ -107,6 +118,10 @@ def resume_turn(owed: OwedResume, request_key: str) -> tuple[str, dict]:
     """The turn a resume posts: the stopped input again through /retry when
     it never reached the graph, with the subagents the restart stopped as
     a directive beside it, else the hidden message."""
+    if owed.research_resume:
+        route, body = message_turn(owed, request_key)
+        body["additional_context"] = [{"type": "company_research", "action": "resume", "auto": True}]
+        return route, body
     if owed.retry_run_id is None:
         return message_turn(owed, request_key)
     body = {
@@ -167,6 +182,7 @@ async def resume_verdict(job: Mapping[str, Any]) -> OwedResume | NotOwed | NotYe
         for task in await rr_db.list_restart_stopped_tasks(thread_id, state["created_at"])
         if not (user_stopped and str(task["parent_run_id"]) == str(run_id))
     ]
+    research_resume = await _research_resume_owed(thread_id, state["created_at"])
     retry_run_id = None
     pending = read_pending_input(state) if interrupted else None
     if pending is not None:
@@ -175,15 +191,53 @@ async def resume_verdict(job: Mapping[str, Any]) -> OwedResume | NotOwed | NotYe
         if pending.resend or pending.context:
             return NotOwed("only the client can send its input again", wake=False)
         retry_run_id = str(run_id)
-    if not interrupted and not tasks:
+    if not interrupted and not tasks and not research_resume:
         return NotOwed("nothing the restart stopped is left", wake=False)
     return OwedResume(
         user_id=str(state["user_id"]),
         workspace_id=str(state["workspace_id"]),
         interrupted=interrupted,
         tasks=tuple(tasks),
-        retry_run_id=retry_run_id,
+        retry_run_id=None if research_resume else retry_run_id,
+        research_resume=research_resume,
     )
+
+
+# The thread metadata key that records the automatic resume a research
+# version already had; a second interruption leaves the card's button.
+AUTO_RESUMED_KEY = "company_research_auto_resumed"
+
+
+async def _research_resume_owed(thread_id: str, since: datetime) -> bool:
+    """Whether the thread is a company research whose own run a restart (or a
+    dead worker) stopped, and that has not been resumed automatically yet."""
+    from ptc_agent.agent.middleware.research_launch import is_research_run
+    from src.server.database.conversation.threads_read import get_thread_by_id
+    from src.server.database.runs import restart_resume as rr_db
+
+    try:
+        thread = await get_thread_by_id(thread_id)
+        meta = (thread or {}).get("metadata") or {}
+        if not meta.get("company_research") or meta.get(AUTO_RESUMED_KEY):
+            return False
+        stopped = await rr_db.list_stopped_workflows(thread_id, since)
+    except Exception:
+        logger.warning("[RESTART_RESUME] could not read the research run", exc_info=True)
+        return False
+    return any(is_research_run(row.get("description")) for row in stopped)
+
+
+async def _mark_research_resumed(job: Mapping[str, Any]) -> None:
+    """Once the resume turn is admitted, its research version used its one
+    automatic resume."""
+    from src.server.database.conversation.threads_write import set_thread_metadata_key
+
+    thread_id = str(job["conversation_thread_id"])
+    try:
+        if await _research_resume_owed(thread_id, datetime.min.replace(tzinfo=timezone.utc)):
+            await set_thread_metadata_key(thread_id, AUTO_RESUMED_KEY, str((job.get("payload") or {}).get("run_id") or True))
+    except Exception:
+        logger.warning("[RESTART_RESUME] could not record the research resume", exc_info=True)
 
 
 RESTART_PIPELINE = ReportPipeline(
@@ -201,6 +255,7 @@ RESTART_PIPELINE = ReportPipeline(
     turn=resume_turn,
     # The thread is held for the resume, so it never parks behind its stop.
     parks=False,
+    on_dispatched=_mark_research_resumed,
 )
 
 

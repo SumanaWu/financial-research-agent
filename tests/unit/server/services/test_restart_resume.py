@@ -45,8 +45,9 @@ def _state(*, latest="run-1", status="cancelled", no_turn=False, **meta):
     }
 
 
-async def _verdict(state, tasks=(), job=None, *, card_waits=False, unsettled=False):
+async def _verdict(state, tasks=(), job=None, *, card_waits=False, unsettled=False, research=False):
     with (
+        patch.object(restart, "_research_resume_owed", AsyncMock(return_value=research)),
         patch(_STATE, AsyncMock(return_value=state)),
         patch(_TASKS, AsyncMock(return_value=list(tasks))),
         patch(_UNSETTLED, AsyncMock(return_value=unsettled)),
@@ -448,3 +449,37 @@ async def test_a_resume_is_as_watched_as_the_turn_it_carries_on(stamp, unwatched
         resume, PriorThread(), user_profile=None, carried_unwatched=carried
     )
     assert context.unwatched is unwatched
+
+
+@pytest.mark.asyncio
+async def test_a_stopped_company_research_is_restarted_with_resume_once():
+    # The research ran in the background after its launching turn ended.
+    verdict = await _verdict(_state(status="completed", **{RESTART_INTERRUPTED_META: False}), research=True)
+    assert isinstance(verdict, restart.OwedResume) and verdict.research_resume
+    route, body = restart.resume_turn(verdict, "key-1")
+    assert route == "messages"
+    assert body["additional_context"] == [{"type": "company_research", "action": "resume", "auto": True}]
+    assert "Do not start another run" in body["messages"][0]["content"]
+
+
+@pytest.mark.asyncio
+async def test_without_a_stopped_research_nothing_is_owed():
+    verdict = await _verdict(_state(status="completed", **{RESTART_INTERRUPTED_META: False}), research=False)
+    assert isinstance(verdict, NotOwed)
+
+
+@pytest.mark.asyncio
+async def test_only_the_research_run_itself_counts_and_only_once():
+    from ptc_agent.agent.middleware.research_launch import is_research_run
+
+    assert is_research_run("Company research") and is_research_run("后端重启后已自动继续：从中断处恢复公司研究")
+    assert not is_research_run("Investment memo (docx)") and not is_research_run("Follow-up")
+    thread = {"metadata": {"company_research": {"cik": "1"}}}
+    stopped = [{"description": "Company research"}]
+    with (
+        patch("src.server.database.conversation.threads_read.get_thread_by_id", AsyncMock(return_value=thread)),
+        patch("src.server.database.runs.restart_resume.list_stopped_workflows", AsyncMock(return_value=stopped)),
+    ):
+        assert await restart._research_resume_owed("t", _STARTED)
+        thread["metadata"][restart.AUTO_RESUMED_KEY] = "run-1"
+        assert not await restart._research_resume_owed("t", _STARTED)

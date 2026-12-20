@@ -76,6 +76,43 @@ async def list_restart_stopped_tasks(
             return [dict(row) for row in await cur.fetchall()]
 
 
+async def list_stopped_workflows(thread_id: str, since: datetime) -> List[Dict[str, Any]]:
+    """The thread's workflow runs a restart stopped, or whose worker died
+    (worker_lost), at or after ``since``. Only a company-research run among
+    them is resumed, once (``services.report_back.restart``)."""
+    async with pool.get_db_connection() as conn:
+        async with conn.cursor(row_factory=dict_row) as cur:
+            await cur.execute(
+                """
+                SELECT t.task_id, t.description, r.task_run_id, r.status, r.failure
+                FROM subagent_tasks t
+                JOIN subagent_runs r ON r.task_run_id = t.latest_run_id
+                WHERE t.thread_id = %s
+                  AND t.subagent_type = %s
+                  AND r.finalized_at >= %s
+                  AND (
+                    (r.status = 'cancelled' AND r.failure->>'error_type' = %s)
+                    OR (r.status = 'error' AND r.failure->>'error' LIKE 'worker_lost%%')
+                  )
+                ORDER BY r.started_at
+                """,
+                (thread_id, WORKFLOW_SUBAGENT_TYPE, since, RESTART_STOP_ERROR_TYPE),
+            )
+            return [dict(row) for row in await cur.fetchall()]
+
+
+async def is_workflow_task(thread_id: str, task_id: str) -> bool:
+    """Whether a task is a workflow run (RunWorkflow), not an ordinary subagent."""
+    async with pool.get_db_connection() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                "SELECT subagent_type FROM subagent_tasks WHERE thread_id = %s AND task_id = %s",
+                (thread_id, task_id),
+            )
+            row = await cur.fetchone()
+            return bool(row) and row[0] == WORKFLOW_SUBAGENT_TYPE
+
+
 async def has_unsettled_tasks(thread_id: str, started_before: datetime) -> bool:
     """Whether a subagent run the thread started before ``started_before`` is
     still running: one a restart stopped that has not settled its stop yet."""

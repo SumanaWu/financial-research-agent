@@ -1442,6 +1442,12 @@ function ChatView({ workspaceId, threadId, initialTaskId, onBack, workspaceName:
     );
   }
 
+  // A company research's result card (and its progress panel) sits after the
+  // turn that started the research, so follow-ups and memos stack below it.
+  const researchCard = !isHome
+    ? <CompanyResearchResult workspaceId={workspaceId} threadId={currentThreadId ?? threadId} onOpenFile={path => handleOpenFileFromChat(path)} onReport={message => { void stableSendMessage(message, [{ type: 'company_research', action: 'report' }]); }} onResume={message => { void stableSendMessage(message, [{ type: 'company_research', action: 'resume' }]); }} onMemo={(message, format) => { void stableSendMessage(message, [{ type: 'company_research', action: 'memo', format }]); }} />
+    : null;
+
   return (
     <ChartComposerContext value={panelChart.composer}>
     <WorkspaceProvider workspaceId={workspaceId} downloadFile={null} folders={chatFolders}>
@@ -1651,10 +1657,10 @@ function ChatView({ workspaceId, threadId, initialTaskId, onBack, workspaceName:
                               feedbackByTurn={feedbackByTurn}
                               dispatcherContext={dispatcherContext}
                               ranHere={mainRanHere}
+                              afterFirstTurn={researchCard}
                             />
                           </DispatchStatusProvider>
                         </MessageActionsProvider>
-                        {!isHome && <CompanyResearchResult workspaceId={workspaceId} threadId={currentThreadId ?? threadId} onOpenFile={path => handleOpenFileFromChat(path)} onReport={message => { void stableSendMessage(message, [{ type: 'company_research', action: 'report' }]); }} onResume={message => { void stableSendMessage(message, [{ type: 'company_research', action: 'resume' }]); }} onMemo={(message, format) => { void stableSendMessage(message, [{ type: 'company_research', action: 'memo', format }]); }} />}
                         <TranscriptStatus
                           modelStatus={modelStatus}
                           isLoading={isLoading}

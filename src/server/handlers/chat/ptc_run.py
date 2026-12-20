@@ -502,6 +502,13 @@ async def astream_ptc_workflow(
                         and getattr(ctx, "action", None) == "resume"
                         for ctx in (request.additional_context or [])
                     ),
+                    # The same resume, started by the server after a backend restart.
+                    "auto_resume": any(
+                        getattr(ctx, "type", None) == "company_research"
+                        and getattr(ctx, "action", None) == "resume"
+                        and getattr(ctx, "auto", False)
+                        for ctx in (request.additional_context or [])
+                    ),
                     # The result card's "investment memo" menu: the format asked for.
                     "memo": next(
                         (

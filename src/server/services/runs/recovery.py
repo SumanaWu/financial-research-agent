@@ -359,6 +359,8 @@ class RecoveryScanner:
                         f"(thread={thread_id} task={task_id}) -> "
                         f"{result['run']['status']}"
                     )
+                    if status == "error":
+                        await self._offer_workflow_resume(thread_id, task_id)
             except Exception:
                 logger.error(
                     f"[RecoveryScanner] task-run recovery failed for "
@@ -374,6 +376,18 @@ class RecoveryScanner:
                     except Exception:
                         pass
         return recovered
+
+    async def _offer_workflow_resume(self, thread_id: str, task_id: str) -> None:
+        """A workflow whose worker died is offered the same resume a restart's
+        stop gets: the restart-resume job decides whether it is owed (a
+        company-research run, once per version; see report_back.restart)."""
+        from src.server.database.runs import restart_resume as rr_db
+
+        try:
+            if await rr_db.is_workflow_task(thread_id, task_id):
+                await rr_db.enqueue_for_stopped_tasks(thread_id)
+        except Exception:
+            logger.warning(f"[RecoveryScanner] could not offer a resume for {task_id}", exc_info=True)
 
     async def _stamp_task_retention(
         self, thread_id: str, task_id: str, task_run_id: str

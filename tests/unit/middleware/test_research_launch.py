@@ -11,7 +11,7 @@ from ptc_agent.agent.middleware.runtime_context.durable import RUNTIME_UPDATE_SO
 
 def test_the_first_turn_launches_the_workflow():
     call = launch_call([HumanMessage("Research AAPL")], resume=False)
-    assert call["name"] == "RunWorkflow" and call["args"] == {"workflow": "company-research"}
+    assert call["name"] == "RunWorkflow" and call["args"] == {"workflow": "company-research", "description": "Company research"}
 
 
 def test_a_later_question_is_left_to_the_model():

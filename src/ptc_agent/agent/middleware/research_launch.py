@@ -32,6 +32,18 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from ptc_agent.agent.middleware.runtime_context.durable import is_runtime_update_message
 
 WORKFLOW = "company-research"
+# How the server names the research runs it launches, so a restart can tell a
+# stopped company-research run from a follow-up or memo on the same thread.
+LAUNCH_DESCRIPTION = "Company research"
+RESUME_DESCRIPTION = "Resume company research from where it failed"
+AUTO_RESUME_DESCRIPTION = "后端重启后已自动继续：从中断处恢复公司研究"
+RESEARCH_DESCRIPTIONS = (LAUNCH_DESCRIPTION, RESUME_DESCRIPTION, AUTO_RESUME_DESCRIPTION, "SEC point-in-time company research")
+
+
+def is_research_run(description: str | None) -> bool:
+    """Whether a workflow run with this description is the company research
+    itself (not a follow-up answer or a memo)."""
+    return any(str(description or "").startswith(prefix) for prefix in RESEARCH_DESCRIPTIONS)
 _CALL_PREFIX = "call_research_launch_"
 _STARTED = "Workflow run started"
 _RUNNING_ZH = "研究已在后台运行，完成后我会在这里汇报结果。"
@@ -53,7 +65,7 @@ _MEMO_ZH = "投资备忘录正在后台生成和核对，完成后我会在这�
 _MEMO_EN = "The investment memo is being written and checked in the background; I will report here when it is done."
 
 
-def launch_call(messages: list[Any], *, resume: bool, memo: str | None = None) -> dict[str, Any] | None:
+def launch_call(messages: list[Any], *, resume: bool, memo: str | None = None, auto: bool = False) -> dict[str, Any] | None:
     """The ``RunWorkflow`` call to answer with, or None to let the model speak."""
     last_user = max((i for i, m in enumerate(messages) if _is_user_message(m)), default=None)
     if last_user is None:
@@ -72,10 +84,10 @@ def launch_call(messages: list[Any], *, resume: bool, memo: str | None = None) -
     first_turn = not any(isinstance(m, AIMessage) for m in messages[:last_user])
     if not (first_turn or resume):
         return None
-    args: dict[str, Any] = {"workflow": WORKFLOW}
+    args: dict[str, Any] = {"workflow": WORKFLOW, "description": LAUNCH_DESCRIPTION}
     if resume:
         args["params"] = {"resume": True}
-        args["description"] = "Resume company research from where it failed"
+        args["description"] = AUTO_RESUME_DESCRIPTION if auto else RESUME_DESCRIPTION
     return {"name": "RunWorkflow", "args": args, "id": f"{_CALL_PREFIX}{uuid.uuid4().hex[:12]}", "type": "tool_call"}
 
 
@@ -126,10 +138,11 @@ def launched_reply(messages: list[Any], *, memo: str | None = None) -> str | Non
 class ResearchLaunchMiddleware(AgentMiddleware):
     """Answers a research thread's opening model call with the workflow launch."""
 
-    def __init__(self, *, resume: bool = False, memo: str | None = None, delivery_message: str | None = None) -> None:
+    def __init__(self, *, resume: bool = False, memo: str | None = None, delivery_message: str | None = None, auto: bool = False) -> None:
         super().__init__()
         self.delivery_message = delivery_message
         self.resume = resume
+        self.auto = auto
         self.memo = memo if memo in MEMO_FORMATS else None
 
     async def awrap_model_call(
@@ -140,7 +153,7 @@ class ResearchLaunchMiddleware(AgentMiddleware):
         if self.delivery_message:
             return ModelResponse(result=[AIMessage(content=self.delivery_message)])
         messages = list(request.messages or [])
-        call = launch_call(messages, resume=self.resume, memo=self.memo)
+        call = launch_call(messages, resume=self.resume, memo=self.memo, auto=self.auto)
         if call is not None:
             return ModelResponse(result=[AIMessage(content="", tool_calls=[call])])
         reply = launched_reply(messages, memo=self.memo)

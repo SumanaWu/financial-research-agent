@@ -1187,6 +1187,7 @@ class PTCAgent:
                 # The workflow starts before the model can do anything else.
                 research_launch = ResearchLaunchMiddleware(
                     resume=bool(research_scope.get("resume")),
+                    auto=bool(research_scope.get("auto_resume")),
                     memo=research_scope.get("memo"),
                     delivery_message=research_scope.get("delivery_message"),
                 )
