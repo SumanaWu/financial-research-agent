@@ -532,3 +532,30 @@ async def test_failed_revision_verifier_preserves_verified_unchanged_claims():
     await _run(host)
     assert final(host)["analysis"]["business"] == [{"text": "Business two", "sources": ["x"]}]
     assert "business" in final(host)["quality"]["unchecked"]
+
+
+@pytest.mark.asyncio
+async def test_verbatim_summary_reuses_receipt_but_focus_and_new_sources_require_verification():
+    original = {"text": "Business", "sources": ["a#business-p1"]}
+    editor = {"summary": [original, {**original, "sources": ["x"]}], "focus": [original],
+              "drop": [], "judgment_conflicts": []}
+    host = Host(new(focus="Growth"), editor=editor, verifier_issues={
+        "Executive summary": [{"claim": 0, "problem": "wrong evidence"}, {"claim": 1, "problem": "off topic"}],
+    })
+    await _run(host)
+    result = final(host)
+    assert result["analysis"]["summary"] == [original]
+    assert "focus" not in result["analysis"]
+    quality = result["quality"]
+    assert quality["editor"]["checked_indexes"] == [1, 2]
+    assert [r["section"] for r in quality["removed"]] == ["summary", "focus"]
+
+
+@pytest.mark.asyncio
+async def test_only_identical_retained_summary_skips_extra_verifier():
+    editor = {"summary": [{"text": "Business", "sources": ["a#business-p1"]}], "drop": [], "judgment_conflicts": []}
+    host = Host(new(), editor=editor)
+    await _run(host)
+    assert "Verify Executive summary" not in host.labels
+    assert final(host)["analysis"]["summary"] == editor["summary"]
+    assert any(a == "check" and o.get("unit") == "summary" for a, o in host.calls)

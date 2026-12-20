@@ -396,7 +396,7 @@ const prior = units.every(u => u.finished) ? await stageOf('editor') : null
 const editorStage = prior && prior.listing === listing ? prior : null
 const edited = editorStage ? editorStage.edited : await twice(() => agent(
   `${common}\n${envelope(
-    'Read the whole research below as its editor. (1) List sentences that repeat another (keep the better-sourced one) and sentences that contradict another (keep the one the evidence supports better) in drop with kind "duplicate" or "conflict", by their ref such as "trends:3". (2) List core judgments (J1...) or reviews (by base_id) that the analysis does not support or contradicts, in judgment_conflicts. When a narrow correction is possible, include replacement with the corrected statement and sources (for reviews: verdict, reason, proposed_statement, sources). Do not invent evidence. (3) Write a 3-5 sentence executive summary that only restates what the analysis and judgments already say, each sentence citing the same source IDs that the claims it rests on cite.' + (prepared.focus ? ` (4) In focus, answer the research focus "${prepared.focus}" in one or two cited sentences, from the analysis only.` : ''),
+    'Read the whole research below as its editor. (1) List sentences that repeat another (keep the better-sourced one) and sentences that contradict another (keep the one the evidence supports better) in drop with kind "duplicate" or "conflict", by their ref such as "trends:3". (2) List core judgments (J1...) or reviews (by base_id) that the analysis does not support or contradicts, in judgment_conflicts. When a narrow correction is possible, include replacement with the corrected statement and sources (for reviews: verdict, reason, proposed_statement, sources). Do not invent evidence. (3) Write a 3-5 sentence executive summary that only restates what the analysis and judgments already say, each sentence citing the same source IDs that the claims it rests on cite. Prefer a concise standalone claim copied exactly, including its sources in order, where this reads naturally.' + (prepared.focus ? ` (4) In focus, answer the research focus "${prepared.focus}" in one or two cited sentences, from the analysis only.` : ''),
     '{"summary": [{"text", "sources"}], "focus": [{"text", "sources"}], "drop": [{"ref", "kind", "reason"}], "judgment_conflicts": [{"id", "reason"}]}',
     '摘要不引入新事实；删除建议必须说明理由',
   )}\n## 全文\n${listing}\n${CITE}`,
@@ -464,21 +464,42 @@ if (edited) {
   if (!editorStage && ((edited.summary || []).length || (edited.focus || []).length)) {
     const items = [...(edited.summary || []), ...(edited.focus || [])]
       .map(item => validCitations(item) ? item : { ...item, sources: [] })
-    const unit = { label: 'Executive summary', brief: 'Only restate these retained claims. Reject new facts or missing citations.\n' + JSON.stringify(finalDraft), items }
+    const n = (edited.summary || []).length
     const program = await research('check', { unit: 'summary', analysis: { summary: items } })
     const section = program.sections && program.sections.summary
     const issues = (section && section.issues) || []
-    const receipt = await verify(unit, issues, 1)
-    const bad = new Set(receipt && (section || !prepared.fingerprint) ? issues.concat(receipt.issues).map(x => x.claim) : items.map((_, i) => i))
-    items.forEach((item, i) => { if (!item.sources.length) bad.add(i) })
-    if (bad.size) quality.unchecked.push('summary')
-    const n = (edited.summary || []).length
+    // Direct extracts already have a receipt. A focus answer also has to
+    // answer the user's question, even when it quotes a retained sentence.
+    const retained = Object.values(analysis).flat()
+    const indexes = items.map((_, i) => i).filter(i => i >= n || !retained.some(row =>
+      row.text === items[i].text && JSON.stringify(row.sources) === JSON.stringify(items[i].sources)))
+    const unit = {
+      label: 'Executive summary', items: indexes.map(i => items[i]),
+      brief: 'Only restate these retained claims. Reject new facts or missing citations.\n' +
+        (prepared.focus ? 'Research focus: ' + prepared.focus + '\n' : '') + JSON.stringify(finalDraft),
+    }
+    const local = issues.filter(x => indexes.includes(x.claim)).map(x => ({ ...x, claim: indexes.indexOf(x.claim) }))
+    const receipt = indexes.length ? await verify(unit, local, 1) : { issues: [] }
+    const failures = issues.slice()
+    if (receipt) failures.push(...receipt.issues.map(x => ({ ...x, claim: indexes[x.claim] })))
+    else indexes.forEach(claim => failures.push({ claim, problem: '核验员未返回有效回执' }))
+    items.forEach((item, claim) => {
+      if (!item.sources.length || (prepared.fingerprint && !section)) failures.push({ claim, problem: '缺少引用或程序回执' })
+    })
+    const bad = new Set(failures.map(x => x.claim))
+    editor.checked_indexes = indexes
+    for (const index of bad) {
+      if (!items[index]) continue
+      const section = index < n ? 'summary' : 'focus'
+      quality.removed.push({ section, text: String(items[index].text).slice(0, 200),
+        reason: failures.filter(x => x.claim === index).map(x => x.problem).join('；') })
+    }
     edited.summary = items.slice(0, n).filter((_, i) => !bad.has(i))
     edited.focus = items.slice(n).filter((_, i) => !bad.has(n + i))
   }
   if (prepared.fingerprint && !(edited.summary || []).length && !quality.unchecked.includes('summary')) quality.unchecked.push('summary')
   if (prepared.focus && !(edited.focus || []).length) quality.unchecked.push('focus')
-  if (!editorStage && !quality.unchecked.length && !corrections.length) await save('editor', { edited, listing })
+  if (!editorStage && !quality.unchecked.length && !quality.removed.length && !corrections.length) await save('editor', { edited, listing })
   if (Array.isArray(edited.summary) && edited.summary.length) analysis.summary = edited.summary
   if (Array.isArray(edited.focus) && edited.focus.length) analysis.focus = edited.focus
   editor.judgment_conflicts = (edited.judgment_conflicts || []).map((c) => ({ id: String(c.id || ''), reason: String(c.reason || '') }))
