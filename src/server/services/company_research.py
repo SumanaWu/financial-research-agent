@@ -435,7 +435,7 @@ def _judgment_view(judgments, metadata):
     }
 
 
-_PEER_FIELDS = ("revenue", "revenue_growth", "net_margin", "free_cashflow", "debt_ratio")
+_PEER_FIELDS = ("revenue", "revenue_growth", "gross_margin", "operating_margin", "net_margin", "free_cashflow", "roe", "debt_ratio")
 
 
 def _peers_view(peers):
@@ -467,7 +467,7 @@ def _valuation_view(valuation):
     now = next((r for r in valuation.get("rows") or [] if r.get("id") == "valuation:as_of"), None)
     if not now:
         return {"reason": valuation.get("reason")}
-    return {k: now.get(k) for k in ("price_date", "price", "market_cap", "pe", "ps", "fcf_yield")} | {"ticker": valuation.get("ticker")}
+    return {k: now.get(k) for k in ("price_date", "price", "market_cap", "pe", "ps", "fcf_yield", "ev_ebitda")} | {"ticker": valuation.get("ticker")}
 
 
 def _comparison_view(comparison):

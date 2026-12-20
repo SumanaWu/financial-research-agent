@@ -195,7 +195,10 @@
       "capex": "资本开支",
       "assets": "总资产",
       "liabilities": "总负债",
-      "equity": "股东权益"
+      "equity": "股东权益",
+      "gross_margin": "毛利率",
+      "operating_margin": "营业利润率",
+      "roe": "ROE"
     },
     "rangeText": "{{start}} 至 {{end}}",
     "range": "研究区间 {{start}} 至 {{end}}",
@@ -211,7 +214,8 @@
       "marketCap": "市值（{{date}}）",
       "pe": "市盈率",
       "ps": "市销率",
-      "fcfYield": "自由现金流收益率"
+      "fcfYield": "自由现金流收益率",
+      "evEbitda": "EV/EBITDA"
     },
     "peersTable": {
       "company": "公司",

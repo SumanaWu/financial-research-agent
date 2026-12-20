@@ -35,6 +35,13 @@ BASE_METRICS = (
     ("assets", "总资产"),
     ("liabilities", "总负债"),
     ("equity", "股东权益"),
+    ("operating_income", "营业利润"),
+    ("d_and_a", "折旧摊销"),
+    ("cash", "现金及短期投资"),
+    ("debt", "债务"),
+    ("buybacks", "股份回购"),
+    ("dividends", "分红"),
+    ("sbc", "股权激励"),
 )
 DERIVED = (
     ("revenue_growth", "收入增长率", ("revenue",), "本期收入 / 上期收入 − 1"),
@@ -42,8 +49,19 @@ DERIVED = (
     ("free_cashflow", "自由现金流", ("operating_cashflow", "capex"), "经营现金流 − 资本开支"),
     ("cash_conversion", "现金转换率", ("operating_cashflow", "net_income"), "经营现金流 / 净利润"),
     ("debt_ratio", "资产负债率", ("liabilities", "assets"), "总负债 / 总资产"),
+    ("gross_profit", "毛利润", ("gross_profit", "revenue", "cost_of_revenue"), "申报的毛利润，没有时为收入 − 营业成本"),
+    ("gross_margin", "毛利率", ("gross_profit", "revenue", "cost_of_revenue"), "毛利润 / 收入"),
+    ("operating_margin", "营业利润率", ("operating_income", "revenue"), "营业利润 / 收入"),
+    ("ebitda", "EBITDA", ("operating_income", "d_and_a"), "营业利润 + 折旧摊销"),
+    ("net_debt", "净债务", ("debt", "cash"), "债务 − 现金及短期投资"),
+    ("roe", "ROE", ("net_income", "equity"), "净利润 / 期末股东权益"),
+    ("payout_of_fcf", "股东回报占自由现金流", ("buybacks", "dividends", "operating_cashflow", "capex"), "（回购 + 分红）/ 自由现金流"),
+    ("sbc_ratio", "股权激励占收入", ("sbc", "revenue"), "股权激励 / 收入"),
 )
-RATIOS = {"revenue_growth", "net_margin", "cash_conversion", "debt_ratio", "fcf_yield"}
+RATIOS = {
+    "revenue_growth", "net_margin", "cash_conversion", "debt_ratio", "fcf_yield",
+    "gross_margin", "operating_margin", "roe", "payout_of_fcf", "sbc_ratio",
+}
 
 # Paragraphs in the MD&A that describe segments, products and markets.
 _BUSINESS_WORDS = re.compile(
@@ -171,8 +189,8 @@ def valuation_table(valuation) -> tuple[list[str], set[str]]:
     lines = [
         f"口径：{valuation.get('method', '')}",
         "",
-        "| 行 ID | 时点 | 股价日期 | 收盘价 | 市值 | P/E | P/S | 自由现金流收益率 | 引用 ID |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| 行 ID | 时点 | 股价日期 | 收盘价 | 市值 | P/E | P/S | 自由现金流收益率 | EV | EV/EBITDA | 引用 ID |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for row in rows:
         refs = list(row.get("sources") or [])
@@ -182,7 +200,8 @@ def valuation_table(valuation) -> tuple[list[str], set[str]]:
         ps = "—" if row.get("ps") is None else f"{row['ps']:.2f}"
         lines.append(
             f"| {row['id']} | {row.get('label')} | {row.get('price_date')} | {row.get('price')} | "
-            f"{money(row.get('market_cap'))} | {pe} | {ps} | {number('fcf_yield', row.get('fcf_yield'))} | {', '.join(refs)} |"
+            f"{money(row.get('market_cap'))} | {pe} | {ps} | {number('fcf_yield', row.get('fcf_yield'))} | "
+            f"{money(row.get('ev'))} | {'—' if row.get('ev_ebitda') is None else format(row['ev_ebitda'], '.2f')} | {', '.join(refs)} |"
         )
     for price in (valuation or {}).get("prices") or []:
         ids.add(price["id"])
@@ -195,13 +214,13 @@ def peer_lines(peers) -> tuple[list[str], set[str]]:
     if not companies:
         return [], ids
     lines = [
-        "| 公司 | 财年截止 | 收入 | 收入增长率 | 净利率 | 自由现金流 | 资产负债率 | 现金转换率 | P/E | P/S | 引用 ID |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| 公司 | 财年截止 | 收入 | 收入增长率 | 毛利率 | 营业利润率 | 净利率 | 自由现金流 | ROE | 资产负债率 | 现金转换率 | P/E | P/S | 引用 ID |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for company in companies:
         name = company.get("name") or f"CIK {company.get('cik')}"
         if company.get("missing"):
-            lines.append(f"| {name} | 数据未取到 | | | | | | | | | |")
+            lines.append(f"| {name} | 数据未取到 | | | | | | | | | | | | |")
             continue
         values = company.get("values") or {}
         refs = sorted({r for group in (company.get("sources") or {}).values() for r in group})
@@ -213,8 +232,9 @@ def peer_lines(peers) -> tuple[list[str], set[str]]:
         ps = "—" if market.get("ps") is None else f"{market['ps']:.2f}"
         lines.append(
             f"| {name}{mark} | {company.get('period') or '—'} | {money(values.get('revenue'))} | "
-            f"{number('revenue_growth', values.get('revenue_growth'))} | {number('net_margin', values.get('net_margin'))} | "
-            f"{money(values.get('free_cashflow'))} | {number('debt_ratio', values.get('debt_ratio'))} | "
+            f"{number('revenue_growth', values.get('revenue_growth'))} | {number('gross_margin', values.get('gross_margin'))} | "
+            f"{number('operating_margin', values.get('operating_margin'))} | {number('net_margin', values.get('net_margin'))} | "
+            f"{money(values.get('free_cashflow'))} | {number('roe', values.get('roe'))} | {number('debt_ratio', values.get('debt_ratio'))} | "
             f"{number('cash_conversion', values.get('cash_conversion'))} | {pe} | {ps} | {', '.join(refs)} |"
         )
     return lines, ids
@@ -240,9 +260,26 @@ def common_brief(root: Path, spec: dict, company: str | None) -> tuple[str, set[
         out.append(f"- 研究重点：{spec['focus']}")
     out.append("- 数字单位：金额一律为亿美元（1 亿 = 1e8），比率为百分比。引用时写表格最后一列的 ID。")
     out += ["", "## 年度数据（metrics.json、observations.json）", ""]
+    snapshot = _load(root, "snapshot.json", {}) or {}
+    from .core import is_financial
+
     lines, found = annual_table(metrics, observations)
     out += lines
     ids |= found
+    if is_financial(snapshot.get("sic")):
+        out.append("")
+        out.append("这是一家金融公司：毛利润、毛利率、营业利润率和 EBITDA 对它不适用，不要写，也不算缺口。")
+    found_anomalies = _load(root, "anomalies.json", []) or []
+    if found_anomalies:
+        out += ["", "## 需要解释的异常变动（程序按同比变动超过 50% 且金额超过收入 2% 标出）", ""]
+        from .check import METRIC_NAMES
+
+        for a in found_anomalies:
+            out.append(
+                f"- {METRIC_NAMES.get(a['metric'], a['metric'])}：{a['previous_period']} 财年 {money(a['previous'])} → "
+                f"{a['period']} 财年 {money(a['value'])}（{a['change']:+.0%}）。写趋势时引用申报原文说明原因；"
+                "原文给出一次性金额时，写“剔除后约为 X”并引用原文，不要自己估算。"
+            )
     out += ["", "## 季度数据（quarters.json，单季值）", ""]
     lines, found = quarter_table(series)
     out += lines

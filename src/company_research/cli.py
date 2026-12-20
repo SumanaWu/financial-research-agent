@@ -22,6 +22,7 @@ from .core import (
     OPTIONAL_SECTIONS,
     ResearchRequest,
     allowed_references,
+    anomalies,
     calculate,
     cutoff,
     digest,
@@ -278,6 +279,20 @@ def collect(spec, root, identity, *, documents=True):
     }
 
 
+# The extra line items, in the workbook's Financials columns J-R.
+EXTRA_FIELDS = (
+    "cost_of_revenue",
+    "gross_profit",
+    "operating_income",
+    "d_and_a",
+    "cash",
+    "debt",
+    "buybacks",
+    "dividends",
+    "sbc",
+)
+
+
 PEER_FIELDS = (
     "revenue",
     "net_income",
@@ -287,6 +302,9 @@ PEER_FIELDS = (
     "revenue_growth",
     "debt_ratio",
     "cash_conversion",
+    "gross_margin",
+    "operating_margin",
+    "roe",
 )
 BASE_METRICS = {"revenue", "net_income", "operating_cashflow", "capex", "assets", "liabilities", "equity"}
 # The inputs each derived peer field is built from, for its citations.
@@ -296,6 +314,9 @@ FIELD_INPUTS = {
     "revenue_growth": ("revenue",),
     "debt_ratio": ("liabilities", "assets"),
     "cash_conversion": ("operating_cashflow", "net_income"),
+    "gross_margin": ("gross_profit", "revenue", "cost_of_revenue"),
+    "operating_margin": ("operating_income", "revenue"),
+    "roe": ("net_income", "equity"),
 }
 
 
@@ -581,6 +602,7 @@ def build(root, *, preserve_workbook=False):
     rows = calculate(observations, spec.start)
     checks = validate_bundle(spec, observations, rows)
     write(root / "metrics.json", rows)
+    write(root / "anomalies.json", anomalies(rows))
     if not preserve_workbook:
         value_table(root, spec, rows, observations)
     write(root / "validation.json", checks)
@@ -634,7 +656,8 @@ def build(root, *, preserve_workbook=False):
         overview.append(["Delivery", checks["state"]])
         financials = wb.create_sheet("Financials")
         # Column I: minority interest, which the balance check counts with equity.
-        financials.append(["Period", *fields[:7], "noncontrolling_interest"])
+        # Columns J-R: the extra line items, blank where the company does not tag them.
+        financials.append(["Period", *fields[:7], "noncontrolling_interest", *EXTRA_FIELDS])
         metrics = wb.create_sheet("Metrics")
         metrics.append(
             [
@@ -644,6 +667,13 @@ def build(root, *, preserve_workbook=False):
                 "Revenue growth",
                 "Debt ratio",
                 "Cash conversion",
+                "Gross margin",
+                "Operating margin",
+                "EBITDA",
+                "Net debt",
+                "ROE",
+                "Shareholder return / FCF",
+                "Stock comp / revenue",
             ]
         )
         all_rows = list(rows)
@@ -666,7 +696,26 @@ def build(root, *, preserve_workbook=False):
         for gap in checks["gaps"]:
             overview.append(["Data gap", gap])
         for i, row in enumerate(all_rows, 2):
-            financials.append([row["period"], *(row.get(k) for k in fields[:7]), row.get("noncontrolling_interest")])
+            extra = [
+                None if k == "gross_profit" and row.get("gross_profit_derived") else row.get(k)
+                for k in EXTRA_FIELDS
+            ]
+            financials.append([row["period"], *(row.get(k) for k in fields[:7]), row.get("noncontrolling_interest"), *extra])
+            # J cost of revenue, K gross profit, L operating income, M D&A,
+            # N cash, O debt, P buybacks, Q dividends, R stock compensation.
+            for column, formula in enumerate(
+                (
+                    f'=IF(OR(Financials!B{i}="",Financials!B{i}=0),"",IF(Financials!K{i}<>"",Financials!K{i}/Financials!B{i},IF(Financials!J{i}="","",(Financials!B{i}-Financials!J{i})/Financials!B{i})))',
+                    f'=IF(OR(Financials!B{i}="",Financials!B{i}=0,Financials!L{i}=""),"",Financials!L{i}/Financials!B{i})',
+                    f'=IF(OR(Financials!L{i}="",Financials!M{i}=""),"",Financials!L{i}+Financials!M{i})',
+                    f'=IF(OR(Financials!O{i}="",Financials!N{i}=""),"",Financials!O{i}-Financials!N{i})',
+                    f'=IF(OR(Financials!F{i}="",Financials!C{i}=""),"",IF(Financials!F{i}<=0,"",Financials!C{i}/Financials!F{i}))',
+                    f'=IF(OR(AND(Financials!P{i}="",Financials!Q{i}=""),Financials!G{i}="",Financials!H{i}=""),"",IF(Financials!G{i}-Financials!H{i}<=0,"",(N(Financials!P{i})+N(Financials!Q{i}))/(Financials!G{i}-Financials!H{i})))',
+                    f'=IF(OR(Financials!B{i}="",Financials!B{i}=0,Financials!R{i}=""),"",Financials!R{i}/Financials!B{i})',
+                ),
+                7,
+            ):
+                metrics.cell(i, column, formula)
             metrics.append(
                 [
                     row["period"],
@@ -687,15 +736,16 @@ def build(root, *, preserve_workbook=False):
                 6,
                 f'=IF(OR(Financials!G{i}="",Financials!C{i}="",Financials!C{i}=0),"",Financials!G{i}/Financials!C{i})',
             )
-            for j, key in enumerate(fields[:7], 2):
+            for j, key in [*enumerate(fields[:7], 2), *enumerate(EXTRA_FIELDS, 10)]:
                 refs = [
                     o["source_id"]
                     for o in observations
                     if o["end"] == row["period"] and o["metric"] == key
                 ]
-                financials.cell(i, j).comment = Comment(
-                    "\n".join(refs) or "Missing", "Source"
-                )
+                if refs or j < 10:
+                    financials.cell(i, j).comment = Comment(
+                        "\n".join(refs) or "Missing", "Source"
+                    )
         ws = wb.create_sheet("Sources")
         ws.append(["Accession", "URL", "Published"])
         for s in sources:
@@ -779,7 +829,8 @@ def build(root, *, preserve_workbook=False):
             if sheet.title == "Metrics":
                 for row in sheet.iter_rows(min_row=2, min_col=3):
                     for cell in row:
-                        cell.number_format = "0.00%"
+                        # I and J (EBITDA, net debt) are amounts; the rest are ratios.
+                        cell.number_format = '#,##0;(#,##0);"-"' if cell.column_letter in ("I", "J") else "0.00%"
             if sheet.title == "Financials":
                 for row in sheet.iter_rows(min_row=2, min_col=2):
                     for cell in row:

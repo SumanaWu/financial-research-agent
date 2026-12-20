@@ -195,7 +195,10 @@
       "capex": "Capital expenditure",
       "assets": "Total assets",
       "liabilities": "Total liabilities",
-      "equity": "Shareholders' equity"
+      "equity": "Shareholders' equity",
+      "gross_margin": "Gross margin",
+      "operating_margin": "Operating margin",
+      "roe": "ROE"
     },
     "rangeText": "{{start}} – {{end}}",
     "range": "Range {{start}} – {{end}}",
@@ -211,7 +214,8 @@
       "marketCap": "Market cap ({{date}})",
       "pe": "P/E",
       "ps": "P/S",
-      "fcfYield": "FCF yield"
+      "fcfYield": "FCF yield",
+      "evEbitda": "EV/EBITDA"
     },
     "peersTable": {
       "company": "Company",

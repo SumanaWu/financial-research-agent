@@ -71,7 +71,7 @@ export interface ResearchPeerRow {
   primary: boolean;
   missing: boolean;
   period?: string | null;
-  values: Partial<Record<'revenue' | 'revenue_growth' | 'net_margin' | 'free_cashflow' | 'debt_ratio', number | null>>;
+  values: Partial<Record<'revenue' | 'revenue_growth' | 'gross_margin' | 'operating_margin' | 'net_margin' | 'free_cashflow' | 'roe' | 'debt_ratio', number | null>>;
   pe?: number | null;
   ps?: number | null;
 }
@@ -84,6 +84,7 @@ export interface ResearchValuation {
   pe?: number | null;
   ps?: number | null;
   fcf_yield?: number | null;
+  ev_ebitda?: number | null;
   reason?: string | null;
 }
 

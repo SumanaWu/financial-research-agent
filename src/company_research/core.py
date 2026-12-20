@@ -129,8 +129,32 @@ LSE_TAG = "LiabilitiesAndStockholdersEquity"
 # Equity attributable to the parent leaves out minority holders, so assets
 # balance against liabilities, equity and this.
 NCI_TAG = "MinorityInterest"
-_SELECT_TAGS = {**TAGS, "_lse": [LSE_TAG], "noncontrolling_interest": [NCI_TAG]}
-_INSTANT = ("assets", "liabilities", "equity", "_lse", "noncontrolling_interest")
+# More line items, shown when the company tags them. A missing one is not a
+# data gap: banks, for instance, report no gross profit. The tag a value came
+# from is kept on its observation and shown with the figure.
+EXTRA_TAGS = {
+    "cost_of_revenue": ["CostOfRevenue", "CostOfGoodsAndServicesSold"],
+    "gross_profit": ["GrossProfit"],
+    "operating_income": ["OperatingIncomeLoss"],
+    "d_and_a": [
+        "DepreciationDepletionAndAmortization",
+        "DepreciationAmortizationAndAccretionNet",
+        "DepreciationAndAmortization",
+    ],
+    "buybacks": ["PaymentsForRepurchaseOfCommonStock"],
+    "dividends": ["PaymentsOfDividends", "PaymentsOfDividendsCommonStock"],
+    "sbc": ["ShareBasedCompensation", "AllocatedShareBasedCompensationExpense"],
+    # Cash, cash equivalents and short-term investments where the company
+    # tags the total; otherwise cash and cash equivalents alone.
+    "cash": ["CashCashEquivalentsAndShortTermInvestments", "CashAndCashEquivalentsAtCarryingValue"],
+    # Total debt where tagged; otherwise long-term debt.
+    "debt": ["DebtLongtermAndShorttermCombinedAmount", "LongTermDebt", "LongTermDebtNoncurrent"],
+}
+EXTRA_INSTANT = ("cash", "debt")
+# Measures that mean nothing for a bank or insurer, shown as "not applicable".
+NOT_FOR_FINANCIALS = ("gross_profit", "gross_margin", "operating_margin", "ebitda", "cost_of_revenue")
+_SELECT_TAGS = {**TAGS, **EXTRA_TAGS, "_lse": [LSE_TAG], "noncontrolling_interest": [NCI_TAG]}
+_INSTANT = ("assets", "liabilities", "equity", "_lse", "noncontrolling_interest", *EXTRA_INSTANT)
 
 
 def _derive_liabilities(result):
@@ -275,11 +299,72 @@ def calculate(observations, start=None):
             if cfo is not None and capex is not None and capex >= 0
             else None
         )
+        _extra_measures(row, values)
         previous = revenue
         rows.append(row)
     if start is None:
         return rows[-3:]
     return [row for row in rows if row["period"] >= str(start)]
+
+
+def _ratio(numerator, denominator):
+    return numerator / denominator if numerator is not None and denominator else None
+
+
+def _extra_measures(row, values):
+    """Margins, EBITDA, net debt, ROE and payout measures from the extra line items."""
+    revenue = values.get("revenue")
+    gross = values.get("gross_profit")
+    if gross is None and revenue is not None and values.get("cost_of_revenue") is not None:
+        # Revenue minus cost of revenue where gross profit is not tagged.
+        gross = revenue - values["cost_of_revenue"]
+        row["gross_profit"] = gross
+        row["gross_profit_derived"] = True
+    row["gross_margin"] = _ratio(gross, revenue)
+    operating = values.get("operating_income")
+    row["operating_margin"] = _ratio(operating, revenue)
+    depreciation = values.get("d_and_a")
+    row["ebitda"] = operating + depreciation if operating is not None and depreciation is not None else None
+    debt, cash = values.get("debt"), values.get("cash")
+    row["net_debt"] = debt - cash if debt is not None and cash is not None else None
+    equity = values.get("equity")
+    row["roe"] = _ratio(values.get("net_income"), equity) if equity and equity > 0 else None
+    buybacks, dividends = values.get("buybacks"), values.get("dividends")
+    fcf = row.get("free_cashflow")
+    returned = None if buybacks is None and dividends is None else (buybacks or 0) + (dividends or 0)
+    row["shareholder_return"] = returned
+    row["payout_of_fcf"] = returned / fcf if returned is not None and fcf and fcf > 0 else None
+    row["sbc_ratio"] = _ratio(values.get("sbc"), revenue)
+
+
+# Year-over-year swings the analysis has to explain.
+ANOMALY_METRICS = ("net_income", "operating_income", "operating_cashflow", "free_cashflow", "capex")
+ANOMALY_CHANGE = 0.5
+ANOMALY_SHARE_OF_REVENUE = 0.02
+
+
+def anomalies(rows):
+    """Items that moved more than 50% from the year before by more than 2% of revenue."""
+    found = []
+    for before, row in zip(rows, rows[1:]):
+        revenue = row.get("revenue") or 0
+        for metric in ANOMALY_METRICS:
+            value, previous = row.get(metric), before.get(metric)
+            if value is None or not previous:
+                continue
+            change = (value - previous) / abs(previous)
+            if abs(change) >= ANOMALY_CHANGE and abs(value - previous) >= ANOMALY_SHARE_OF_REVENUE * abs(revenue):
+                found.append(
+                    {
+                        "metric": metric,
+                        "period": row["period"],
+                        "previous_period": before["period"],
+                        "value": value,
+                        "previous": previous,
+                        "change": round(change, 4),
+                    }
+                )
+    return found
 
 
 def validate_bundle(spec, observations, rows):

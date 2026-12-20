@@ -102,6 +102,15 @@ def paragraph_numbers(text: str) -> list[float]:
 # --- what an ID stands for --------------------------------------------------
 
 
+# Measures calculated from a fiscal year's line items: a citation of any of
+# that year's items may carry them.
+DERIVED_KEYS = (
+    "revenue_growth", "net_margin", "free_cashflow", "cash_conversion", "debt_ratio",
+    "gross_profit", "gross_margin", "operating_margin", "ebitda", "net_debt", "roe",
+    "shareholder_return", "payout_of_fcf", "sbc_ratio",
+)
+
+
 class References:
     """Every citable ID of a research folder, with the values it carries."""
 
@@ -112,19 +121,23 @@ class References:
         self.valuation = _load(root, "valuation.json") or {}
         self.peers = _load(root, "peers.json") or {}
         self.sources = _load(root, "sources.json", []) or []
+        self.anomalies = _load(root, "anomalies.json", []) or []
+        self.period_of: dict[str, str] = {}
         self.values: dict[str, list[float]] = {}
         self.metric_of: dict[str, str] = {}
         self.kind_of: dict[str, str] = {}
         self.paragraphs: dict[str, str] = {}
+        self.paragraph_dates: dict[str, str] = {}
 
         for o in self.observations:
             self._add(o["source_id"], o["value"], o["metric"], "annual")
             self.kind_of[o["source_id"]] = "annual"
+            self.period_of[o["source_id"]] = o["end"]
         by_period = {row["period"]: row for row in self.metrics}
         for o in self.observations:
             row = by_period.get(o["end"])
             if row:
-                for key in ("revenue_growth", "net_margin", "free_cashflow", "cash_conversion", "debt_ratio"):
+                for key in DERIVED_KEYS:
                     if row.get(key) is not None:
                         self.values.setdefault(o["source_id"], []).append(row[key])
         for quarter in self.quarters:
@@ -133,7 +146,7 @@ class References:
                     self._add(source, value.get("value"), metric, "quarter")
                     self.kind_of.setdefault(source, "quarter")
         for row in self.valuation.get("rows") or []:
-            for key in ("price", "market_cap", "pe", "ps", "fcf_yield", "shares"):
+            for key in ("price", "market_cap", "pe", "ps", "fcf_yield", "shares", "ev", "ev_ebitda"):
                 if row.get(key) is not None:
                     self.values.setdefault(row["id"], []).append(row[key])
             self.kind_of[row["id"]] = "valuation"
@@ -160,6 +173,7 @@ class References:
                 for section, paragraphs in (data.get("sections") or {}).items():
                     for p in paragraphs:
                         self.paragraphs[p["id"]] = p["text"]
+                        self.paragraph_dates[p["id"]] = data.get("report_date") or ""
                         self.kind_of[p["id"]] = "paragraph:" + section
 
     def _add(self, ref, value, metric, kind):
@@ -265,6 +279,16 @@ def coverage_items(refs: References, section: str, *, new_filings=(), financial=
         elif key == "risk_paragraphs":
             applicable = any(k == "paragraph:risk" for k in refs.kind_of.values())
         items.append({"key": key, "label": label, "applicable": applicable})
+    if section == "trends":
+        for anomaly in refs.anomalies:
+            label = METRIC_NAMES.get(anomaly["metric"], anomaly["metric"])
+            items.append(
+                {
+                    "key": f"anomaly:{anomaly['metric']}:{anomaly['period']}",
+                    "label": f"解释{label}在 {anomaly['period']} 财年的异常变动（{anomaly['change']:+.0%}），引用当期申报里说明原因的段落",
+                    "applicable": True,
+                }
+            )
     return items
 
 
@@ -300,10 +324,36 @@ def _covered(key, cited: set[str], refs: References, *, new_filings=()) -> bool 
             if not own & cited:
                 missing.append(company.get("name") or company.get("cik"))
         return missing or True
+    if key.startswith("anomaly:"):
+        _, metric, period = key.split(":", 2)
+        inputs = ANOMALY_INPUTS.get(metric, (metric,))
+        figure = any(refs.metric_of.get(r) in inputs and refs.period_of.get(r) == period for r in cited)
+        # The reason comes from the filing: a paragraph of a filing of that year.
+        reason = any(
+            refs.kind_of.get(r, "").startswith("paragraph:") and _paragraph_year(refs, r, period)
+            for r in cited
+        )
+        return True if figure and reason else [x for x, ok in (("数字", figure), ("申报原文的说明", reason)) if not ok]
     if key == "each_new_filing":
         missing = [a for a in new_filings if not any(r == a or r.startswith(a + "#") or r.startswith(a + ":") for r in cited)]
         return missing or True
     return True
+
+
+METRIC_NAMES = {
+    "net_income": "净利润",
+    "operating_income": "营业利润",
+    "operating_cashflow": "经营现金流",
+    "free_cashflow": "自由现金流",
+    "capex": "资本开支",
+}
+ANOMALY_INPUTS = {"free_cashflow": ("operating_cashflow", "capex")}
+
+
+def _paragraph_year(refs: References, ref: str, period: str) -> bool:
+    """Whether paragraph ``ref`` comes from a filing covering ``period``'s year or the next."""
+    year = refs.paragraph_dates.get(ref, "")[:4]
+    return bool(year) and year in (period[:4], str(int(period[:4]) + 1))
 
 
 # --- the check --------------------------------------------------------------

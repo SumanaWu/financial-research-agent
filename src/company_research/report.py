@@ -26,9 +26,39 @@ METRIC_NAMES = {
     "revenue_growth": "收入增长率",
     "debt_ratio": "资产负债率",
     "cash_conversion": "现金流转化率",
+    "gross_profit": "毛利润",
+    "gross_margin": "毛利率",
+    "operating_income": "营业利润",
+    "operating_margin": "营业利润率",
+    "ebitda": "EBITDA（营业利润 + 折旧摊销）",
+    "cash": "现金及短期投资",
+    "debt": "债务",
+    "net_debt": "净债务",
+    "roe": "ROE（净利润 / 期末权益）",
+    "shareholder_return": "股东回报（回购 + 分红）",
+    "payout_of_fcf": "股东回报占自由现金流",
+    "sbc": "股权激励",
+    "sbc_ratio": "股权激励占收入",
 }
-RATIOS = {"net_margin", "revenue_growth", "debt_ratio", "cash_conversion"}
+RATIOS = {"net_margin", "revenue_growth", "debt_ratio", "cash_conversion", "gross_margin", "operating_margin", "roe", "payout_of_fcf", "sbc_ratio"}
 ANNUAL_FIELDS = list(METRIC_NAMES)
+# Inputs of each calculated row, for its source dots.
+DERIVED_INPUTS = {
+    "free_cashflow": ("operating_cashflow", "capex"),
+    "net_margin": ("net_income", "revenue"),
+    "debt_ratio": ("liabilities", "assets"),
+    "cash_conversion": ("operating_cashflow", "net_income"),
+    "revenue_growth": ("revenue",),
+    "gross_profit": ("gross_profit", "revenue", "cost_of_revenue"),
+    "gross_margin": ("gross_profit", "revenue", "cost_of_revenue"),
+    "operating_margin": ("operating_income", "revenue"),
+    "ebitda": ("operating_income", "d_and_a"),
+    "net_debt": ("debt", "cash"),
+    "roe": ("net_income", "equity"),
+    "shareholder_return": ("buybacks", "dividends"),
+    "payout_of_fcf": ("buybacks", "dividends", "operating_cashflow", "capex"),
+    "sbc_ratio": ("sbc", "revenue"),
+}
 QUARTER_FIELDS = ["revenue", "net_income", "operating_cashflow", "capex", "assets", "liabilities", "equity"]
 EVIDENCE_SECTIONS = {"business": "业务概览", "risk": "风险因素", "mdna": "管理层讨论与分析", "press": "业绩新闻稿"}
 VERDICTS = {
@@ -268,21 +298,39 @@ def render_judgments(judgments, sources):
     return _section("核心判断", "judgments", out + "</ul>")
 
 
-def render_annual(rows, observations, sources):
+def render_annual(rows, observations, sources, *, financial=False, anomalies=()):
     if not rows:
         return _section("年度财务数据", "annual", '<p class="note">截止日前没有可核实的年度数据。</p>')
+    from .core import NOT_FOR_FINANCIALS
+
     refs = {}
     for o in observations:
         refs.setdefault((o["end"], o["metric"]), []).append(o["source_id"])
-    derived = {"free_cashflow": ("operating_cashflow", "capex"), "net_margin": ("net_income", "revenue"), "debt_ratio": ("liabilities", "assets"), "cash_conversion": ("operating_cashflow", "net_income"), "revenue_growth": ("revenue",)}
-    out = '<p class="note">金额单位：亿美元；比率为百分比。数字旁的小圆点可查看来源申报。</p><div class="table-wrap"><table><thead><tr><th>指标</th>' + "".join(f"<th>{esc(r['period'])}</th>" for r in rows) + "</tr></thead><tbody>"
+    out = '<p class="note">金额单位：亿美元；比率为百分比。数字旁的小圆点可查看来源申报。毛利润在公司没有直接披露时为收入减营业成本；现金在公司没有披露“现金及短期投资”合计时只含现金及等价物。</p><div class="table-wrap"><table><thead><tr><th>指标</th>' + "".join(f"<th>{esc(r['period'])}</th>" for r in rows) + "</tr></thead><tbody>"
     for key in ANNUAL_FIELDS:
+        not_applicable = financial and key in NOT_FOR_FINANCIALS
+        if not not_applicable and all(r.get(key) is None for r in rows) and key not in BASE_ROWS:
+            continue  # an extra measure the company never reports
         out += f"<tr><th>{METRIC_NAMES[key]}</th>"
         for r in rows:
-            ids = [i for m in derived.get(key, (key,)) for i in refs.get((r["period"], m), [])]
+            if not_applicable:
+                out += "<td>不适用</td>"
+                continue
+            ids = [i for m in DERIVED_INPUTS.get(key, (key,)) for i in refs.get((r["period"], m), [])]
             out += f"<td>{value_text(key, r.get(key))}{sources.dot(ids) if r.get(key) is not None else ''}</td>"
         out += "</tr>"
-    return _section("年度财务数据", "annual", out + "</tbody></table></div>")
+    out += "</tbody></table></div>"
+    if anomalies:
+        out += "<h3>需要注意的异常</h3><ul class=\"plain\">" + "".join(
+            f"<li>{esc(METRIC_NAMES.get(a['metric'], a['metric']))}：{esc(a['previous_period'])} 财年 {money(a['previous'])} 亿 → "
+            f"{esc(a['period'])} 财年 {money(a['value'])} 亿（{a['change']:+.0%}）。原因见“财务趋势”。</li>"
+            for a in anomalies
+        ) + "</ul>"
+    return _section("年度财务数据", "annual", out)
+
+
+# Rows shown even when empty: the core line items and measures.
+BASE_ROWS = {"revenue", "net_income", "assets", "liabilities", "equity", "operating_cashflow", "capex", "free_cashflow", "net_margin", "revenue_growth", "debt_ratio", "cash_conversion"}
 
 
 def render_quarters(series, sources):
@@ -316,7 +364,7 @@ def render_quarters(series, sources):
 
 
 def render_peer_table(peers, sources):
-    fields = ["revenue", "revenue_growth", "net_margin", "free_cashflow", "cash_conversion", "debt_ratio"]
+    fields = ["revenue", "revenue_growth", "gross_margin", "operating_margin", "net_margin", "free_cashflow", "roe", "cash_conversion", "debt_ratio"]
     out = (
         f'<p class="note">每家公司取研究区间内最近一个财年，口径相同。金额单位：亿美元。</p><div class="table-wrap"><table><thead><tr><th>公司</th><th>财年末</th>'
         + "".join(f"<th>{METRIC_NAMES[f]}</th>" for f in fields)
@@ -342,15 +390,16 @@ def render_valuation_table(valuation, sources):
     if not valuation.get("rows"):
         return f'<p class="note">估值未提供：{esc(valuation.get("reason") or "没有可用的股价")}</p>'
     out = (
-        '<p class="note">股价取当日实际成交收盘价（已还原拆股），股数取公司在申报封面披露的流通股数。市盈率、市销率按对应财年的净利润和收入计算；截止日一行用最近一个财年。金额单位：亿美元。</p>'
-        '<div class="table-wrap"><table><thead><tr><th>时点</th><th>股价（美元）</th><th>流通股（亿股）</th><th>市值</th><th>市盈率</th><th>市销率</th><th>自由现金流收益率</th></tr></thead><tbody>'
+        '<p class="note">股价取当日实际成交收盘价（已还原拆股），股数取公司在申报封面披露的流通股数。市盈率、市销率按对应财年的净利润和收入计算；EV = 市值 + 债务 − 现金，EV/EBITDA 用同一财年的 EBITDA；截止日一行用最近一个财年。金额单位：亿美元。</p>'
+        '<div class="table-wrap"><table><thead><tr><th>时点</th><th>股价（美元）</th><th>流通股（亿股）</th><th>市值</th><th>市盈率</th><th>市销率</th><th>自由现金流收益率</th><th>EV/EBITDA</th></tr></thead><tbody>'
     )
     for row in valuation["rows"]:
         out += (
             f"<tr><th>{esc(valuation_label(row))}</th><td>{row['price']:,.2f}{sources.dot(row['sources'][:1])}</td>"
             f"<td>{row['shares'] / 1e8:,.2f}{sources.dot(row['sources'][1:2])}</td><td>{money(row['market_cap'])}</td>"
             f"<td>{multiple(row.get('pe'))}</td><td>{multiple(row.get('ps'))}</td>"
-            f"<td>{'—' if row.get('fcf_yield') is None else format(row['fcf_yield'], '.1%')}</td></tr>"
+            f"<td>{'—' if row.get('fcf_yield') is None else format(row['fcf_yield'], '.1%')}</td>"
+            f"<td>{multiple(row.get('ev_ebitda'))}</td></tr>"
         )
     out += "</tbody></table></div>"
     if valuation.get("splits"):
@@ -544,7 +593,16 @@ def render(root, *, spec, company, rows, observations, sources_list, checks, ana
             body += _section(title, "valuation", (render_claims(claims, sources) if claims else "") + render_valuation_table(valuation, sources))
         else:
             body += _section(title, key, render_claims(claims or [], sources))
-    body += render_annual(rows, observations, sources)
+    from .core import is_financial
+
+    snapshot = _load_json(root / "snapshot.json") if root is not None else None
+    body += render_annual(
+        rows,
+        observations,
+        sources,
+        financial=is_financial((snapshot or {}).get("sic")),
+        anomalies=(_load_json(root / "anomalies.json") if root is not None else None) or [],
+    )
     body += render_quarters(quarters, sources)
     body += render_quality(_load_json(root / "quality.json") if root is not None else None)
     if gaps:

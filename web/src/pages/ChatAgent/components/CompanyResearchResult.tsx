@@ -31,7 +31,7 @@ import { triggerFileDownload } from '../utils/api/files';
 import { CompanyResearchDialog } from './CompanyResearchForm';
 import { describeIssue } from './companyResearch/issues';
 
-const RATIOS = new Set(['net_margin', 'revenue_growth', 'debt_ratio', 'cash_conversion']);
+const RATIOS = new Set(['net_margin', 'revenue_growth', 'debt_ratio', 'cash_conversion', 'gross_margin', 'operating_margin', 'roe']);
 const STEPS: ResearchStepName[] = ['collect', 'prepare', 'analysis', 'finalize'];
 const PEER_STEPS: ResearchStepName[] = ['collect', 'peers', 'prepare', 'analysis', 'finalize'];
 const PRIMARY_FILES = ['report.html', 'research.xlsx'];
@@ -117,7 +117,7 @@ function Issues({ data }: { data: ResearchDelivery }) {
   );
 }
 
-const PEER_COLUMNS = ['revenue', 'revenue_growth', 'net_margin', 'free_cashflow', 'debt_ratio'] as const;
+const PEER_COLUMNS = ['revenue', 'revenue_growth', 'gross_margin', 'operating_margin', 'net_margin', 'free_cashflow', 'roe', 'debt_ratio'] as const;
 
 function multiple(value: number | null | undefined) {
   return value === null || value === undefined ? '—' : `${value.toFixed(1)}x`;
@@ -132,6 +132,7 @@ function Valuation({ valuation }: { valuation: ResearchValuation }) {
     [t('companyResearch.valuation.pe'), multiple(valuation.pe)],
     [t('companyResearch.valuation.ps'), multiple(valuation.ps)],
     [t('companyResearch.valuation.fcfYield'), valuation.fcf_yield === null || valuation.fcf_yield === undefined ? '—' : percent1(valuation.fcf_yield, locale)],
+    ...(valuation.ev_ebitda === null || valuation.ev_ebitda === undefined ? [] : [[t('companyResearch.valuation.evEbitda'), multiple(valuation.ev_ebitda)] as [string, string]]),
   ];
   return (
     <div className="grid grid-cols-2 gap-2 @xl:grid-cols-4" data-testid="research-valuation">

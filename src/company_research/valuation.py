@@ -153,6 +153,9 @@ def build_valuation(*, ticker, chart, chart_url, metrics, observations, counts, 
         revenue = period_row.get("revenue")
         income = period_row.get("net_income")
         fcf = period_row.get("free_cashflow")
+        net_debt = period_row.get("net_debt")
+        ebitda = period_row.get("ebitda")
+        ev = market_cap + net_debt if net_debt is not None else None
         end = period_row["period"]
         return {
             "id": row_id,
@@ -166,7 +169,9 @@ def build_valuation(*, ticker, chart, chart_url, metrics, observations, counts, 
             "pe": round(market_cap / income, 2) if income and income > 0 else None,
             "ps": round(market_cap / revenue, 2) if revenue and revenue > 0 else None,
             "fcf_yield": round(fcf / market_cap, 4) if fcf is not None and market_cap else None,
-            "sources": [quote["id"], shares["accession"], *cite(("net_income", "revenue", "operating_cashflow", "capex"), end)],
+            "ev": round(ev) if ev is not None else None,
+            "ev_ebitda": round(ev / ebitda, 2) if ev is not None and ebitda and ebitda > 0 else None,
+            "sources": [quote["id"], shares["accession"], *cite(("net_income", "revenue", "operating_cashflow", "capex", "debt", "cash", "operating_income", "d_and_a"), end)],
         }
 
     for period_row in metrics:
@@ -183,7 +188,7 @@ def build_valuation(*, ticker, chart, chart_url, metrics, observations, counts, 
     result = {
         "ticker": ticker,
         "as_of": as_of.isoformat(),
-        "method": "Market cap = unadjusted close × cover-page shares outstanding; P/E and P/S on the fiscal year's net income and revenue; FCF yield = free cash flow / market cap.",
+        "method": "Market cap = unadjusted close × cover-page shares outstanding; P/E and P/S on the fiscal year's net income and revenue; FCF yield = free cash flow / market cap; EV = market cap + debt − cash at the fiscal year end; EV/EBITDA on the fiscal year's operating income plus depreciation and amortization.",
         "rows": rows,
         "prices": sorted(prices.values(), key=lambda p: p["date"]),
         "splits": [{"date": d.isoformat(), "ratio": r} for d, r in splits],
