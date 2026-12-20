@@ -117,7 +117,7 @@ def test_finalize_writes_quality_and_the_report_explains_the_checks(tmp_path):
         tmp_path / "analysis" / "quality_inputs.json",
         {
             "first_issues": 3, "program_issues": 2, "verifier_issues": 1, "revised": ["trends"],
-            "removed": [{"section": "risks", "text": "坏句子", "reason": "不支撑"}], "unchecked": [],
+            "removed": [{"section": "valuation", "text": "坏句子", "reason": "不支撑"}], "unchecked": [],
             "editor": {"ran": True, "drop": [], "judgment_conflicts": []},
         },
     )
@@ -125,6 +125,8 @@ def test_finalize_writes_quality_and_the_report_explains_the_checks(tmp_path):
     assert result["quality"]["first_issues"] == 3 and result["quality"]["removed"] == 1
     quality = json.loads((tmp_path / "quality.json").read_text())
     assert quality["support_rate"] is None and quality["coverage_rate"] is not None
+    # A removed analysis sentence is listed, not left "pending": nothing unchecked was delivered.
+    assert "valuation" not in quality["pending"]
     report = (tmp_path / "report.html").read_text()
     assert "执行摘要" in report and "核对说明" in report and "坏句子" in report
 
@@ -185,3 +187,26 @@ def test_a_year_to_date_fact_behind_a_derived_quarter_keeps_its_own_value(tmp_pa
     }}}]})
     refs = References(tmp_path)
     assert check_claims(refs, "trends", [{"text": "上半年经营现金流 538.87 亿美元。", "sources": [ytd]}]) == []
+
+
+def test_program_repairs_a_wrong_period_fact_id_only_when_the_numbers_then_match(tmp_path):
+    from src.company_research.check import check_and_repair
+
+    prepared(tmp_path)
+    observations = json.loads((tmp_path / "observations.json").read_text())
+    for end, value in (("2024-09-28", 100), ("2023-09-30", 80)):
+        observations.append({"metric": "revenue", "value": value, "end": end, "source_id": f"{ACC}:Revenues:{end}",
+                             "accession": ACC, "unit": "USD", "published_at": "2024-11-01T12:00:00Z"})
+    write(tmp_path / "observations.json", observations)
+    refs = References(tmp_path)
+    claims = [
+        {"text": "收入 100 美元。", "sources": [f"{ACC}:Revenues:2024-09-29"]},  # nearest real ID holds 100
+        {"text": "收入 100 美元。", "sources": [f"{ACC}:Revenues:2023-10-01"]},  # nearest holds 80: not repaired
+        {"text": "收入增长。", "sources": [f"{ACC}#mdna-p99"]},  # paragraph IDs are never guessed
+    ]
+    issues, fixes, repaired = check_and_repair(refs, "trends", claims)
+    assert fixes == [{"claim": 0, "sources": [f"{ACC}:Revenues:2024-09-28"],
+                      "replaced": {f"{ACC}:Revenues:2024-09-29": f"{ACC}:Revenues:2024-09-28"}}]
+    assert repaired[0]["sources"] == [f"{ACC}:Revenues:2024-09-28"] and repaired[1] == claims[1]
+    assert not any(i["claim"] == 0 for i in issues)
+    assert any(i["claim"] == 1 for i in issues) and any(i["claim"] == 2 for i in issues)

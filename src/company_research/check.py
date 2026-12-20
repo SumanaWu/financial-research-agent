@@ -520,6 +520,44 @@ def check_claims(refs, section, claims):
     return issues
 
 
+def repair_citations(refs: References, claims) -> list[dict]:
+    """Citations the program can correct on its own, without the writer.
+
+    A fact ID that does not exist (``accession:tag:end``) is swapped for the
+    real ID of the same tag at the nearest period, and only when, with every
+    such swap made, each field of the claim passes the number and citation
+    check. Paragraph IDs are never guessed. One entry per repaired claim:
+    ``{"claim", "sources", "replaced": {old: new}}``.
+    """
+    fixes = []
+    for index, claim in enumerate(claims or []):
+        if not isinstance(claim, dict) or not isinstance(claim.get("sources"), list):
+            continue
+        sources = [s for s in claim["sources"] if isinstance(s, str)]
+        unknown = [s for s in sources if not refs.exists(s)]
+        if not unknown or any(s.count(":") != 2 for s in unknown):
+            continue
+        replaced = {s: refs.closest(s) for s in unknown}
+        if not all(replaced.values()):
+            continue
+        repaired = list(dict.fromkeys(replaced.get(s, s) for s in sources))
+        fixed = {**claim, "sources": repaired}
+        if any(_check_text(refs, index, text, repaired) for _field, text in _fields(fixed)):
+            continue
+        fixes.append({"claim": index, "sources": repaired, "replaced": replaced})
+    return fixes
+
+
+def check_and_repair(refs: References, section, claims) -> tuple[list[dict], list[dict], list]:
+    """(issues, fixes, claims): the check of the claims after the program's own repairs."""
+    fixes = repair_citations(refs, claims)
+    if fixes:
+        claims = list(claims)
+        for fix in fixes:
+            claims[fix["claim"]] = {**claims[fix["claim"]], "sources": fix["sources"]}
+    return check_claims(refs, section, claims), fixes, claims
+
+
 def _check_text(refs: References, index, text, sources):
     issues = []
     sources = [s for s in sources if isinstance(s, str)]
@@ -596,18 +634,18 @@ def run_check(root: Path, draft_payload=None) -> dict:
         draft = ({"claims": draft_payload.get("analysis", {}).get(section)} if draft_payload is not None else _load(root, f"analysis/{section}.json"))
         if not isinstance(draft, dict) or not isinstance(draft.get("claims"), list):
             continue
-        claims = draft["claims"]
-        issues = check_claims(refs, section, claims)
+        issues, fixes, claims = check_and_repair(refs, section, draft["claims"])
         cover = coverage(refs, section, claims, new_filings=new_filings, financial=financial)
         for missing in cover["missing"]:
             issues.append({"claim": None, "problem": f"没有覆盖：{missing}", "fix": "补写一条带引用的分析"})
-        report["sections"][section] = {"claims": len(claims), "issues": issues, "coverage": cover["items"]}
+        report["sections"][section] = {"claims": len(claims), "issues": issues, "fixes": fixes, "coverage": cover["items"]}
         _count_numbers(report, refs, claims)
     judgments = (draft_payload.get("judgments") if draft_payload is not None else _load(root, "analysis/judgments.json")) or {}
     for kind in ("candidates", "reviews"):
         items = judgments.get(kind) or []
         if items:
-            report["judgments"][kind] = {"items": len(items), "issues": check_claims(refs, kind, items)}
+            issues, fixes, items = check_and_repair(refs, kind, items)
+            report["judgments"][kind] = {"items": len(items), "issues": issues, "fixes": fixes}
             _count_numbers(report, refs, items)
     return report
 

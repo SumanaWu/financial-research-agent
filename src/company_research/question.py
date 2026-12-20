@@ -14,7 +14,7 @@ import re
 from pathlib import Path
 
 from .briefs import _paragraphs, fit, focus_terms as question_terms, load_evidence
-from .check import References, check_claims
+from .check import References, check_and_repair
 
 QUESTION_CHARS = 60_000
 MAX_QUESTION = 500
@@ -68,8 +68,8 @@ def check_answer(root: Path, qid: str) -> dict:
     folder = _qdir(root, qid)
     draft = json.loads((folder / "draft.json").read_text(encoding="utf-8"))
     refs = References(root)
-    issues = check_claims(refs, "answer", draft.get("claims") or [])
-    return {"qid": qid, "issues": issues}
+    issues, fixes, _claims = check_and_repair(refs, "answer", draft.get("claims") or [])
+    return {"qid": qid, "issues": issues, "fixes": fixes}
 
 
 def numbered(root: Path, claims: list) -> tuple[list[str], list[str], list[str]]:

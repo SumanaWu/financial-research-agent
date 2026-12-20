@@ -431,7 +431,7 @@ def render_quarters(series, sources):
 def render_peer_table(peers, sources):
     fields = ["revenue", "revenue_growth", "gross_margin", "operating_margin", "net_margin", "free_cashflow", "roe", "cash_conversion", "debt_ratio"]
     out = (
-        f'<p class="note">每家公司取研究区间内最近一个财年，口径相同。金额单位：亿美元。</p><div class="table-wrap"><table><thead><tr><th>公司</th><th>财年末</th>'
+        '<p class="note">每家公司取研究区间内最近一个财年，口径相同。金额单位：亿美元。</p><div class="table-wrap"><table><thead><tr><th>公司</th><th>财年末</th>'
         + "".join(f"<th>{METRIC_NAMES[f]}</th>" for f in fields)
         + "<th>市盈率</th><th>市销率</th></tr></thead><tbody>"
     )

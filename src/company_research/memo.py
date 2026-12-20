@@ -17,7 +17,7 @@ import json
 import re
 from pathlib import Path
 
-from .check import References, check_claims, text_numbers
+from .check import References, check_and_repair, check_claims, text_numbers
 
 # Working files of the memo workflow; only the delivered memo is sealed.
 MEMO_WORK = {"draft.json", "notes.json", "brief.md"}
@@ -131,9 +131,8 @@ def _draft(root: Path) -> dict:
 def check_memo(root: Path) -> dict:
     """The program check of memo/draft.json: citations and numbers, plus shape."""
     draft = _draft(root)
-    claims = draft["claims"]
     refs = References(root)
-    issues = check_claims(refs, "memo", claims)
+    issues, fixes, claims = check_and_repair(refs, "memo", draft["claims"])
     for i, claim in enumerate(claims):
         if claim.get("section") not in SECTION_KEYS:
             issues.append({"claim": i, "problem": f"章节 {claim.get('section')!r} 不在备忘录的章节里（{', '.join(SECTION_KEYS)}）"})
@@ -146,7 +145,7 @@ def check_memo(root: Path) -> dict:
         issues.append({"claim": None, "problem": f"正文只有 {chars} 字，备忘录要 2–3 页（约 {MIN_CHARS}–{MAX_CHARS} 字）"})
     elif chars > MAX_CHARS:
         issues.append({"claim": None, "problem": f"正文有 {chars} 字，超过 3 页（最多约 {MAX_CHARS} 字），请精简"})
-    return {"issues": issues, "claims": len(claims), "chars": chars}
+    return {"issues": issues, "fixes": fixes, "claims": len(claims), "chars": chars}
 
 
 def _numbers_checked(root: Path, claims: list) -> tuple[int, int]:

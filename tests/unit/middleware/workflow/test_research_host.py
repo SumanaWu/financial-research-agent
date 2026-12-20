@@ -432,3 +432,34 @@ async def test_repair_only_imports_a_sealed_stage():
     assert (await _run(backend, "stage", **args))["data"] == json.loads(stage)
     backend.files[path] = stage.replace('"a"', '"b"')
     assert (await _run(backend, "stage", **args))["data"] is None
+
+
+@pytest.mark.asyncio
+async def test_a_delivered_answer_or_memo_leaves_a_report_for_the_server():
+    backend = ExecBackend('{"qid": "q1734567890123", "claims": 1, "markdown": "答[1]\\n\\n来源：\\n[1] x"}')
+    await run_research_action(
+        backend=backend, project=None, source="builtin", scope=SCOPE, thread_id="t-1", action="answer",
+        opts={"qid": "q1734567890123", "claims": [{"text": "t", "sources": ["a"]}], "notes": {"checked": True, "unverified": ["u"]}},
+        run_id="wf_abc123",
+    )
+    report = json.loads(backend.writes["research/t-1/reports/wf_abc123.json"])
+    assert report == {"kind": "question", "qid": "q1734567890123", "markdown": "答[1]\n\n来源：\n[1] x", "unverified": ["u"]}
+
+    backend = ExecBackend('{"file": "memo/memo.pdf", "title": "苹果", "numbers": {"matched": 3, "checked": 3}}')
+    await run_research_action(
+        backend=backend, project=None, source="builtin", scope=SCOPE, thread_id="t-1", action="memo",
+        opts={"title": "苹果", "format": "pdf", "claims": [{"section": "thesis", "text": "t", "sources": ["a"]}]},
+        run_id="../evil",
+    )
+    assert not any("reports/" in path for path in backend.writes)
+
+
+def test_follow_up_and_memo_reports_are_written_by_the_program():
+    from src.server.services.company_research import followup_message
+
+    question = followup_message({"kind": "question", "qid": "q1", "markdown": "服务收入增长 13%[1]", "unverified": ["错句"]}, "research/t")
+    assert question.startswith("服务收入增长 13%[1]") and "- 错句" in question and "(research/t/answers/q1/answer.md)" in question
+    memo = followup_message({"kind": "memo", "file": "memo/memo.docx", "title": "苹果投资备忘录",
+                             "numbers": {"matched": 76, "checked": 77}, "unverified": []}, "research/t")
+    assert "**苹果投资备忘录** 已生成" in memo and "76/77" in memo and "(research/t/memo/memo.docx)" in memo
+    assert followup_message({"kind": "other"}, "research/t") is None

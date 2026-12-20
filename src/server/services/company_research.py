@@ -254,6 +254,61 @@ def delivery_message(result):
     return "\n\n".join(lines)
 
 
+_REPORT_RUN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def followup_message(report, root):
+    """The report of a follow-up answer or a memo, from what the program wrote."""
+    unverified = [str(u) for u in (report.get("unverified") or []) if str(u).strip()]
+    if report.get("kind") == "question":
+        lines = [str(report.get("markdown") or "").strip() or "这次追问没有得到可交付的回答。"]
+        if unverified:
+            lines.append("以下句子没有通过核对，没有写进回答：\n" + "\n".join(f"- {u}" for u in unverified))
+        if report.get("qid"):
+            lines.append(f"[查看回答]({root}/answers/{report['qid']}/answer.md)")
+        return "\n\n".join(lines)
+    if report.get("kind") == "memo" and report.get("file"):
+        title = str(report.get("title") or "投资备忘录")
+        lines = [f"**{title}** 已生成" + ("（由已核对的版本另存，没有重新撰写）" if report.get("converted") else "")]
+        numbers = report.get("numbers") or {}
+        if isinstance(numbers, dict) and numbers.get("checked"):
+            lines.append(f"{numbers.get('matched', 0)}/{numbers['checked']} 个数字与来源一致。")
+        if unverified:
+            lines.append("以下句子没有通过核对，已从备忘录中删除：\n" + "\n".join(f"- {u}" for u in unverified))
+        lines.append(f"[打开备忘录]({root}/{report['file']})")
+        return "\n\n".join(lines)
+    return None
+
+
+async def workflow_report(thread_id, user_id, run_id):
+    """The program-written report of a finished follow-up or memo run, or None.
+
+    The research host saves reports/<run>.json when such a run delivers; a
+    company-research run has none and is reported from its sealed files.
+    """
+    from src.server.database.conversation.threads_read import get_thread_auth_meta
+    from src.server.database.workspace import get_workspace
+    from src.server.services.artifacts.reader import ReadMode, snapshot_reader
+
+    if not run_id or not _REPORT_RUN.match(str(run_id)):
+        return None
+    owner = await get_thread_auth_meta(str(thread_id))
+    if not owner or owner["user_id"] != user_id:
+        return None
+    workspace = await get_workspace(str(owner["workspace_id"]))
+    require_workspace_owner(workspace, user_id=user_id)
+    root = f"research/{thread_id}"
+    async with snapshot_reader(workspace, user_id, ReadMode.WARM_OR_STORED) as reader:
+        data = await reader.files.read(f"{root}/reports/{run_id}.json")
+    if not data or len(data) > _SMALL_FILE:
+        return None
+    try:
+        report = json.loads(data)
+    except ValueError:
+        return None
+    return followup_message(report, root) if isinstance(report, dict) else None
+
+
 async def research_result(thread_id, user_id, *, acquire=False, fresh=False):
     """Independently re-check a research delivery.
 

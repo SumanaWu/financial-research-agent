@@ -1249,8 +1249,12 @@ def write_quality(root):
     for section, details in report["sections"].items():
         if any(i["claim"] is None for i in details["issues"]) and section not in pending:
             pending.append(section)
+    # A removed analysis sentence leaves nothing unchecked in the delivered
+    # text (it is listed under removed). A removed review keeps its judgment
+    # as it was, and a removed summary or focus answer leaves the reader's
+    # question open: those still wait for a check.
     for row in inputs.get("removed") or []:
-        key = row.get("base_id") or row.get("section")
+        key = row.get("base_id") or (row.get("section") if row.get("section") in ("summary", "focus") else None)
         if key and key not in pending:
             pending.append(key)
     verdicts = {}
@@ -1277,6 +1281,8 @@ def write_quality(root):
         "verifier_issues": inputs.get("verifier_issues"),
         "revised": inputs.get("revised") or [],
         "removed": inputs.get("removed") or [],
+        "withdrawn": inputs.get("withdrawn") or [],
+        "autofixed": inputs.get("autofixed") or [],
         "unchecked": inputs.get("unchecked") or [],
         "uncovered": inputs.get("uncovered") or {},
         "open_questions": inputs.get("open_questions") or {},

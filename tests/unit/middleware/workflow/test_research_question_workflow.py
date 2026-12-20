@@ -16,19 +16,29 @@ SCRIPT = (Path(__file__).resolve().parents[4] / "workflows/research-question/wor
 
 
 class Host:
-    def __init__(self, *, first_issues=(), verifier=(), second_issues=()):
+    def __init__(self, *, first_issues=(), verifier=(), second_issues=(), second_verifier=(), fixes=None):
         self.first_issues, self.verifier, self.second_issues = list(first_issues), list(verifier), list(second_issues)
+        self.second_verifier = second_verifier
+        self.fixes = fixes
         self.calls: list[tuple[str, dict]] = []
         self.labels: list[str] = []
+        self.prompts: dict[str, str] = {}
+        self.opts: dict[str, dict] = {}
         self.checks = 0
 
     async def agent(self, prompt: str, opts: dict[str, Any]) -> Any:
         self.labels.append(opts["label"])
+        self.prompts[opts["label"]] = prompt
+        self.opts[opts["label"]] = opts
         if opts["agentType"] == "verifier":
-            issues = self.verifier if "revised" not in opts["label"] else []
-            return {"pass": not issues, "issues": issues}
-        text = "修改后" if opts["label"] == "Revise answer" else "初稿"
-        return {"status": "done", "claims": [{"text": f"{text}一", "sources": ["a"]}, {"text": f"{text}二", "sources": ["b"]}]}
+            if "revised" in opts["label"]:
+                return self.second_verifier if isinstance(self.second_verifier, dict) or self.second_verifier is None else {"pass": not self.second_verifier, "issues": list(self.second_verifier)}
+            return {"pass": not self.verifier, "issues": self.verifier}
+        if opts["label"] == "Revise answer":
+            if self.fixes is not None:
+                return {"fixes": self.fixes}
+            return {"fixes": [{"index": 0, "text": "修改后一", "sources": ["a"]}, {"index": 1, "text": "修改后二", "sources": ["b"]}]}
+        return {"status": "done", "claims": [{"text": "初稿一", "sources": ["a"]}, {"text": "初稿二", "sources": ["b"]}]}
 
     def phase(self, title: str) -> None:
         pass
@@ -82,3 +92,45 @@ async def test_a_missing_question_fails_with_a_reason():
     outcome = await _run(Host(), {})
     assert outcome.status != "completed"
     assert "question" in (outcome.error or "")
+
+
+@pytest.mark.asyncio
+async def test_the_second_round_checks_only_what_changed():
+    host = Host(verifier=[{"claim": 1, "problem": "不支撑"}], fixes=[{"index": 1, "text": "改后二", "sources": ["c"]}])
+    outcome = await _run(host, {"question": "q?"})
+    assert outcome.status == "completed", outcome.error
+    revised = host.prompts["Verify answer (revised)"]
+    assert "改后二" in revised and "初稿一" not in revised
+    assert [c["text"] for c in host.calls[-1][1]["claims"]] == ["初稿一", "改后二"]
+    assert host.opts["Verify answer"]["essential"] is True and host.opts["Verify answer"]["fallback"] == ["research-editor"]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_second_check_still_delivers_the_verified_unchanged_sentences():
+    host = Host(verifier=[{"claim": 1, "problem": "不支撑"}], fixes=[{"index": 1, "text": "改后二", "sources": ["c"]}],
+                second_verifier=None)
+    outcome = await _run(host, {"question": "q?"})
+    assert outcome.status == "completed", outcome.error
+    assert host.labels.count("Verify answer (revised)") == 2
+    final = host.calls[-1][1]
+    assert [c["text"] for c in final["claims"]] == ["初稿一"]
+    assert final["notes"]["unverified"] == ["改后二"]
+
+
+@pytest.mark.asyncio
+async def test_receipt_shape_errors_do_not_cost_another_dispatch():
+    host = Host(verifier=[{"claim": 7, "problem": "没有回答问题本身"}])
+    host.verifier_reply = None
+    outcome = await _run(host, {"question": "q?"})
+    assert outcome.status == "completed", outcome.error
+    assert host.labels.count("Verify answer") == 1
+    assert "没有回答问题本身" in host.prompts["Revise answer"]
+
+
+@pytest.mark.asyncio
+async def test_an_unchanged_failing_sentence_is_not_checked_again():
+    host = Host(verifier=[{"claim": 1, "problem": "不支撑"}], fixes=[])
+    outcome = await _run(host, {"question": "q?"})
+    assert outcome.status == "completed", outcome.error
+    assert "Verify answer (revised)" not in host.labels
+    assert host.calls[-1][1]["notes"]["unverified"] == ["初稿二"]

@@ -52,6 +52,7 @@ MAX_QUALITY_CHARS = 200_000
 MAX_STAGE_CHARS = 600_000
 _STAGE_KEY = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 _QID = re.compile(r"^q\d{10,16}$")
+_RUN_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 MAX_QUESTION_CHARS = 500
 MAX_ANSWER_CLAIMS = 12
 MAX_MEMO_CLAIMS = 40
@@ -197,6 +198,7 @@ async def run_research_action(
     thread_id: str,
     action: str,
     opts: dict[str, Any],
+    run_id: str | None = None,
 ) -> dict[str, Any]:
     if scope is None or source != "builtin":
         raise WorkflowUsageError(
@@ -409,7 +411,27 @@ async def run_research_action(
     if action == "prepare":
         result["repair"] = bool(scope.get("repair_thread_id"))
         result["base_judgments"] = scope.get("base_judgments") or []
+    if action in ("answer", "memo", "convert_memo") and run_id and _RUN_ID.match(run_id):
+        await _write_report(backend, root, run_id, action, opts, result)
     return result
+
+
+async def _write_report(backend: Any, root: str, run_id: str, action: str, opts: dict[str, Any], result: dict[str, Any]) -> None:
+    """reports/<run>.json: what a follow-up or memo run delivered, for the
+    server to report from without a model call. Best effort: the answer or
+    memo itself is already written."""
+    notes = opts.get("notes") if isinstance(opts.get("notes"), dict) else {}
+    unverified = [str(u)[:300] for u in (notes.get("unverified") or [])[:MAX_MEMO_CLAIMS]]
+    if action == "answer":
+        report = {"kind": "question", "qid": result.get("qid"), "markdown": str(result.get("markdown") or "")[:20_000],
+                  "unverified": unverified}
+    else:
+        report = {"kind": "memo", "file": result.get("file"), "title": result.get("title"),
+                  "numbers": result.get("numbers"), "converted": bool(result.get("converted")), "unverified": unverified}
+    try:
+        await _write(backend, f"{root}/reports/{run_id}.json", report)
+    except WorkflowHostError:
+        pass
 
 
 async def _write_memo(backend: Any, root: str, action: str, opts: dict[str, Any]) -> str | None:

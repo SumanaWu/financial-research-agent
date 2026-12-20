@@ -33,7 +33,10 @@ class Host:
             issues = self.verifier if "revised" not in opts["label"] else []
             return {"pass": not issues, "issues": issues}
         assert opts["agentType"] == "equity-analyst"
-        text = "修改后" if opts["label"] == "Revise memo" else "初稿"
+        if opts["label"] == "Revise memo":
+            return {"fixes": [{"index": 0, "section": "thesis", "text": "修改后一", "sources": ["a"]},
+                              {"index": 1, "section": "risks", "text": "修改后二", "sources": ["b"]}]}
+        text = "初稿"
         return {
             "status": "done",
             "title": "苹果投资备忘录",
@@ -133,7 +136,46 @@ def test_the_scripts_schemas_fit_the_dispatch_caps(folder):
 
 @pytest.mark.asyncio
 async def test_invalid_verifier_cannot_export_memo():
-    host = Host(verifier=[{"claim": 99, "problem": "index outside memo"}])
+    class Broken(Host):
+        async def agent(self, prompt, opts):
+            reply = await super().agent(prompt, opts)
+            return {"pass": False, "issues": []} if opts["agentType"] == "verifier" else reply
+
+    host = Broken()
     outcome = await _run(host, {"format": "pdf"})
     assert outcome.status != "completed"
+    assert host.labels.count("Verify memo") == 2
     assert all(action != "memo" for action, _ in host.calls)
+
+
+@pytest.mark.asyncio
+async def test_a_whole_memo_issue_goes_to_the_analyst_instead_of_failing_the_memo():
+    """The verifier is told claim may be null (a missing section); that is an
+    issue for the analyst, not an invalid receipt that fails the memo."""
+    host = Host(verifier=[{"claim": None, "problem": "缺少估值一节"}, {"claim": 99, "problem": "篇幅过长"}])
+    outcome = await _run(host, {"format": "pdf"})
+    assert outcome.status == "completed", outcome.error
+    assert host.labels.count("Verify memo") == 1
+    revise = host.prompts[host.labels.index("Revise memo")]
+    assert "缺少估值一节" in revise and "篇幅过长" in revise and "只交回改动" in revise
+
+
+@pytest.mark.asyncio
+async def test_a_failed_second_check_keeps_the_verified_sentences():
+    class SecondFails(Host):
+        async def agent(self, prompt, opts):
+            if opts["label"] == "Verify memo (revised)":
+                self.labels.append(opts["label"])
+                return None
+            if opts["label"] == "Revise memo":
+                self.labels.append(opts["label"])
+                return {"fixes": [{"index": 1, "text": "改后二", "sources": ["c"]}]}
+            return await super().agent(prompt, opts)
+
+    host = SecondFails(verifier=[{"claim": 1, "problem": "推断过度"}])
+    outcome = await _run(host, {"format": "docx"})
+    assert outcome.status == "completed", outcome.error
+    final = host.calls[-1][1]
+    assert [c["text"] for c in final["claims"]] == ["初稿一"]
+    assert final["claims"][0]["section"] == "thesis"
+    assert final["notes"]["unverified"] == ["改后二"]

@@ -87,7 +87,12 @@ def test_every_agent_type_a_workflow_dispatches_is_registered(name):
     from ptc_agent.agent.capabilities import SUBAGENT_CARDS
     from ptc_agent.agent.subagents.builtins import BUILTIN_SUBAGENTS
 
-    used = set(re.findall(r"agentType: '([\w-]+)'", _script(name)))
+    script = _script(name)
+    used = set(re.findall(r"(?:agentType: |roleOf\()'([\w-]+)'", script))
+    # Every stand-in a workflow names must be a real role too.
+    fallback = re.search(r"^const FALLBACK = (\{.*\})$", script, re.M)
+    if fallback:
+        used |= set(re.findall(r"'([\w-]+)'", fallback.group(1)))
     assert used, name
     assert used <= set(BUILTIN_SUBAGENTS), used - set(BUILTIN_SUBAGENTS)
     assert used <= set(SUBAGENT_CARDS), used - set(SUBAGENT_CARDS)

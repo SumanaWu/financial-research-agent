@@ -15,6 +15,7 @@ from ptc_agent.agent.middleware.background_subagent.registry import (
     BackgroundTaskRegistry,
 )
 from ptc_agent.agent.middleware.background_subagent.workflow.driver import (
+    BUILTIN_RESERVE,
     WorkflowDriver,
     WorkflowRunError,
     WorkflowRunSpec,
@@ -1498,10 +1499,49 @@ async def test_other_scripts_may_not_set_a_child_timeout() -> None:
 
 
 @pytest.mark.asyncio
-async def test_research_reserves_editor_and_final_verification_budget():
-    script = _script("return 1").replace("driver-test", "company-research")
-    driver, *_ = await _make_driver(script, source="builtin")
-    driver._dispatched = driver.spec.caps.max_dispatches_per_run - 4
-    assert await driver.agent("draft", {"agentType": "sec-analyst"}) is None
-    driver._dispatched += 2
-    assert await driver.agent("edit", {"agentType": "research-editor"}) is None
+async def test_shipped_workflows_keep_the_last_dispatches_for_essential_calls():
+    """The reserve follows opts.essential, whatever the workflow or label."""
+    for name in ("company-research", "research-memo"):
+        script = _script("return 1").replace("driver-test", name)
+        driver, *_ = await _make_driver(script, source="builtin")
+        driver._dispatched = driver.spec.caps.max_dispatches_per_run - BUILTIN_RESERVE
+        assert await driver.agent("draft", {"agentType": "general-purpose", "label": "Verify Executive summary"}) is None
+        driver._dispatched = driver.spec.caps.max_dispatches_per_run
+        assert await driver.agent("check", {"agentType": "general-purpose", "essential": True}) is None
+
+
+@pytest.mark.asyncio
+async def test_an_essential_dispatch_may_use_the_reserve():
+    driver, _, dispatcher, _ = await _make_driver(
+        _script("return await agent('check', { agentType: 'general-purpose', essential: true });"),
+        behaviors=[Immediate({"success": True, "result": "ok"})],
+        source="builtin",
+    )
+    driver._dispatched = driver.spec.caps.max_dispatches_per_run - 1
+    await driver.run()
+    assert len(dispatcher.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_switched_off_role_is_replaced_by_its_named_fallback():
+    driver, _, dispatcher, backend = await _make_driver(
+        _script("return await agent('edit', { agentType: 'research-editor', fallback: ['verifier', 'research'], label: 'Editor' });"),
+        behaviors=[Immediate({"success": True, "result": "edited"})],
+        source="builtin",
+    )
+    await driver.run()
+    assert dispatcher.calls[0]["subagent_type"] == "research"
+    ledger = json.loads(backend.writes[f"{driver.base_rel}/ledger.json"])
+    assert ledger["substitutions"] == [{"label": "Editor", "requested": "research-editor", "used": "research"}]
+
+
+@pytest.mark.asyncio
+async def test_shipped_workflows_retry_in_the_script_not_in_the_driver():
+    driver, _, dispatcher, _ = await _make_driver(
+        _script("return await agent('json', { schema: { type: 'number' } });"),
+        behaviors=[Immediate({"success": True, "result": "wrong"})],
+        source="builtin",
+    )
+    await driver.run()
+    assert len(dispatcher.calls) == 1
+

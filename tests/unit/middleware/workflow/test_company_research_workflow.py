@@ -66,7 +66,14 @@ class Host:
         if kind == "research-editor":
             return self.editor
         revising = label.startswith("Revise ")
-        name = label.removeprefix("Revise ")
+        reply = self.draft(label.removeprefix("Revise "), revising)
+        if revising and isinstance(reply, dict):
+            # A revision returns only its changes; this one rewrites every item.
+            key = next(k for k in ("claims", "judgments", "reviews") if k in reply)
+            return {"fixes": [{"index": i, **item} for i, item in enumerate(reply[key])]}
+        return reply
+
+    def draft(self, name: str, revising: bool) -> Any:
         if name == "Core judgments":
             return {"status": "done", "judgments": [{"statement": "Services grow faster.", "sources": ["a#mdna-p1"]}]}
         if name.startswith("Review"):
@@ -125,7 +132,7 @@ async def test_new_research_writes_checks_verifies_edits_and_seals() -> None:
     writers = [label for label in host.labels if host.opts[label]["agentType"] in WRITERS]
     assert sorted(writers) == ["Business", "Core judgments", "Financial trends", "Risks"]
     assert sorted(label for label in host.labels if label.startswith("Verify")) == [
-        "Verify Business", "Verify Core judgments", "Verify Executive summary", "Verify Financial trends", "Verify Risks",
+        "Verify Business", "Verify Core judgments", "Verify Financial trends", "Verify Risks", "Verify Summary and corrections",
     ]
     assert "Editor" in host.labels
     result = final(host)
@@ -165,7 +172,12 @@ async def test_problems_go_back_to_the_writer_and_what_still_fails_is_removed() 
     quality = result["quality"]
     assert quality["first_issues"] == 2 and quality["program_issues"] == 1 and quality["verifier_issues"] == 1
     assert sorted(quality["revised"]) == ["risks", "trends"]
-    assert quality["removed"] == [{"section": "risks", "text": "Risks two", "reason": "仍然不支撑"}]
+    # The trends claim the writer returned unchanged after it failed is removed
+    # without another check; the risks claim failed the second check.
+    assert quality["removed"] == [
+        {"section": "trends", "text": "Financial trends two", "reason": "修改稿没有改正这句"},
+        {"section": "risks", "text": "Risks two", "reason": "仍然不支撑"},
+    ]
 
 
 @pytest.mark.asyncio
@@ -437,16 +449,26 @@ async def test_a_judgment_without_a_checked_review_stays_as_it_was() -> None:
 @pytest.mark.asyncio
 async def test_independent_review_checks_use_local_indexes():
     base = [{"id": f"J{i}", "statement": f"Judgment {i}."} for i in range(1, 6)]
-    issue = [{"claim": 3, "problem": "wrong number"}]
-    host = Host(new(base_thread_id="base", base_judgments=base),
-                verifier_issues={"Review J1 J2 J3 J4": issue}, second_issues={"Review J1 J2 J3 J4": [{"claim": 0, "problem": "wrong number"}]})
+    issue = [{"claim": 2, "problem": "wrong number"}]
+
+    class FixJ3(Host):
+        async def agent(self, prompt, opts):
+            if opts["label"] == "Revise Review J1 J2 J3":
+                self.labels.append(opts["label"])
+                return {"fixes": [{"index": 2, "base_id": "J3", "verdict": "weaken", "reason": "J3 slowed (revised).",
+                                   "proposed_statement": "Slower.", "sources": ["q#mdna-p2"]}]}
+            return await super().agent(prompt, opts)
+
+    host = FixJ3(new(base_thread_id="base", base_judgments=base),
+                 verifier_issues={"Review J1 J2 J3": issue}, second_issues={"Review J1 J2 J3": [{"claim": 0, "problem": "wrong number"}]})
     await _run(host)
     result = final(host)
-    prompt = host.prompts["Verify Review J1 J2 J3 J4 (revised)"]
-    assert "J4 slowed." in prompt and "J1 slowed." not in prompt
-    assert result["quality"]["pending_reviews"] == ["J4"]
+    prompt = host.prompts["Verify Review J1 J2 J3 (revised)"]
+    assert "J3 slowed (revised)." in prompt and "J1 slowed." not in prompt
+    assert result["quality"]["pending_reviews"] == ["J3"]
     assert next(r for r in result["judgments"]["reviews"] if r["base_id"] == "J5")["verdict"] == "weaken"
-    assert all(len(opts["judgments"].get("reviews", [])) <= 4 for action, opts in host.calls if action == "check")
+    # Five judgments go 3 + 2, not 4 + 1: the largest batch sets the pace.
+    assert [label for label in host.labels if label.startswith("Review")] == ["Review J1 J2 J3", "Review J4 J5"]
 
 
 @pytest.mark.asyncio
@@ -467,9 +489,9 @@ async def test_no_verifier_receipt_quarantines_only_the_failed_unit():
 @pytest.mark.asyncio
 async def test_missing_batch_keeps_every_judgment():
     base = [{"id": f"J{i}", "statement": f"Judgment {i}."} for i in range(1, 6)]
-    host = Host(new(base_thread_id="base", base_judgments=base), fail_labels=("Review J5",))
+    host = Host(new(base_thread_id="base", base_judgments=base), fail_labels=("Review J4 J5",))
     await _run(host)
-    assert final(host)["quality"]["pending_reviews"] == ["J5"]
+    assert final(host)["quality"]["pending_reviews"] == ["J4", "J5"]
     assert len(final(host)["judgments"]["reviews"]) == 5
 
 
@@ -501,10 +523,10 @@ async def test_editor_cannot_certify_own_correction(accepted):
     editor = {"summary": [], "drop": [], "judgment_conflicts": [
         {"id": "J1", "reason": "wrong scope", "replacement": {"statement": "Correct scope", "sources": ["a"]}},
     ]}
-    failures = {} if accepted else {"Correction J1": [{"claim": 0, "problem": "still wrong"}]}
+    failures = {} if accepted else {"Summary and corrections": [{"claim": 0, "problem": "still wrong"}]}
     host = Correction(new(), editor=editor, verifier_issues=failures)
     await _run(host)
-    assert "Verify Correction J1" in host.labels
+    assert host.labels.count("Verify Summary and corrections") == 1
     assert final(host)["judgments"]["candidates"] == ([editor["judgment_conflicts"][0]["replacement"]] if accepted else [])
 
 
@@ -540,7 +562,7 @@ async def test_verbatim_summary_reuses_receipt_but_focus_and_new_sources_require
     editor = {"summary": [original, {**original, "sources": ["x"]}], "focus": [original],
               "drop": [], "judgment_conflicts": []}
     host = Host(new(focus="Growth"), editor=editor, verifier_issues={
-        "Executive summary": [{"claim": 0, "problem": "wrong evidence"}, {"claim": 1, "problem": "off topic"}],
+        "Summary and corrections": [{"claim": 0, "problem": "wrong evidence"}, {"claim": 1, "problem": "off topic"}],
     })
     await _run(host)
     result = final(host)
@@ -556,6 +578,108 @@ async def test_only_identical_retained_summary_skips_extra_verifier():
     editor = {"summary": [{"text": "Business", "sources": ["a#business-p1"]}], "drop": [], "judgment_conflicts": []}
     host = Host(new(), editor=editor)
     await _run(host)
-    assert "Verify Executive summary" not in host.labels
+    assert "Verify Summary and corrections" not in host.labels
     assert final(host)["analysis"]["summary"] == editor["summary"]
     assert any(a == "check" and o.get("unit") == "summary" for a, o in host.calls)
+
+
+@pytest.mark.asyncio
+async def test_a_summary_that_restates_its_basis_needs_no_verifier():
+    editor = {"summary": [
+        {"text": "概括：Business two", "sources": ["x"], "basis": ["business:1"]},
+        {"text": "Risks two", "sources": ["x"], "basis": ["risks:1"]},
+    ], "drop": [], "judgment_conflicts": []}
+    host = Host(new(), editor=editor)
+    await _run(host)
+    assert "Verify Summary and corrections" not in host.labels
+    assert [s["text"] for s in final(host)["analysis"]["summary"]] == ["概括：Business two", "Risks two"]
+    assert final(host)["quality"]["editor"]["restated"] == 2 and final(host)["quality"]["editor"]["post_checks"] == 0
+
+
+@pytest.mark.asyncio
+async def test_new_numbers_foreign_sources_or_dropped_basis_go_to_one_verifier():
+    editor = {"summary": [
+        {"text": "Business two 增长 12%", "sources": ["x"], "basis": ["business:1"]},  # a number the basis lacks
+        {"text": "Business two", "sources": ["a#business-p1"], "basis": ["business:1"]},  # a source the basis lacks
+        {"text": "Risks two", "sources": ["x"], "basis": ["risks:1"]},  # basis dropped below
+        {"text": "Trends", "sources": ["x"], "basis": ["trends:1"]},  # restates
+    ], "drop": [{"ref": "risks:1", "kind": "duplicate", "reason": "重复"}], "judgment_conflicts": []}
+    host = Host(new(), editor=editor, verifier_issues={"Summary and corrections": [{"claim": 0, "problem": "12% 无出处"}]})
+    await _run(host)
+    assert host.labels.count("Verify Summary and corrections") == 1
+    quality = final(host)["quality"]
+    assert quality["editor"]["checked_indexes"] == [0, 1, 2]
+    assert [s["text"] for s in final(host)["analysis"]["summary"]] == ["Business two", "Risks two", "Trends"]
+    assert quality["removed"] == [{"section": "summary", "text": "Business two 增长 12%", "reason": "12% 无出处"}]
+
+
+@pytest.mark.asyncio
+async def test_receipt_shape_errors_are_corrected_without_another_dispatch():
+    class Sloppy(Host):
+        async def agent(self, prompt, opts):
+            reply = await super().agent(prompt, opts)
+            if opts["label"] == "Verify Business":
+                return {"pass": True, "issues": [{"claim": 1, "problem": "段落不支撑"}]}  # pass disagrees
+            if opts["label"] == "Verify Risks":
+                return {"pass": False, "issues": [{"claim": 9, "problem": "整段缺少现金流"}, {"claim": 0, "problem": ""}]}
+            return reply
+
+    host = Sloppy(new(), editor={"summary": [], "drop": [], "judgment_conflicts": []})
+    await _run(host)
+    assert host.labels.count("Verify Business") == 1 and host.labels.count("Verify Risks") == 1
+    assert "Revise Business" in host.labels and "Revise Risks" in host.labels
+    assert "整段缺少现金流" in host.prompts["Revise Risks"]
+
+
+@pytest.mark.asyncio
+async def test_program_corrected_citations_skip_the_revision():
+    class Fixing(Host):
+        async def research(self, action, opts):
+            reply = await super().research(action, opts)
+            if action == "check" and opts.get("unit") == "trends":
+                reply["sections"]["trends"] = {"issues": [], "fixes": [{"claim": 1, "sources": ["acc:Revenues:2024-09-28"], "replaced": {"x": "acc:Revenues:2024-09-28"}}]}
+            return reply
+
+    host = Fixing(new(), editor={"summary": [], "drop": [], "judgment_conflicts": []})
+    await _run(host)
+    assert "Revise Financial trends" not in host.labels
+    result = final(host)
+    assert result["analysis"]["trends"][1]["sources"] == ["acc:Revenues:2024-09-28"]
+    assert result["quality"]["autofixed"] == [{"section": "trends", "replaced": {"x": "acc:Revenues:2024-09-28"}}]
+    assert "acc:Revenues:2024-09-28" in host.prompts["Verify Financial trends"]
+
+
+@pytest.mark.asyncio
+async def test_a_revision_returns_only_its_changes():
+    class Patch(Host):
+        async def agent(self, prompt, opts):
+            if opts["label"] == "Revise Risks":
+                self.labels.append(opts["label"])
+                self.prompts[opts["label"]] = prompt
+                self.opts[opts["label"]] = opts
+                return {"fixes": [{"index": 1, "drop": True}, {"index": None, "text": "现金流风险", "sources": ["a#risk-p2"]}, {"index": 7, "text": "bad index"}]}
+            return await super().agent(prompt, opts)
+
+    host = Patch(new(), verifier_issues={"Risks": [{"claim": 1, "problem": "不支撑"}, {"claim": None, "problem": "没有覆盖：现金流"}]},
+                 editor={"summary": [], "drop": [], "judgments_conflicts": [], "judgment_conflicts": []})
+    await _run(host)
+    assert "只交回改动" in host.prompts["Revise Risks"] and host.opts["Revise Risks"]["schema"]["required"] == ["fixes"]
+    result = final(host)
+    # The entry with an index past the draft and no sources is not a claim: ignored.
+    assert [c["text"] for c in result["analysis"]["risks"]] == ["Risks", "现金流风险"]
+    assert result["quality"]["withdrawn"] == [{"section": "risks", "text": "Risks two"}]
+    assert result["quality"]["removed"] == []
+    # Only the added and the changed claims are checked again; "Risks" passed and did not change.
+    revised = host.prompts["Verify Risks (revised)"]
+    assert '"text":"Risks",' not in revised and "现金流风险" in revised
+
+
+@pytest.mark.asyncio
+async def test_roles_name_their_stand_ins_and_the_editor_is_essential():
+    host = Host(new(sections=["business", "valuation"]), editor={"summary": [], "drop": [], "judgment_conflicts": []})
+    await _run(host)
+    assert host.opts["Business"]["fallback"] == ["equity-analyst"]
+    assert host.opts["Valuation"]["fallback"] == ["sec-analyst"]
+    assert host.opts["Verify Business"]["fallback"] == ["research-editor"]
+    assert host.opts["Editor"]["fallback"] == ["verifier"] and host.opts["Editor"]["essential"] is True
+    assert "essential" not in host.opts["Business"]

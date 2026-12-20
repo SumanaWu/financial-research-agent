@@ -60,6 +60,9 @@ _RECORD_ERROR_BYTES = 4000
 # reads its usage. Generous for an already-cancelled task, and the cost of
 # overrunning it is a token count, never a stuck run.
 _CANCEL_SETTLE_TIMEOUT = 5.0
+# Dispatches a shipped workflow's ordinary calls leave for its essential ones:
+# two editor attempts and two attempts of the check after it.
+BUILTIN_RESERVE = 4
 
 
 def run_dir(short_thread_id: str, run_task_id: str) -> str:
@@ -277,6 +280,8 @@ class WorkflowDriver:
         self._usage: dict[str, dict[str, Any]] = {}
         # One row per finished child, written as the run ledger at the end.
         self._ledger: list[dict[str, Any]] = []
+        # Roles a shipped workflow asked for that were off, and who stood in.
+        self._substitutions: list[dict[str, str]] = []
         self._started_at: float | None = None
         # Children that have announced themselves but not yet reported a
         # terminal frame, keyed by seq. A stop unwinds their coroutines only
@@ -519,6 +524,7 @@ class WorkflowDriver:
                 thread_id=self.spec.thread_id,
                 action=action,
                 opts=opts,
+                run_id=self.wf_task_id,
             )
         except WorkflowHostError:
             self._emitter.log(f"[research] {action} failed")
@@ -534,17 +540,18 @@ class WorkflowDriver:
 
     async def agent(self, prompt: str, opts: dict[str, Any]) -> Any:
         """Dispatch one subagent for the JavaScript ``agent()`` helper."""
-        # Ahead of validation so a run at its cap says so, whatever else is
-        # wrong with the call.
-        research = self.spec.source == "builtin" and self.spec.meta.name == "company-research"
-        if research:
-            # Keep two editor attempts and two summary checks available.
+        # Shipped workflows retry in the script and mark what must not be
+        # crowded out; neither rule depends on a workflow's name or a label.
+        builtin = self.spec.source == "builtin"
+        if builtin:
+            opts = self._resolve_role(opts)
+            # Ordinary dispatches leave the last few for essential ones (the
+            # editor, the checks after it, a follow-up's or memo's verifier).
             remaining = self.spec.caps.max_dispatches_per_run - self._dispatched
-            role = opts.get("agentType")
-            summary = role == "verifier" and str(opts.get("label", "")).startswith("Verify Executive summary")
-            reserve = 0 if summary else 2 if role == "research-editor" else 4
+            reserve = 0 if opts.get("essential") is True else BUILTIN_RESERVE
             if remaining <= reserve:
                 return None
+            opts = {k: v for k, v in opts.items() if k not in ("fallback", "essential")}
         if self._cap_reached():
             raise WorkflowHostError(
                 "Run dispatch cap max_dispatches_per_run="
@@ -587,9 +594,9 @@ class WorkflowDriver:
             return child.content if child.status == "ok" else None
         if child.schema_valid:
             return child.parsed
-        # The research workflow already retries once. Repeating that retry
-        # here can turn one malformed response into four paid dispatches.
-        if research or child.status != "invalid_schema":
+        # Shipped workflows already retry once in the script. Repeating that
+        # retry here turned one malformed response into four paid dispatches.
+        if builtin or child.status != "invalid_schema":
             return None
 
         if self._cap_reached():
@@ -614,6 +621,26 @@ class WorkflowDriver:
             schema=schema,
         )
         return retry.parsed if retry.schema_valid else None
+
+    def _resolve_role(self, opts: dict[str, Any]) -> dict[str, Any]:
+        """The first available role of ``agentType`` then ``opts.fallback``.
+
+        An operator can switch a built-in role off in ``subagents.enabled``;
+        a shipped workflow names who stands in (never the writer for its own
+        verifier) instead of failing the dispatch as an unknown type. The
+        substitution is logged and kept on the run ledger.
+        """
+        fallback = opts.get("fallback")
+        wanted = opts.get("agentType")
+        known = self.spec.dispatcher.subagent_types
+        if not isinstance(fallback, list) or wanted is None or wanted in known:
+            return opts
+        for role in fallback:
+            if isinstance(role, str) and role in known:
+                self._substitutions.append({"label": str(opts.get("label") or ""), "requested": wanted, "used": role})
+                self._emitter.log(f"[roles] {wanted} unavailable, {role} stands in")
+                return {**opts, "agentType": role}
+        return opts
 
     async def _dispatch_child(
         self,
@@ -894,6 +921,8 @@ class WorkflowDriver:
         """
         duration = round(time.time() - self._started_at, 1) if self._started_at is not None else None
         ledger = run_ledger(self._ledger, run_id=self.wf_task_id, workflow=self.spec.meta.name, status=status, duration_s=duration)
+        if self._substitutions:
+            ledger["substitutions"] = list(self._substitutions)
         await self._emitter.emit(
             "run_completed",
             terminal=True,

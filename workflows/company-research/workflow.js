@@ -50,8 +50,20 @@ const EDIT = {
   required: ['summary', 'drop', 'judgment_conflicts'],
 }
 
+// A revision returns only what it changes; claims it does not list stay as they were.
+const FIXES = {
+  type: 'object',
+  properties: { fixes: { type: 'array', maxItems: 20, items: { type: 'object' } } },
+  required: ['fixes'],
+}
+
 // Timeouts per kind of work (seconds); a child that times out or fails is sent once more.
 const TIMEOUT = { write: 300, verify: 180, edit: 240 }
+
+// Who stands in when an operator switched a role off (subagents.enabled).
+// A writer never stands in for the verifier: no one checks their own work.
+const FALLBACK = { 'sec-analyst': ['equity-analyst'], 'valuation-analyst': ['sec-analyst'], verifier: ['research-editor'], 'research-editor': ['verifier'] }
+const roleOf = (agentType, opts) => ({ agentType, fallback: FALLBACK[agentType] || [], ...opts })
 
 const TASKS = {
   business: { label: 'Business', ask: 'Describe what the company does: segments, products and services, customers, geography and business model, as the latest annual filing states them. 4-8 claims.' },
@@ -123,12 +135,15 @@ if (!reviewing || baseJudgments.length === 0) {
     write: () => `${common}\n${brief}\n${envelope('State the 3-5 core investment-research judgments the evidence supports about this company — durable claims about business quality, growth, profitability, cash generation or risk that a later filing could confirm or contradict. Each is one sentence, specific and testable.' + (prepared.focus ? ' At least one judgment answers the research focus.' : ''), '{"status", "judgments": [{"statement", "sources"}], "open_questions"}', '每条判断可被后续财报检验，有引用')}\n${CITE}\nReturn {"status": "done", "judgments": [{"statement": "...", "sources": ["..."]}], "open_questions": []}.`,
   })
 }
-// Reviews in batches of up to four judgments, each with its own brief.
+// Reviews in batches of up to four judgments, each with its own brief. As few
+// batches as four per batch needs, but even: the largest batch sets the pace,
+// so five judgments go 3 + 2, not 4 + 1.
 const reviewTargets = reviewing ? baseJudgments : []
+const perBatch = Math.ceil(reviewTargets.length / Math.max(1, Math.ceil(reviewTargets.length / 4))) || 4
 let batchId = 0
 for (let i = 0; i < reviewTargets.length;) {
   const batch = [], briefs = [], seen = new Set()
-  while (batch.length < 4 && i < reviewTargets.length) {
+  while (batch.length < perBatch && i < reviewTargets.length) {
     const judgment = reviewTargets[i]
     const brief = await briefOf(`review-${judgment.id}`)
     // Keep each paragraph or multi-line table intact. Later briefs retain
@@ -173,7 +188,7 @@ const withExtra = (unit, extra) => {
   unit.brief = `${unit.brief}\n${extra}`
 }
 for (const unit of units) {
-  unit.q = { program: 0, verifier: 0, revised: false, removed: [], unchecked: [], uncovered: [] }
+  unit.q = { program: 0, verifier: 0, revised: false, removed: [], unchecked: [], uncovered: [], autofixed: [] }
   const finished = await stageOf(`done-${unit.key}`)
   const drafted = finished ? null : await stageOf(`draft-${unit.key}`)
   const stage = finished || drafted
@@ -201,18 +216,29 @@ const payload = () => {
   return { analysis, judgments }
 }
 const numbered = (unit) => (unit.items || []).map((item, i) => `${i}. ${JSON.stringify(item)}`).join('\n')
-const verify = (unit, issues, round) => twice(async () => {
+// A receipt's small shape errors are corrected here instead of paying for
+// another dispatch: pass follows the issue list, an issue that names no claim
+// of this draft is a whole-part issue (claim null), an issue without a
+// problem is dropped. Only a reply without an issue list, or a fail that
+// names no usable issue, is invalid and sent once more.
+const receiptOf = (reply, count) => {
+  if (!reply || !Array.isArray(reply.issues)) return null
+  const issues = reply.issues
+    .filter(x => x && typeof x === 'object' && String(x.problem || '').trim())
+    .map(x => ({ ...x, claim: Number.isInteger(x.claim) && x.claim >= 0 && x.claim < count ? x.claim : null }))
+  if (reply.pass === false && !issues.length) return null
+  return { pass: issues.length === 0, issues }
+}
+const verify = (unit, issues, round, extra = {}) => twice(async () => {
   const reply = await agent(
   `${common}\n${unit.brief}\n${envelope(
     `Check the draft "${unit.label}" below claim by claim: does each cited paragraph or value really support the sentence; does any sentence go beyond the evidence (causes, forecasts, comparisons without a source); does any number disagree with the briefs? The program has already found the problems listed; confirm or add to them.`,
     '{"pass", "issues": [{"claim": <index>, "problem", "fix"}]}',
     '只核事实和引用，不评价文笔；每个问题都写出依据',
   )}\nThe two briefs above are the evidence the writer had.\n## 草稿（第 ${round} 稿）\n${numbered(unit)}\n## 程序发现的问题\n${JSON.stringify(issues)}\nReturn {"pass": true|false, "issues": [{"claim": 0, "problem": "...", "fix": "..."}]}.`,
-  { agentType: 'verifier', label: `Verify ${unit.label}${round > 1 ? ' (revised)' : ''}`, schema: VERDICT, timeout: TIMEOUT.verify },
+  roleOf('verifier', { label: `Verify ${unit.label}${round > 1 ? ' (revised)' : ''}`, schema: VERDICT, timeout: TIMEOUT.verify, ...extra }),
   ).catch(() => null)
-  if (!reply || !Array.isArray(reply.issues) || reply.pass !== (reply.issues.length === 0)) return null
-  if (reply.issues.some(x => !x || !Number.isInteger(x.claim) || x.claim < 0 || x.claim >= unit.items.length || !String(x.problem || '').trim())) return null
-  return reply
+  return receiptOf(reply, unit.items.length)
 })
 // Every earlier judgment a batch was given gets a verdict: one whose review was
 // not returned, or was removed by the checks, stays as it was ("insufficient",
@@ -248,7 +274,7 @@ const supplement = async (unit, draft) => {
   withExtra(unit, extra.text)
   const again = await agent(
     `${unit.write()}\n## 你上一稿说缺少\n${JSON.stringify(needs)}\nThe supplement above is what the research folder holds for that. Write the part again, complete, using it; whatever is still missing goes in open_questions.`,
-    { agentType: unit.agentType, label: `${unit.label} (supplemented)`, schema: schemaOf[unit.kind], timeout: TIMEOUT.write },
+    roleOf(unit.agentType, { label: `${unit.label} (supplemented)`, schema: schemaOf[unit.kind], timeout: TIMEOUT.write }),
   ).catch(() => null)
   const items = itemsOf(unit, again)
   if (items) {
@@ -256,6 +282,34 @@ const supplement = async (unit, draft) => {
     unit.open = [...(again.open_questions || []), ...(again.needs || [])]
   }
   unit.supplement = { section: unit.key, needs, paragraphs: extra.paragraphs, rewritten: Boolean(items) }
+}
+// A revision lists only its changes: {index, ...corrected item} replaces a
+// claim, {index, drop: true} deletes one, {index: null, ...item} adds what a
+// whole-part problem says is missing. Everything not listed stays as it was.
+const FIELDS = {
+  claims: '"text", "sources"',
+  judgments: '"statement", "sources"',
+  reviews: '"base_id", "verdict", "reason", "proposed_statement", "sources"',
+}
+const REVISE = (fields) => `## 修改任务（以此为准：只交回改动，不要重交整稿）\nFix exactly what the problems above name, under the same rules. Return {"fixes": [...]}, one entry per change:\n- {"index": n, ${fields}} replaces claim n with its corrected version;\n- {"index": n, "drop": true} deletes claim n when the evidence cannot support it;\n- {"index": null, ${fields}} adds what a problem without a claim number says is missing.\nClaims you do not list stay exactly as they are.`
+const applyFixes = (unit, reply) => {
+  if (!reply || !Array.isArray(reply.fixes)) return null
+  const items = unit.items.slice(), dropped = new Set(), added = []
+  for (const fix of reply.fixes) {
+    if (!fix || typeof fix !== 'object') continue
+    const { index, drop, ...item } = fix
+    const at = Number.isInteger(index) && index >= 0 && index < items.length ? index : null
+    if (drop === true) { if (at !== null) dropped.add(at); continue }
+    if (typeof item[unit.field] !== 'string' || !item[unit.field].trim() || !Array.isArray(item.sources)) continue
+    if (at !== null) items[at] = unit.kind === 'reviews' ? { ...item, base_id: items[at].base_id } : item
+    else if (unit.kind !== 'reviews' || ((unit.targets || []).includes(item.base_id) &&
+      !items.concat(added).some(r => r.base_id === item.base_id))) added.push(item)
+  }
+  // The writer's own deletions are not failures: the delivered part is still
+  // fully checked. They are listed apart from what the checks removed.
+  unit.q.withdrawn = [...(unit.q.withdrawn || []), ...[...dropped].map(i => ({ section: unit.key,
+    ...(items[i].base_id ? { base_id: items[i].base_id } : {}), text: String(items[i][unit.field] || '').slice(0, 200) }))]
+  return items.filter((_, i) => !dropped.has(i)).concat(added)
 }
 const reuse = prepared.reuse || {}
 const processUnit = async (unit) => {
@@ -267,7 +321,7 @@ const processUnit = async (unit) => {
   if (!unit.items) {
     const draft = await timed(unit.key, () => twice(async () => {
       try {
-        return await agent(unit.write(), { agentType: unit.agentType, label: unit.label, schema: schemaOf[unit.kind], timeout: TIMEOUT.write })
+        return await agent(unit.write(), roleOf(unit.agentType, { label: unit.label, schema: schemaOf[unit.kind], timeout: TIMEOUT.write }))
       } catch (e) {
         if (unit.agentType !== 'sec-analyst') {
           log(`${unit.key}: specialist unavailable, retry with sec-analyst`)
@@ -292,7 +346,9 @@ const processUnit = async (unit) => {
   }
   normalize()
   unit.q.original = unit.items.length
-  const accepted = new Map()
+  // Receipts are reused by content: a claim that passed the first round and
+  // comes back word for word, with the same sources, is not checked again.
+  const accepted = new Set(), failedBefore = new Set()
   const check = async (round) => {
     const kind = unit.kind === 'judgments' ? 'candidates' : unit.kind
     const section = kind === 'claims'
@@ -301,6 +357,15 @@ const processUnit = async (unit) => {
       judgments: section ? {} : { [kind]: unit.items },
     })
     const result = section ? report.sections[unit.key] : report.judgments[kind]
+    // A citation the program could correct itself (a fact ID of the wrong
+    // period whose numbers match the real one) is corrected before anyone
+    // reads the draft; its issues are already gone from the report.
+    for (const fix of (result && result.fixes) || []) {
+      const item = unit.items[fix.claim]
+      if (!item) continue
+      unit.items[fix.claim] = { ...item, sources: fix.sources }
+      unit.q.autofixed.push({ section: unit.key, ...(item.base_id ? { base_id: item.base_id } : {}), replaced: fix.replaced })
+    }
     const issues = (result && result.issues) || []
     for (const [claim, item] of unit.items.entries()) {
       const invalidReview = unit.kind === 'reviews' && (
@@ -311,11 +376,17 @@ const processUnit = async (unit) => {
         issues.push({ claim, problem: '引用或判断格式错误，请检查 verdict 并逐项列出来源 ID' })
       }
     }
-    // Only reuse a positive receipt from this unit, at the same index and
-    // with byte-identical wording, verdict and evidence. The program and
-    // the editor still see the complete section.
-    const indexes = unit.items.map((_, i) => i).filter(i =>
-      accepted.get(i) !== JSON.stringify(unit.items[i]) || issues.some(x => x.claim === i))
+    // In the second round a claim the program still rejects, or one the
+    // writer returned unchanged after it failed, is removed anyway: the
+    // verifier reads only the changed claims that could still be kept.
+    if (round > 1) {
+      unit.items.forEach((item, i) => {
+        if (failedBefore.has(JSON.stringify(item)) && !issues.some(x => x.claim === i)) issues.push({ claim: i, problem: '修改稿没有改正这句' })
+      })
+    }
+    const indexes = unit.items.map((_, i) => i).filter(i => round > 1
+      ? !accepted.has(JSON.stringify(unit.items[i])) && !issues.some(x => x.claim === i)
+      : true)
     const subset = { ...unit, items: indexes.map(i => unit.items[i]) }
     const local = issues.map(x => x.claim == null ? x : { ...x, claim: indexes.indexOf(x.claim) })
     const receipt = indexes.length ? await verify(subset, local, round) : { issues: [] }
@@ -327,14 +398,12 @@ const processUnit = async (unit) => {
       unit.items = unit.items.filter((_, i) => !rejected.includes(i))
       return []
     }
-    const rejected = receipt.issues.map(x => ({ ...x, claim: indexes[x.claim] }))
+    const rejected = receipt.issues.map(x => ({ ...x, claim: x.claim == null ? null : indexes[x.claim] }))
     if (round === 1) {
       unit.q.program = issues.length
       unit.q.verifier = receipt.issues.length
       const failures = new Set(issues.concat(rejected).map(x => x.claim))
-      unit.items.forEach((item, i) => {
-        if (!failures.has(i)) accepted.set(i, JSON.stringify(item))
-      })
+      unit.items.forEach((item, i) => (failures.has(i) ? failedBefore : accepted).add(JSON.stringify(item)))
     }
     return issues.concat(rejected)
   }
@@ -346,13 +415,14 @@ const processUnit = async (unit) => {
     }
   }
   if (issues.length) {
+    // The writer gets the whole draft for context but returns only its
+    // changes: one sentence in ten wrong no longer means ten rewritten.
     const revised = await twice(() => agent(
-      `${unit.write()}\n## 你的上一稿\n${numbered(unit)}\n## 核对发现的问题（程序和核验员）\n${JSON.stringify(issues)}\nRevise the draft: correct each issue, keep supported claims unchanged. Return complete JSON.`,
-      { agentType: unit.agentType, label: `Revise ${unit.label}`, schema: schemaOf[unit.kind], timeout: TIMEOUT.write },
-    ).catch(() => null))
-    const items = itemsOf(unit, revised)
-    if (items) { unit.items = items; normalize(); unit.q.revised = true }
-    const failing = items && items.length ? await check(2) : issues
+      `${unit.write()}\n## 你的上一稿\n${numbered(unit)}\n## 核对发现的问题（程序和核验员）\n${JSON.stringify(issues)}\n${REVISE(FIELDS[unit.kind])}`,
+      roleOf(unit.agentType, { label: `Revise ${unit.label}`, schema: FIXES, timeout: TIMEOUT.write }),
+    ).catch(() => null).then(reply => applyFixes(unit, reply)))
+    if (revised) { unit.items = revised; normalize(); unit.q.revised = true }
+    const failing = revised && revised.length ? await check(2) : issues
     unit.q.uncovered = failing.filter(x => x.claim === null).map(x => x.problem)
     unit.items = unit.items.filter((item, index) => {
       const bad = failing.filter(x => x.claim === index)
@@ -374,6 +444,8 @@ const quality = {
     reason: u.restored ? '恢复' : u.key === 'business' ? (reuse.reason || "重新分析") : '适用分析' })),
   fingerprint: prepared.fingerprint || null,
   supplemented: units.filter((u) => u.supplement).map((u) => u.supplement),
+  autofixed: units.flatMap((u) => u.q.autofixed || []),
+  withdrawn: units.flatMap((u) => u.q.withdrawn || []),
   program_issues: units.reduce((n, u) => n + u.q.program, 0),
   verifier_issues: units.reduce((n, u) => n + u.q.verifier, 0),
   revised: units.filter((u) => u.q.revised).map((u) => u.key),
@@ -396,16 +468,23 @@ const prior = units.every(u => u.finished) ? await stageOf('editor') : null
 const editorStage = prior && prior.listing === listing ? prior : null
 const edited = editorStage ? editorStage.edited : await twice(() => agent(
   `${common}\n${envelope(
-    'Read the whole research below as its editor. (1) List sentences that repeat another (keep the better-sourced one) and sentences that contradict another (keep the one the evidence supports better) in drop with kind "duplicate" or "conflict", by their ref such as "trends:3". (2) List core judgments (J1...) or reviews (by base_id) that the analysis does not support or contradicts, in judgment_conflicts. When a narrow correction is possible, include replacement with the corrected statement and sources (for reviews: verdict, reason, proposed_statement, sources). Do not invent evidence. (3) Write a 3-5 sentence executive summary that only restates what the analysis and judgments already say, each sentence citing the same source IDs that the claims it rests on cite. Prefer a concise standalone claim copied exactly, including its sources in order, where this reads naturally.' + (prepared.focus ? ` (4) In focus, answer the research focus "${prepared.focus}" in one or two cited sentences, from the analysis only.` : ''),
-    '{"summary": [{"text", "sources"}], "focus": [{"text", "sources"}], "drop": [{"ref", "kind", "reason"}], "judgment_conflicts": [{"id", "reason"}]}',
+    'Read the whole research below as its editor. (1) List sentences that repeat another (keep the better-sourced one) and sentences that contradict another (keep the one the evidence supports better) in drop with kind "duplicate" or "conflict", by their ref such as "trends:3". (2) List core judgments (J1...) or reviews (by base_id) that the analysis does not support or contradicts, in judgment_conflicts. When a narrow correction is possible, include replacement with the corrected statement and sources (for reviews: verdict, reason, proposed_statement, sources). Do not invent evidence. (3) Write a 3-5 sentence executive summary that only restates what the analysis and judgments already say. For each sentence give basis: the refs of the claims or judgments it restates (such as "trends:3" or "J2", never one you drop); cite only the source IDs those claims cite, and write every number exactly as they write it. A sentence that keeps to this is accepted by the program without another check.' + (prepared.focus ? ` (4) In focus, answer the research focus "${prepared.focus}" in one or two cited sentences, from the analysis only, each with its basis.` : ''),
+    '{"summary": [{"text", "sources", "basis"}], "focus": [{"text", "sources", "basis"}], "drop": [{"ref", "kind", "reason"}], "judgment_conflicts": [{"id", "reason"}]}',
     '摘要不引入新事实；删除建议必须说明理由',
   )}\n## 全文\n${listing}\n${CITE}`,
-  { agentType: 'research-editor', label: 'Editor', schema: EDIT, timeout: TIMEOUT.edit },
+  roleOf('research-editor', { label: 'Editor', schema: EDIT, timeout: TIMEOUT.edit, essential: true }),
 ).catch(() => null))
 
 const analysis = finalDraft.analysis
 const editor = { drop: [], judgment_conflicts: [], ran: Boolean(edited) }
 if (edited) {
+  // What the editor read, by the refs it uses, before anything is dropped.
+  const rowsOf = new Map()
+  for (const [section, claims] of Object.entries(analysis)) claims.forEach((c, i) => rowsOf.set(`${section}:${i}`, c))
+  finalDraft.judgments.candidates.forEach((j, i) => rowsOf.set(`J${i + 1}`, { text: j.statement, sources: j.sources }))
+  for (const r of finalDraft.judgments.reviews) {
+    rowsOf.set(r.base_id, { text: [r.reason, r.proposed_statement].filter(Boolean).join(' '), sources: r.sources || [] })
+  }
   const dropRefs = new Set()
   for (const item of edited.drop || []) {
     const [section, index] = String(item.ref || '').split(':')
@@ -436,19 +515,97 @@ if (edited) {
     corrections.push({ id, item, rows, index, kind, unit, reason: conflict.reason })
   }
   editor.corrected = []
-  await parallel(corrections.map(({ id, item, rows, index, kind, unit, reason }) => async () => {
-    const check = await research('check', { unit: 'correction' + id, judgments: { [kind]: [item] } })
-    const result = check.judgments[kind]
-    if (!result || result.issues.length) return
-    const brief = unit.brief + '\nResolve this conflict: ' + reason + '\nRetained analysis:\n' + JSON.stringify(analysis)
-    const receipt = await verify({ label: 'Correction ' + id, brief, items: [item] }, [], 1)
-    if (receipt && receipt.pass) {
-      rows[index] = item
-      conflicts.delete(id)
-      editor.corrected.push(id)
+  // The program checks each proposed correction first; one it rejects is
+  // never sent on. The editor cannot certify its own replacement.
+  const proposed = (await parallel(corrections.map((c) => async () => {
+    const check = await research('check', { unit: 'correction' + c.id, judgments: { [c.kind]: [c.item] } })
+    const result = check.judgments[c.kind]
+    if (!result || result.issues.length) return null
+    for (const fix of result.fixes || []) c.item = { ...c.item, sources: fix.sources }
+    return c
+  }))).filter(Boolean)
+
+  // The summary: a sentence whose basis claims are all still in the final
+  // text, whose numbers each appear in them and whose sources are theirs
+  // restates checked text, and the program accepts it. The focus answer
+  // (it must also answer the question), the corrections and every other
+  // sentence go to one verifier together: at most one check after the editor.
+  let items = [], n = 0, programIssues = [], section = null
+  const numbersIn = (text) => (String(text || '').match(/\d[\d,]*(?:\.\d+)?/g) || []).map(x => x.replace(/,/g, ''))
+  // The basis the editor named, or else a retained claim copied word for word.
+  const basisOf = (item) => {
+    const same = (row) => row.text === item.text && JSON.stringify(row.sources) === JSON.stringify(item.sources)
+    const refs = Array.isArray(item.basis) && item.basis.length ? item.basis.map(String)
+      : [...rowsOf.keys()].filter(ref => same(rowsOf.get(ref))).slice(0, 1)
+    const rows = refs.map(ref => (dropRefs.has(ref) || conflicts.has(ref)) ? null : rowsOf.get(ref))
+    return refs.length && rows.every(Boolean) ? rows : null
+  }
+  const restates = (item) => {
+    const rows = basisOf(item)
+    if (!rows) return false
+    const sources = new Set(rows.flatMap(r => r.sources || []))
+    const numbers = new Set(rows.flatMap(r => numbersIn(r.text)))
+    return item.sources.length > 0 && item.sources.every(s => sources.has(s)) && numbersIn(item.text).every(x => numbers.has(x))
+  }
+  if (!editorStage && ((edited.summary || []).length || (edited.focus || []).length)) {
+    items = [...(edited.summary || []), ...(edited.focus || [])]
+      .map(item => validCitations(item) ? item : { ...item, sources: [] })
+    n = (edited.summary || []).length
+    const program = await research('check', { unit: 'summary', analysis: { summary: items } })
+    section = program.sections && program.sections.summary
+    for (const fix of (section && section.fixes) || []) {
+      if (items[fix.claim]) items[fix.claim] = { ...items[fix.claim], sources: fix.sources }
     }
-  }))
+    programIssues = (section && section.issues) || []
+  }
+  const failed = (i) => programIssues.some(x => x.claim === i) || !items[i].sources.length || (prepared.fingerprint && !section)
+  const restated = items.map((item, i) => i < n && !failed(i) && restates(item))
+  const pending = items.map((_, i) => i).filter(i => !failed(i) && !restated[i])
+  const toCheck = [
+    ...proposed.map(c => ({ ...c.item, check: `Replacement for ${c.id}. The editor found: ${c.reason}` })),
+    ...pending.map(i => ({ ...items[i], check: i < n ? 'Executive summary sentence: may only restate its basis claims.' : `Answer to the research focus "${prepared.focus}": must answer it and only restate its basis claims.` })),
+  ]
+  let receipt = { issues: [] }
+  if (toCheck.length) {
+    const briefs = [...new Set(proposed.map(c => c.unit.brief))]
+    const unit = {
+      label: 'Summary and corrections', items: toCheck,
+      brief: [...briefs, '## 定稿正文（摘要和研究重点回答只能转述这里的内容）', listing].join('\n'),
+    }
+    receipt = await verify(unit, [], 1, { essential: true })
+  }
+  editor.post_checks = toCheck.length ? 1 : 0
+  editor.restated = restated.filter(Boolean).length
+  editor.checked_indexes = pending
+  const bad = new Set()
+  if (receipt) {
+    for (const x of receipt.issues) bad.add(x.claim)
+  } else {
+    toCheck.forEach((_, i) => bad.add(i))
+  }
+  const wholeFailed = bad.has(null)
+  proposed.forEach((c, i) => {
+    if (bad.has(i) || wholeFailed) return
+    c.rows[c.index] = c.item
+    conflicts.delete(c.id)
+    editor.corrected.push(c.id)
+  })
   editor.corrected.sort()
+  const reasonOf = (k) => receipt
+    ? receipt.issues.filter(x => x.claim === k || x.claim === null).map(x => x.problem).join('；')
+    : '核验员未返回有效回执'
+  const rejected = new Map()
+  items.forEach((_, i) => {
+    if (failed(i)) {
+      rejected.set(i, programIssues.filter(x => x.claim === i).map(x => x.problem).join('；') || '缺少引用或程序回执')
+      return
+    }
+    const k = pending.indexOf(i)
+    if (k >= 0 && (bad.has(proposed.length + k) || wholeFailed)) rejected.set(i, reasonOf(proposed.length + k))
+  })
+  for (const [i, reason] of rejected) {
+    quality.removed.push({ section: i < n ? 'summary' : 'focus', text: String(items[i].text).slice(0, 200), reason })
+  }
   finalDraft.judgments.candidates = finalDraft.judgments.candidates.filter((_, i) => {
     if (!conflicts.has('J' + (i + 1))) return true
     if (!quality.unchecked.includes('judgments')) quality.unchecked.push('judgments')
@@ -461,41 +618,10 @@ if (edited) {
     review.sources = []
     delete review.proposed_statement
   }
-  if (!editorStage && ((edited.summary || []).length || (edited.focus || []).length)) {
-    const items = [...(edited.summary || []), ...(edited.focus || [])]
-      .map(item => validCitations(item) ? item : { ...item, sources: [] })
-    const n = (edited.summary || []).length
-    const program = await research('check', { unit: 'summary', analysis: { summary: items } })
-    const section = program.sections && program.sections.summary
-    const issues = (section && section.issues) || []
-    // Direct extracts already have a receipt. A focus answer also has to
-    // answer the user's question, even when it quotes a retained sentence.
-    const retained = Object.values(analysis).flat()
-    const indexes = items.map((_, i) => i).filter(i => i >= n || !retained.some(row =>
-      row.text === items[i].text && JSON.stringify(row.sources) === JSON.stringify(items[i].sources)))
-    const unit = {
-      label: 'Executive summary', items: indexes.map(i => items[i]),
-      brief: 'Only restate these retained claims. Reject new facts or missing citations.\n' +
-        (prepared.focus ? 'Research focus: ' + prepared.focus + '\n' : '') + JSON.stringify(finalDraft),
-    }
-    const local = issues.filter(x => indexes.includes(x.claim)).map(x => ({ ...x, claim: indexes.indexOf(x.claim) }))
-    const receipt = indexes.length ? await verify(unit, local, 1) : { issues: [] }
-    const failures = issues.slice()
-    if (receipt) failures.push(...receipt.issues.map(x => ({ ...x, claim: indexes[x.claim] })))
-    else indexes.forEach(claim => failures.push({ claim, problem: '核验员未返回有效回执' }))
-    items.forEach((item, claim) => {
-      if (!item.sources.length || (prepared.fingerprint && !section)) failures.push({ claim, problem: '缺少引用或程序回执' })
-    })
-    const bad = new Set(failures.map(x => x.claim))
-    editor.checked_indexes = indexes
-    for (const index of bad) {
-      if (!items[index]) continue
-      const section = index < n ? 'summary' : 'focus'
-      quality.removed.push({ section, text: String(items[index].text).slice(0, 200),
-        reason: failures.filter(x => x.claim === index).map(x => x.problem).join('；') })
-    }
-    edited.summary = items.slice(0, n).filter((_, i) => !bad.has(i))
-    edited.focus = items.slice(n).filter((_, i) => !bad.has(n + i))
+  if (items.length) {
+    const keep = (item) => ({ text: item.text, sources: item.sources })
+    edited.summary = items.slice(0, n).filter((_, i) => !rejected.has(i)).map(keep)
+    edited.focus = items.slice(n).filter((_, i) => !rejected.has(n + i)).map(keep)
   }
   if (prepared.fingerprint && !(edited.summary || []).length && !quality.unchecked.includes('summary')) quality.unchecked.push('summary')
   if (prepared.focus && !(edited.focus || []).length) quality.unchecked.push('focus')
