@@ -57,7 +57,7 @@ from src.observability import mark_tool_failed
 logger = structlog.get_logger(__name__)
 
 # Shipped research pipelines: always the shipped script, never a saved one.
-RESEARCH_WORKFLOWS = frozenset({"company-research", "peer-comparison"})
+RESEARCH_WORKFLOWS = frozenset({"company-research"})
 
 # Derived from the canonical path vocabulary rather than re-spelled here: a
 # script under one of these lives in the store or in agent infrastructure, not

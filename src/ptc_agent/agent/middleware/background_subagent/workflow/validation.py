@@ -99,6 +99,13 @@ def validate_dispatch(
     schema = opts.get("schema")
     if schema is not None:
         _validate_schema(schema, caps)
+    timeout = opts.get("timeout")
+    if timeout is not None:
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 10 <= timeout <= caps.child_timeout:
+            raise DispatchValidationError(
+                f"opts.timeout must be a number of seconds between 10 and child_timeout ({caps.child_timeout})"
+            )
+        timeout = float(timeout)
 
     effective_prompt = compose_child_prompt(prompt, schema)
     check_prompt_cap(effective_prompt, caps)
@@ -109,6 +116,7 @@ def validate_dispatch(
         "label": normalized_label,
         "phase": normalized_phase,
         "schema": schema,
+        "timeout": timeout,
     }
 
 

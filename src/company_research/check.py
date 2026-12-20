@@ -1,0 +1,418 @@
+"""Program checks on analysis drafts: citations, numbers and coverage.
+
+Runs between the analysts' first drafts and the verifier, and again on the
+revised drafts. It never calls a model. Each problem is reported against one
+claim (``section``, ``claim`` index) with a concrete fix, so the writer can
+correct it instead of the claim being dropped:
+
+- citation: every cited ID exists; an unknown ID gets the closest real one as
+  the suggested fix (same fact tag at the nearest period, or the filing).
+- number: every amount, percentage and multiple in the text matches a value
+  the claim cites, or a ratio, change or difference of two cited values,
+  within the rounding the text shows.
+- coverage: each section covers what its checklist asks for (``briefs/
+  coverage.json``); items the data cannot cover are "not applicable".
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from itertools import permutations
+from pathlib import Path
+
+from .core import ANALYSIS_SECTIONS, OPTIONAL_SECTIONS
+
+REL_TOLERANCE = 0.005
+MAX_VALUES = 24  # cited values per claim considered for ratios and changes
+
+# Chinese amounts and ratios as the analysts write them.
+_CN_NUMBER = re.compile(
+    r"(?P<sign>[-−负])?\s*(?P<num>\d[\d,，]*(?:\.\d+)?)\s*(?P<unit>万亿美元|万亿|亿美元|亿|百万美元|万美元|美元|%|％|个百分点|倍|x|X)"
+)
+# English amounts inside evidence paragraphs: "$94.9 billion", "12%".
+_EN_NUMBER = re.compile(
+    r"\(?\$?\s*(?P<num>\d[\d,]*(?:\.\d+)?)\s*(?P<unit>trillion|billion|million|%|percent)?",
+    re.IGNORECASE,
+)
+_CN_SCALE = {"万亿美元": 1e12, "万亿": 1e12, "亿美元": 1e8, "亿": 1e8, "百万美元": 1e6, "万美元": 1e4, "美元": 1.0}
+_EN_SCALE = {"trillion": 1e12, "billion": 1e9, "million": 1e6}
+
+
+def _load(root: Path, name: str, default=None):
+    path = root / name
+    try:
+        return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else default
+    except (OSError, ValueError):
+        return default
+
+
+# --- numbers in text --------------------------------------------------------
+
+
+def text_numbers(text: str) -> list[dict]:
+    """Amounts (USD), ratios (fractions) and multiples written in a claim."""
+    found = []
+    for match in _CN_NUMBER.finditer(text or ""):
+        raw = match.group("num").replace(",", "").replace("，", "")
+        try:
+            value = float(raw)
+        except ValueError:
+            continue
+        decimals = len(raw.split(".")[1]) if "." in raw else 0
+        unit = match.group("unit")
+        negative = bool(match.group("sign"))
+        if unit in _CN_SCALE:
+            kind, scale = "amount", _CN_SCALE[unit]
+        elif unit in ("%", "％", "个百分点"):
+            kind, scale = "ratio", 0.01
+        else:
+            kind, scale = "multiple", 1.0
+        found.append(
+            {
+                "text": match.group(0).strip(),
+                "kind": kind,
+                "value": (-value if negative else value) * scale,
+                # Half a unit of the last digit written, in the value's scale.
+                "precision": 0.5 * 10 ** (-decimals) * scale,
+                "points": unit == "个百分点",
+            }
+        )
+    return found
+
+
+def paragraph_numbers(text: str) -> list[float]:
+    """Values an English evidence paragraph states, scaled to USD or fractions."""
+    values = []
+    for match in _EN_NUMBER.finditer(text or ""):
+        unit = (match.group("unit") or "").lower()
+        if not unit:
+            continue
+        try:
+            value = float(match.group("num").replace(",", ""))
+        except ValueError:
+            continue
+        if unit in ("%", "percent"):
+            values.append(value / 100)
+        else:
+            values.append(value * _EN_SCALE[unit])
+    return values
+
+
+# --- what an ID stands for --------------------------------------------------
+
+
+class References:
+    """Every citable ID of a research folder, with the values it carries."""
+
+    def __init__(self, root: Path):
+        self.observations = _load(root, "observations.json", []) or []
+        self.metrics = _load(root, "metrics.json", []) or []
+        self.quarters = (_load(root, "quarters.json", {}) or {}).get("quarters") or []
+        self.valuation = _load(root, "valuation.json") or {}
+        self.peers = _load(root, "peers.json") or {}
+        self.sources = _load(root, "sources.json", []) or []
+        self.values: dict[str, list[float]] = {}
+        self.metric_of: dict[str, str] = {}
+        self.kind_of: dict[str, str] = {}
+        self.paragraphs: dict[str, str] = {}
+
+        for o in self.observations:
+            self._add(o["source_id"], o["value"], o["metric"], "annual")
+            self.kind_of[o["source_id"]] = "annual"
+        by_period = {row["period"]: row for row in self.metrics}
+        for o in self.observations:
+            row = by_period.get(o["end"])
+            if row:
+                for key in ("revenue_growth", "net_margin", "free_cashflow", "cash_conversion", "debt_ratio"):
+                    if row.get(key) is not None:
+                        self.values.setdefault(o["source_id"], []).append(row[key])
+        for quarter in self.quarters:
+            for metric, value in (quarter.get("values") or {}).items():
+                for source in value.get("sources") or []:
+                    self._add(source, value.get("value"), metric, "quarter")
+                    self.kind_of.setdefault(source, "quarter")
+        for row in self.valuation.get("rows") or []:
+            for key in ("price", "market_cap", "pe", "ps", "fcf_yield", "shares"):
+                if row.get(key) is not None:
+                    self.values.setdefault(row["id"], []).append(row[key])
+            self.kind_of[row["id"]] = "valuation"
+        for price in self.valuation.get("prices") or []:
+            self._add(price["id"], price.get("close"), "price", "price")
+        for company in self.peers.get("companies") or []:
+            values = [v for v in (company.get("values") or {}).values() if isinstance(v, (int, float))]
+            market = company.get("valuation") or {}
+            values += [market[k] for k in ("market_cap", "pe", "ps", "fcf_yield") if isinstance(market.get(k), (int, float))]
+            for ids in (company.get("sources") or {}).values():
+                for source in ids:
+                    self.values.setdefault(source, []).extend(values)
+                    self.kind_of.setdefault(source, "peer")
+            for accession in (company.get("filings") or {}):
+                self.kind_of.setdefault(accession, "filing")
+        for source in self.sources:
+            self.kind_of.setdefault(source["id"], "filing")
+        folder = root / "evidence"
+        if folder.is_dir():
+            for path in sorted(folder.glob("*.json")):
+                if path.name in ("index.json", "ids.json"):
+                    continue
+                data = json.loads(path.read_text(encoding="utf-8"))
+                for section, paragraphs in (data.get("sections") or {}).items():
+                    for p in paragraphs:
+                        self.paragraphs[p["id"]] = p["text"]
+                        self.kind_of[p["id"]] = "paragraph:" + section
+
+    def _add(self, ref, value, metric, kind):
+        if isinstance(value, (int, float)):
+            self.values.setdefault(ref, []).append(float(value))
+        self.metric_of.setdefault(ref, metric)
+
+    def exists(self, ref: str) -> bool:
+        return ref in self.kind_of
+
+    def closest(self, ref: str) -> str | None:
+        """The real ID nearest an unknown one: same accession and tag at the
+        nearest period, the same paragraph number elsewhere, or the filing."""
+        if "#" in ref:
+            accession = ref.split("#", 1)[0]
+            return accession if self.exists(accession) else None
+        parts = ref.split(":")
+        if len(parts) == 3:
+            _accession, tag, end = parts
+            same_tag = [r for r in self.kind_of if r.count(":") == 2 and r.split(":")[1] == tag]
+            if same_tag:
+                return min(same_tag, key=lambda r: (abs(_days(r.split(":")[2], end)), r))
+        return None
+
+    def cited_values(self, refs: list[str]) -> list[float]:
+        values = []
+        for ref in refs:
+            values.extend(self.values.get(ref, []))
+            if ref in self.paragraphs:
+                values.extend(paragraph_numbers(self.paragraphs[ref]))
+        return values[:MAX_VALUES * 4]
+
+
+def _days(a: str, b: str) -> int:
+    from datetime import date
+
+    try:
+        return (date.fromisoformat(a) - date.fromisoformat(b)).days
+    except ValueError:
+        return 10**6
+
+
+def candidates(values: list[float]) -> list[float]:
+    """Values a sentence may state from its citations: each value, and the
+    ratio, change and difference of any two."""
+    base = [v for v in values if isinstance(v, (int, float))][:MAX_VALUES]
+    out = list(base)
+    for a, b in permutations(base, 2):
+        if b:
+            out.append(a / b)
+            out.append(a / b - 1)
+        out.append(a - b)
+    return out
+
+
+def matches(number: dict, values: list[float]) -> bool:
+    target = number["value"]
+    for value in values:
+        for v in (value, -value) if number["kind"] != "multiple" else (value,):
+            tolerance = max(number["precision"], REL_TOLERANCE * abs(v))
+            if abs(v - target) <= tolerance:
+                return True
+    return False
+
+
+# --- coverage ---------------------------------------------------------------
+
+COVERAGE = {
+    "business": [("business_filing", "最新年报的业务描述（产品、分部、客户或地区）")],
+    "trends": [
+        ("revenue", "收入及其增长"),
+        ("margin", "利润率（净利润与收入）"),
+        ("operating_cashflow", "经营现金流"),
+        ("capex", "资本开支或自由现金流"),
+        ("balance", "资产负债结构"),
+        ("quarters", "区间内最近几个季度"),
+    ],
+    "risks": [("risk_paragraphs", "申报里最重要的风险因素（至少三处不同的风险段落）")],
+    "valuation": [("valuation_as_of", "截止日的估值倍数"), ("valuation_history", "区间内估值的变化")],
+    "peers": [("each_peer", "每一家同业公司")],
+    "changes": [("each_new_filing", "每一份新申报")],
+}
+
+
+def coverage_items(refs: References, section: str, *, new_filings=(), financial=False) -> list[dict]:
+    """The checklist of one section, each item applicable or not."""
+    items = []
+    for key, label in COVERAGE.get(section, []):
+        applicable = True
+        if key == "quarters":
+            applicable = bool(refs.quarters)
+        elif key == "capex" and financial:
+            applicable = False
+        elif key in ("valuation_as_of", "valuation_history"):
+            rows = refs.valuation.get("rows") or []
+            applicable = bool(rows) if key == "valuation_as_of" else len(rows) > 1
+        elif key == "each_peer":
+            applicable = any(not c.get("primary") and not c.get("missing") for c in refs.peers.get("companies") or [])
+        elif key == "each_new_filing":
+            applicable = bool(new_filings)
+        elif key == "business_filing":
+            applicable = any(k == "paragraph:business" for k in refs.kind_of.values())
+        elif key == "risk_paragraphs":
+            applicable = any(k == "paragraph:risk" for k in refs.kind_of.values())
+        items.append({"key": key, "label": label, "applicable": applicable})
+    return items
+
+
+def _covered(key, cited: set[str], refs: References, *, new_filings=()) -> bool | list[str]:
+    metrics = {refs.metric_of.get(r) for r in cited}
+    kinds = [refs.kind_of.get(r, "") for r in cited]
+    if key == "revenue":
+        return "revenue" in metrics
+    if key == "margin":
+        return "net_income" in metrics and "revenue" in metrics
+    if key == "operating_cashflow":
+        return "operating_cashflow" in metrics
+    if key == "capex":
+        return "capex" in metrics
+    if key == "balance":
+        return bool(metrics & {"assets", "liabilities", "equity"})
+    if key == "quarters":
+        return "quarter" in kinds
+    if key == "business_filing":
+        return kinds.count("paragraph:business") >= 1
+    if key == "risk_paragraphs":
+        return len({r for r in cited if refs.kind_of.get(r) == "paragraph:risk"}) >= 3
+    if key == "valuation_as_of":
+        return "valuation:as_of" in cited
+    if key == "valuation_history":
+        return len({r for r in cited if refs.kind_of.get(r) == "valuation"}) >= 2
+    if key == "each_peer":
+        missing = []
+        for company in refs.peers.get("companies") or []:
+            if company.get("primary") or company.get("missing"):
+                continue
+            own = {s for ids in (company.get("sources") or {}).values() for s in ids} | set(company.get("filings") or {})
+            if not own & cited:
+                missing.append(company.get("name") or company.get("cik"))
+        return missing or True
+    if key == "each_new_filing":
+        missing = [a for a in new_filings if not any(r == a or r.startswith(a + "#") or r.startswith(a + ":") for r in cited)]
+        return missing or True
+    return True
+
+
+# --- the check --------------------------------------------------------------
+
+
+def check_claims(refs: References, section: str, claims: list) -> list[dict]:
+    issues = []
+    for index, claim in enumerate(claims or []):
+        if not isinstance(claim, dict):
+            issues.append({"claim": index, "problem": "格式不对：每条分析必须是 {text, sources}", "fix": "按格式重写"})
+            continue
+        text = claim.get("text") or claim.get("statement") or claim.get("reason") or ""
+        sources = [s for s in claim.get("sources") or [] if isinstance(s, str)]
+        if not str(text).strip():
+            issues.append({"claim": index, "problem": "内容为空", "fix": "删除或补写"})
+            continue
+        if not sources:
+            issues.append({"claim": index, "problem": "没有引用", "fix": "补上支撑这句话的段落或数值 ID"})
+            continue
+        unknown = [s for s in sources if not refs.exists(s)]
+        for ref in unknown:
+            near = refs.closest(ref)
+            issues.append(
+                {
+                    "claim": index,
+                    "problem": f"引用 {ref} 不存在",
+                    "fix": f"改为 {near}（请确认它确实支撑这句话）" if near else "换成简报里列出的真实 ID，或删除这条引用",
+                }
+            )
+        known = [s for s in sources if refs.exists(s)]
+        values = candidates(refs.cited_values(known))
+        numeric = any(refs.values.get(s) for s in known)
+        for number in text_numbers(str(text)):
+            if not values:
+                if not numeric:
+                    issues.append(
+                        {
+                            "claim": index,
+                            "problem": f"写了数字「{number['text']}」，但引用里没有数值来源",
+                            "fix": "引用这个数字所在的数值 ID（年度、季度、估值或同业表）或写明它的申报段落",
+                        }
+                    )
+                continue
+            if not matches(number, values):
+                issues.append(
+                    {
+                        "claim": index,
+                        "problem": f"数字「{number['text']}」与所引用的数值对不上",
+                        "fix": "按简报表格里的数值改正，或改引真正给出这个数字的来源",
+                    }
+                )
+    return issues
+
+
+def coverage(refs: References, section: str, claims: list, *, new_filings=(), financial=False) -> dict:
+    cited = {s for c in claims or [] if isinstance(c, dict) for s in c.get("sources") or [] if isinstance(s, str)}
+    result = {"items": [], "missing": []}
+    for item in coverage_items(refs, section, new_filings=new_filings, financial=financial):
+        if not item["applicable"]:
+            result["items"].append({**item, "covered": None})
+            continue
+        covered = _covered(item["key"], cited, refs, new_filings=new_filings)
+        detail = covered if isinstance(covered, list) else None
+        ok = covered is True
+        result["items"].append({**item, "covered": ok, **({"missing": detail} if detail else {})})
+        if not ok:
+            label = item["label"] + (f"（缺：{'、'.join(map(str, detail))}）" if detail else "")
+            result["missing"].append(label)
+    return result
+
+
+def run_check(root: Path) -> dict:
+    """Check analysis/<section>.json and analysis/judgments.json drafts."""
+    refs = References(root)
+    comparison = _load(root, "comparison.json") or {}
+    new_filings = [f.get("accession") or f.get("id") for f in comparison.get("new_filings") or [] if isinstance(f, dict)]
+    snapshot = _load(root, "snapshot.json", {}) or {}
+    from .core import is_financial
+
+    financial = is_financial(snapshot.get("sic"))
+    report = {"sections": {}, "judgments": {}, "numbers": {"checked": 0, "matched": 0}}
+    for section in ANALYSIS_SECTIONS + OPTIONAL_SECTIONS:
+        draft = _load(root, f"analysis/{section}.json")
+        if not isinstance(draft, dict) or not isinstance(draft.get("claims"), list):
+            continue
+        claims = draft["claims"]
+        issues = check_claims(refs, section, claims)
+        cover = coverage(refs, section, claims, new_filings=new_filings, financial=financial)
+        for missing in cover["missing"]:
+            issues.append({"claim": None, "problem": f"没有覆盖：{missing}", "fix": "补写一条带引用的分析"})
+        report["sections"][section] = {"claims": len(claims), "issues": issues, "coverage": cover["items"]}
+        _count_numbers(report, refs, claims)
+    judgments = _load(root, "analysis/judgments.json") or {}
+    for kind in ("candidates", "reviews"):
+        items = judgments.get(kind) or []
+        if items:
+            report["judgments"][kind] = {"items": len(items), "issues": check_claims(refs, kind, items)}
+            _count_numbers(report, refs, items)
+    return report
+
+
+def _count_numbers(report, refs, claims):
+    for claim in claims:
+        if not isinstance(claim, dict):
+            continue
+        text = claim.get("text") or claim.get("statement") or claim.get("reason") or ""
+        known = [s for s in claim.get("sources") or [] if isinstance(s, str) and refs.exists(s)]
+        values = candidates(refs.cited_values(known))
+        for number in text_numbers(str(text)):
+            report["numbers"]["checked"] += 1
+            if values and matches(number, values):
+                report["numbers"]["matched"] += 1

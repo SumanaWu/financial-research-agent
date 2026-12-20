@@ -179,7 +179,7 @@ async def base_research_scope(base_thread_id, user_id, *, workspace_id, spec):
 
 
 # One level of sealed subfolders; everything else in a manifest is a plain name.
-_SEALED_NAME = re.compile(r"^(?:(?:raw|evidence|analysis)/)?[A-Za-z0-9][A-Za-z0-9._#\-]{0,200}$")
+_SEALED_NAME = re.compile(r"^(?:(?:raw|evidence|analysis|briefs)/)?[A-Za-z0-9][A-Za-z0-9._#\-]{0,200}$")
 _MAX_MANIFEST_ENTRIES = 400
 _SMALL_FILE = 2_000_000
 _RAW_FILE = 25_000_000
@@ -318,6 +318,7 @@ async def research_result(thread_id, user_id, *, acquire=False):
             company = snapshot.get("company")
             judgments = await read_json("judgments.json")
             comparison = await read_json("comparison.json")
+            quality = await read_json("quality.json")
         except (ValueError, KeyError, TypeError):
             raise HTTPException(422, "Research files are invalid")
     return {
@@ -329,6 +330,7 @@ async def research_result(thread_id, user_id, *, acquire=False):
         "comparison": _comparison_view(comparison),
         "peers": _peers_view(peers),
         "valuation": _valuation_view(valuation),
+        "quality": _quality_view(quality),
         "files": [name for name in entries if "/" not in name],
         "progress": progress,
         "deep_checked": bool(acquire),
@@ -398,6 +400,27 @@ async def _version_status(reader, root):
     if await reader.files.read(root + "/manifest.json") is None:
         return "pending"
     return "delivered"
+
+
+def _quality_view(quality):
+    """The result card's quality tab: how the text was checked."""
+    if not isinstance(quality, dict):
+        return None
+    editor = quality.get("editor") or {}
+    return {
+        "claims": quality.get("claims"),
+        "numbers": quality.get("numbers") or {},
+        "number_rate": quality.get("number_rate"),
+        "coverage_rate": quality.get("coverage_rate"),
+        "support_rate": quality.get("support_rate"),
+        "first_issues": quality.get("first_issues"),
+        "revised": quality.get("revised") or [],
+        "removed": (quality.get("removed") or [])[:30],
+        "dropped": (editor.get("drop") or [])[:30],
+        "judgment_conflicts": editor.get("judgment_conflicts") or [],
+        "uncovered": quality.get("uncovered") or {},
+        "unchecked": quality.get("unchecked") or [],
+    }
 
 
 def _judgment_view(judgments, metadata):

@@ -98,7 +98,8 @@
       "changes": "Changes",
       "judgments": "Judgments",
       "files": "All files",
-      "peers": "Peers"
+      "peers": "Peers",
+      "quality": "Quality"
     },
     "section": {
       "business": "Business",
@@ -215,6 +216,31 @@
     "peersTable": {
       "company": "Company",
       "missing": "Data unavailable"
+    },
+    "quality": {
+      "numbers": "Numbers matched",
+      "coverage": "Coverage",
+      "support": "Verified sentence by sentence",
+      "firstIssues": "First-draft issues (sent back)",
+      "revised": "Revised after checks: {{parts}}",
+      "unchecked": "Not checked by the verifier: {{parts}}",
+      "uncovered": "\"{{part}}\" does not cover: {{items}}",
+      "conflict": "Judgment {{id}} disagrees with the analysis: {{reason}}",
+      "removed": "Removed: failed checks",
+      "dropped": "Removed: repeat or contradiction",
+      "part": {
+        "business": "Business",
+        "trends": "Financial trends",
+        "risks": "Risks",
+        "valuation": "Valuation",
+        "peers": "Peers",
+        "changes": "Changes",
+        "judgments": "Core judgments",
+        "reviews": "Judgment reviews",
+        "editor": "Editor",
+        "summary": "Summary",
+        "focus": "Research focus"
+      }
     }
   },
   "common": {

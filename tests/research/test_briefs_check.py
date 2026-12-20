@@ -1,0 +1,129 @@
+"""Evidence briefs and the program check (phase 4)."""
+
+import json
+
+from test_pipeline import ACC, bundle
+from src.company_research.briefs import fit, focus_terms, select_paragraphs
+from src.company_research.check import References, candidates, check_claims, matches, run_check, text_numbers
+from src.company_research.cli import finalize, prepare, write
+
+REV = f"{ACC}:Tag:revenue"
+NI = f"{ACC}:Tag:net_income"
+
+
+def prepared(tmp_path, **request):
+    bundle(tmp_path)
+    if request:
+        data = json.loads((tmp_path / "request.json").read_text())
+        write(tmp_path / "request.json", {**data, **request})
+    result = prepare(tmp_path, xlsx_scripts=None)
+    (tmp_path / "analysis").mkdir(exist_ok=True)
+    return result
+
+
+def test_prepare_writes_briefs_and_returns_the_section_list(tmp_path):
+    result = prepared(tmp_path)
+    assert result["sections"] == ["business", "trends", "risks"]
+    files = sorted(p.name for p in (tmp_path / "briefs").glob("*.md"))
+    assert files == ["business.md", "common.md", "judgments.md", "risks.md", "trends.md"]
+    common = (tmp_path / "briefs" / "common.md").read_text()
+    assert REV in common and "1.00" not in common.split(REV)[0][-5:]
+    assert "收入" in common and ACC in common
+    risks = (tmp_path / "briefs" / "risks.md").read_text()
+    assert f"[{ACC}#risk-p1]" in risks and "intense competition" in risks
+    assert "本段必须覆盖" in risks
+    manifest = json.loads((tmp_path / "manifest.json").read_text())
+    assert "briefs/common.md" in manifest
+
+
+def test_briefs_are_deterministic(tmp_path):
+    prepared(tmp_path)
+    first = {p.name: p.read_text() for p in (tmp_path / "briefs").glob("*")}
+    prepare(tmp_path, xlsx_scripts=None)
+    second = {p.name: p.read_text() for p in (tmp_path / "briefs").glob("*")}
+    assert first == second
+
+
+def test_review_briefs_carry_the_cited_paragraphs(tmp_path):
+    bundle(tmp_path)
+    (tmp_path / "analysis").mkdir()
+    write(tmp_path / "analysis" / "base_judgments.json", [{"id": "J2", "statement": "Competition hurts.", "sources": [f"{ACC}#risk-p2"]}])
+    prepare(tmp_path, xlsx_scripts=None)
+    brief = (tmp_path / "briefs" / "review-J2.md").read_text()
+    assert "Competition hurts." in brief and f"[{ACC}#risk-p2]" in brief
+    assert not (tmp_path / "briefs" / "judgments.md").exists()
+
+
+def test_focus_terms_move_matching_paragraphs_first():
+    filings = [{"accession": "a", "form": "10-K", "report_date": "2024-09-28", "sections": {"mdna": [
+        {"id": "a#mdna-p1", "heading": "", "text": "Products revenue fell."},
+        {"id": "a#mdna-p2", "heading": "", "text": "Services revenue grew strongly."},
+    ]}}]
+    terms = focus_terms("服务能否弥补 iPhone 放缓 Services")
+    assert terms == ["iphone", "services"]
+    ordered = select_paragraphs(filings, "trends", terms=terms)
+    assert [p["id"] for p in ordered] == ["a#mdna-p2", "a#mdna-p1"]
+
+
+def test_fit_lists_what_does_not_fit():
+    paragraphs = [{"id": f"a#mdna-p{i}", "text": "x" * 100, "heading": ""} for i in range(1, 6)]
+    kept, left = fit(paragraphs, budget=400)
+    assert len(kept) == 2 and [p["id"] for p in left] == ["a#mdna-p3", "a#mdna-p4", "a#mdna-p5"]
+
+
+def test_text_numbers_read_chinese_amounts_ratios_and_multiples():
+    found = text_numbers("收入 3,910.35 亿美元，同比增长 2.0%，净利率下降 1.5 个百分点，市盈率 40.4 倍，亏损负 12 亿")
+    values = [(n["kind"], round(n["value"], 6)) for n in found]
+    assert values == [("amount", 391035000000.0), ("ratio", 0.02), ("ratio", 0.015), ("multiple", 40.4), ("amount", -1200000000.0)]
+
+
+def test_matches_allows_the_rounding_the_text_shows():
+    number = text_numbers("增长 2%")[0]
+    assert matches(number, candidates([102.4, 100.0]))  # 2.4% rounds to 2%
+    assert not matches(number, candidates([104.0, 100.0]))
+
+
+def test_check_flags_unknown_ids_with_a_fix_and_wrong_numbers(tmp_path):
+    prepared(tmp_path)
+    refs = References(tmp_path)
+    issues = check_claims(refs, "trends", [
+        {"text": "收入 2 亿美元。", "sources": [REV]},  # the fact is 100 USD
+        {"text": "净利率 20%。", "sources": [REV, NI]},
+        {"text": "收入 100 美元。", "sources": [f"{ACC}:Tag:2023-01-01"]},
+        {"text": "没有引用。", "sources": []},
+    ])
+    problems = {(i["claim"], i["problem"][:6]) for i in issues}
+    assert (0, "数字「2 亿") in problems
+    assert not any(i["claim"] == 1 for i in issues)
+    assert any(i["claim"] == 2 and "不存在" in i["problem"] for i in issues)
+    assert (3, "没有引用") in problems
+
+
+def test_run_check_reports_coverage(tmp_path):
+    prepared(tmp_path)
+    write(tmp_path / "analysis" / "trends.json", {"claims": [{"text": "收入 100 美元。", "sources": [REV]}]})
+    report = run_check(tmp_path)
+    missing = [i["problem"] for i in report["sections"]["trends"]["issues"] if i["claim"] is None]
+    assert any("利润率" in m for m in missing) and any("经营现金流" in m for m in missing)
+    assert not any("收入及其增长" in m for m in missing)
+    assert report["numbers"] == {"checked": 1, "matched": 1}
+
+
+def test_finalize_writes_quality_and_the_report_explains_the_checks(tmp_path):
+    prepared(tmp_path)
+    write(tmp_path / "analysis" / "business.json", {"claims": [{"text": "设计手机。", "sources": [f"{ACC}#business-p1"]}]})
+    write(tmp_path / "analysis" / "summary.json", {"claims": [{"text": "摘要。", "sources": [f"{ACC}#business-p1"]}]})
+    write(
+        tmp_path / "analysis" / "quality_inputs.json",
+        {
+            "first_issues": 3, "program_issues": 2, "verifier_issues": 1, "revised": ["trends"],
+            "removed": [{"section": "risks", "text": "坏句子", "reason": "不支撑"}], "unchecked": [],
+            "editor": {"ran": True, "drop": [], "judgment_conflicts": []},
+        },
+    )
+    result = finalize(tmp_path)
+    assert result["quality"]["first_issues"] == 3 and result["quality"]["removed"] == 1
+    quality = json.loads((tmp_path / "quality.json").read_text())
+    assert quality["support_rate"] == 1.0 and quality["coverage_rate"] is not None
+    report = (tmp_path / "report.html").read_text()
+    assert "执行摘要" in report and "核对说明" in report and "坏句子" in report

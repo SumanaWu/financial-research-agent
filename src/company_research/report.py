@@ -423,6 +423,62 @@ def load_peer_filings(root, peers):
     return found
 
 
+def _load_json(path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+    except (OSError, ValueError):
+        return None
+
+
+SECTION_NAMES = {**dict(SECTION_TITLES), "judgments": "核心判断", "reviews": "判断复核", "summary": "执行摘要", "focus": "研究重点"}
+
+
+def _unit_name(key):
+    base = re.sub(r"\d+$", "", str(key).replace(" (revised)", ""))
+    return SECTION_NAMES.get(base, SECTION_NAMES.get(key, key))
+
+
+def render_quality(quality):
+    """核对说明: how the text was checked, and what the checks removed."""
+    if not quality:
+        return ""
+    rows = []
+    numbers = quality.get("numbers") or {}
+    if numbers.get("checked"):
+        rows.append(f"正文中的 {numbers['checked']} 个数字逐一与所引用的数值核对，{numbers.get('matched', 0)} 个一致。")
+    if quality.get("first_issues") is not None:
+        rows.append(
+            f"初稿经程序核对和核验员逐句核对，共发现 {quality['first_issues']} 处问题，"
+            f"已退回作者修改（{len(quality.get('revised') or [])} 个部分改过）。"
+        )
+    removed = quality.get("removed") or []
+    if removed:
+        rows.append(f"修改后仍未通过核对、因此删除的分析 {len(removed)} 条：")
+    dropped = (quality.get("editor") or {}).get("drop") or []
+    items = "".join(
+        f"<li>{esc(_unit_name(r.get('section')))}：{esc(r.get('text'))}（{esc(r.get('reason'))}）</li>" for r in removed
+    )
+    if dropped:
+        rows.append(f"主编通读后删除的重复或矛盾句子 {len(dropped)} 条。")
+        items += "".join(
+            f"<li>{esc(_unit_name(r.get('section')))}：{esc(r.get('text'))}（{esc(r.get('reason'))}）</li>" for r in dropped
+        )
+    conflicts = (quality.get("editor") or {}).get("judgment_conflicts") or []
+    for c in conflicts:
+        rows.append(f"判断 {c.get('id')} 与正文不一致：{c.get('reason')}")
+    for key, missing in (quality.get("uncovered") or {}).items():
+        rows.append(f"「{_unit_name(key)}」没有覆盖：{'；'.join(m.replace('没有覆盖：', '') for m in missing)}。")
+    unchecked = quality.get("unchecked") or []
+    if unchecked:
+        rows.append("以下部分未经核验员核对：" + "、".join(_unit_name(u) for u in unchecked) + "。")
+    if not rows:
+        return ""
+    inner = '<ul class="plain">' + "".join(f"<li>{esc(r)}</li>" for r in rows) + "</ul>"
+    if items:
+        inner += f'<details><summary>删除的句子</summary><ul class="plain">{items}</ul></details>'
+    return _section("核对说明", "quality", inner)
+
+
 def render(root, *, spec, company, rows, observations, sources_list, checks, analysis, quarters, peers, valuation, judgments, comparison, paragraphs):
     filings = {
         s["id"]: {"url": s.get("url"), "form": s.get("form"), "report_date": s.get("reportDate"), "accepted": s.get("acceptanceDateTime"), "company": company}
@@ -463,6 +519,10 @@ def render(root, *, spec, company, rows, observations, sources_list, checks, ana
     gaps = [gap_text(g) for g in checks["gaps"]]
     callout = '<div class="callout"><b>阅读前请注意</b><ul>' + "".join(f"<li>{esc(g)}</li>" for g in gaps) + "</ul></div>" if gaps else ""
     body = ""
+    if analysis.get("summary"):
+        body += _section("执行摘要", "summary", render_claims(analysis["summary"], sources))
+    if analysis.get("focus") and spec.focus:
+        body += _section(f"研究重点：{spec.focus}", "focus", render_claims(analysis["focus"], sources))
     if judgments is not None:
         body += render_judgments(judgments, sources)
     for key, title in SECTION_TITLES:
@@ -486,6 +546,7 @@ def render(root, *, spec, company, rows, observations, sources_list, checks, ana
             body += _section(title, key, render_claims(claims or [], sources))
     body += render_annual(rows, observations, sources)
     body += render_quarters(quarters, sources)
+    body += render_quality(_load_json(root / "quality.json") if root is not None else None)
     if gaps:
         body += _section("资料缺口", "gaps", '<ul class="plain">' + "".join(f"<li>{esc(g)}</li>" for g in gaps) + "</ul>")
     body += sources.source_list([s["id"] for s in sources_list])

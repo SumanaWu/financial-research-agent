@@ -1,48 +1,80 @@
-export const meta = { name: 'company-research', description: 'SEC point-in-time company research: programs collect, calculate, compare and seal; evidence analysts write the narrative, core judgments and judgment reviews in parallel' }
+export const meta = { name: 'company-research', description: 'SEC point-in-time company research, alone or against up to four peers: programs collect, calculate, brief and seal; evidence analysts write each section from a program-built brief, the program and a verifier check every claim, writers revise once, an editor reads the whole and writes the summary' }
 
 // Dispatch schemas are capped at five levels of nesting (schema_max_depth), so
-// each claim is pinned by its required keys only; finalize checks every text
-// and citation anyway and drops what does not hold up.
+// list items are pinned by their required keys only; the program check and
+// finalize test every text and citation anyway.
 const CLAIMS = {
   type: 'object',
-  properties: { claims: { type: 'array', maxItems: 12, items: { type: 'object', required: ['text', 'sources'] } } },
-  required: ['claims'],
+  properties: {
+    status: { type: 'string', enum: ['done', 'partial', 'blocked'] },
+    claims: { type: 'array', maxItems: 14, items: { type: 'object', required: ['text', 'sources'] } },
+    open_questions: { type: 'array', maxItems: 6, items: { type: 'string' } },
+    needs: { type: 'array', maxItems: 6, items: { type: 'string' } },
+  },
+  required: ['status', 'claims'],
 }
 const JUDGMENTS = {
   type: 'object',
-  properties: { judgments: { type: 'array', maxItems: 5, items: { type: 'object', required: ['statement', 'sources'] } } },
-  required: ['judgments'],
+  properties: {
+    status: { type: 'string', enum: ['done', 'partial', 'blocked'] },
+    judgments: { type: 'array', maxItems: 5, items: { type: 'object', required: ['statement', 'sources'] } },
+    open_questions: { type: 'array', maxItems: 6, items: { type: 'string' } },
+  },
+  required: ['status', 'judgments'],
 }
-const REVIEW = {
+const REVIEWS = {
   type: 'object',
   properties: {
-    verdict: { type: 'string', enum: ['support', 'weaken', 'mixed', 'insufficient'] },
-    reason: { type: 'string', minLength: 1, maxLength: 800 },
-    proposed_statement: { type: 'string', maxLength: 400 },
-    sources: { type: 'array', maxItems: 6, items: { type: 'string', minLength: 1 } },
+    status: { type: 'string', enum: ['done', 'partial', 'blocked'] },
+    reviews: { type: 'array', maxItems: 4, items: { type: 'object', required: ['base_id', 'verdict', 'reason', 'sources'] } },
+    open_questions: { type: 'array', maxItems: 6, items: { type: 'string' } },
   },
-  required: ['verdict', 'reason', 'sources'],
+  required: ['status', 'reviews'],
+}
+const VERDICT = {
+  type: 'object',
+  properties: {
+    pass: { type: 'boolean' },
+    issues: { type: 'array', maxItems: 30, items: { type: 'object', required: ['claim', 'problem'] } },
+  },
+  required: ['pass', 'issues'],
+}
+const EDIT = {
+  type: 'object',
+  properties: {
+    summary: { type: 'array', maxItems: 5, items: { type: 'object', required: ['text', 'sources'] } },
+    focus: { type: 'array', maxItems: 2, items: { type: 'object', required: ['text', 'sources'] } },
+    drop: { type: 'array', maxItems: 20, items: { type: 'object', required: ['ref', 'reason'] } },
+    judgment_conflicts: { type: 'array', maxItems: 12, items: { type: 'object', required: ['id', 'reason'] } },
+  },
+  required: ['summary', 'drop', 'judgment_conflicts'],
 }
 
-const SECTIONS = {
-  business: {
-    label: 'Business',
-    ask: 'Describe what the company does: segments, products and services, customers, geography and business model, as stated in the latest annual filing. Read the "business" section first; use "mdna" for segment detail. 4-8 claims.',
-  },
-  trends: {
-    label: 'Financial trends',
-    ask: 'Explain the financial trends: multi-year revenue growth, margins, cash flow and capex, balance sheet, and the recent quarters in quarters.json. Base numbers on metrics.json, observations.json and quarters.json (cite their source IDs), and explanations on "mdna" paragraphs. Do not compute new numbers. 4-8 claims.',
-  },
-  risks: {
-    label: 'Risks',
-    ask: 'Summarize the most material risks disclosed in the "risk" section and any risk visible in the financial data (for example rising liabilities or falling cash conversion). 4-8 claims.',
-  },
+// Timeouts per kind of work (seconds); a child that times out or fails is sent once more.
+const TIMEOUT = { write: 300, verify: 180, edit: 240 }
+
+const TASKS = {
+  business: { label: 'Business', ask: 'Describe what the company does: segments, products and services, customers, geography and business model, as the latest annual filing states them. 4-8 claims.' },
+  trends: { label: 'Financial trends', ask: 'Explain the financial trends across the whole research range: revenue growth, margins, cash flow and capex, balance sheet, and the recent quarters. Take every number from the tables in the shared brief (cite the ID in the last column) and explanations from the MD&A and earnings-release paragraphs. Do not compute numbers the tables do not hold. 5-10 claims.' },
+  risks: { label: 'Risks', ask: 'Summarize the most material risks the filings disclose, and any risk visible in the financial data (for example rising liabilities or falling cash conversion). 4-8 claims.' },
+  valuation: { label: 'Valuation', agentType: 'valuation-analyst', ask: 'Say where the stock trades on the as-of date (P/E, P/S, free-cash-flow yield) against its own history in the range, and what the change in multiples says next to the change in growth and margins. Use only the valuation table and the annual table. Do not compute new multiples or forecast a price. 3-6 claims.' },
+  peers: { label: 'Peer comparison', ask: 'Compare the company with its peers using the peer table: scale (revenue), growth, profitability (net margin), cash generation (free cash flow, cash conversion), leverage (debt ratio) and multiples; say where the company leads or lags and by how much. Mention a peer whose data is missing instead of guessing it. 4-8 claims.' },
+  changes: { label: 'Changes since base', ask: 'This version reviews an earlier version of the same research. Summarize what changed since the base version and why it matters: each new filing, the most significant new-period figures and any restatement. 3-6 claims.' },
 }
 
-const CITE = 'Write in Simplified Chinese for an investor: plain sentences with the figures in words and numbers, never an ID, file name or JSON field name inside the text (IDs go only in sources). Cite only IDs that exist in the folder: paragraph IDs from evidence/*.json, source_ids from observations.json or quarters.json, accession numbers from sources.json, or (for valuation) the row and price IDs in valuation.json.'
+const CITE = 'Write in Simplified Chinese for an investor: plain sentences, figures in 亿美元 or %, never an ID, file name or JSON field name inside the text (IDs go only in sources). Cite only IDs that appear in the two briefs, or that you saw yourself in a file of the research folder. Every number in a sentence must come from a cited source. Do not explain causes the evidence does not state. If the evidence cannot support part of the task, say so in open_questions or needs instead of guessing.'
+
+// The task note every dispatch carries: goal, inputs, scope, deliverable and acceptance.
+const envelope = (goal, deliverable, acceptance) =>
+  `## 任务单\n- 目标：${goal}\n- 输入：上面的共用简报和本段证据（研究文件夹 ${root}）\n- 范围：只用研究文件夹里的材料，不联网，不改文件\n- 交付：${deliverable}\n- 验收：${acceptance}\n`
 
 phase('Prepare data')
 const collected = await research('collect')
+const peerCiks = collected.peers || []
+const peerResults = await parallel(peerCiks.map((cik) => () =>
+  research('collect_peer', { cik }).catch((e) => ({ cik, error: String(e && e.message || e) }))))
+const peerErrors = peerResults.filter((r) => r && r.error)
+if (peerErrors.length) log(`${peerErrors.length} peer(s) unavailable: ${peerErrors.map((r) => r.cik).join(', ')}`)
 const prepared = await research('prepare')
 const root = prepared.root
 if (prepared.state === 'blocked') {
@@ -51,74 +83,179 @@ if (prepared.state === 'blocked') {
 }
 
 phase('Write analysis')
-const context = `Research folder: ${root}. Company: ${prepared.company || 'see snapshot.json'}; as-of date ${prepared.as_of}.` +
-  (prepared.start ? ` The user chose the research range ${prepared.start} to ${prepared.as_of}: cover the fiscal years and quarters in that range (metrics.json and quarters.json hold exactly them), not only the latest ones.` : '') +
-  (prepared.focus ? ` The user's research focus: "${prepared.focus}"; give it weight where the evidence allows.` : '')
+const common = (await research('brief', { task: 'common' })).text
+const briefOf = async (task) => (await research('brief', { task })).text
 const reviewing = Boolean(prepared.base_thread_id)
 const baseJudgments = prepared.base_judgments || []
-
-// Valuation: only when prepare could price the stock on the research dates.
-if (prepared.valuation) {
-  SECTIONS.valuation = {
-    label: 'Valuation',
-    agentType: 'valuation-analyst',
-    ask: 'Read valuation.json (multiples at each fiscal year end and on the as-of date, from actual closing prices and reported share counts) and metrics.json. Say where the stock trades now (P/E, P/S, free-cash-flow yield) against its own history in the range, and what the change in multiples says next to the change in earnings growth and margins. Cite the valuation row IDs (for example "valuation:as_of") and price IDs, and the metric source IDs for the fundamentals. Do not compute new multiples or forecast a price. 3-6 claims.',
-  }
-}
-// Seconds each analyst took, returned with the result for the run record.
+const sections = (prepared.sections || ['business', 'trends', 'risks']).filter((s) => TASKS[s])
 const agentSeconds = {}
-// A specialist the session does not offer falls back to the SEC analyst.
-const sectionTask = (section) => {
-  const prompt = `${context}\nTask (${section}): ${SECTIONS[section].ask}\n${CITE}\nReturn {"claims": [{"text": "...", "sources": ["..."]}]}.`
+const timed = (key, run) => {
   const started = Date.now()
-  const run = (agentType) => agent(prompt, { agentType, label: SECTIONS[section].label, schema: CLAIMS })
-    .then((result) => { agentSeconds[section] = Math.round((Date.now() - started) / 100) / 10; return result })
-  const specialist = SECTIONS[section].agentType
-  return specialist ? run(specialist).catch((e) => { log(`${section}: ${specialist} unavailable (${String(e && e.message || e)}); using sec-analyst`); return run('sec-analyst') }) : run('sec-analyst')
+  return run().then((result) => { agentSeconds[key] = Math.round((Date.now() - started) / 100) / 10; return result })
 }
-const tasks = Object.keys(SECTIONS).map((section) => () => sectionTask(section))
-if (reviewing) {
-  tasks.push(() => agent(
-    `${context}\nThis version reviews an earlier version of the same research. comparison.json lists the filings that are new since the base cutoff, restated values, new periods and items that cannot be compared.\n` +
-    'Task (changes): summarize what changed since the base version and why it matters: the new filings, the most significant new-period figures and any restatement. 3-6 claims.\n' +
-    `${CITE}\nReturn {"claims": [{"text": "...", "sources": ["..."]}]}.`,
-    { agentType: 'sec-analyst', label: 'Changes since base', schema: CLAIMS },
-  ))
+// One more try after a failure or timeout; null when both fail.
+const twice = async (run) => { const first = await run(); return first || run() }
+
+// Units of work: each is written, checked, verified, maybe revised, then edited.
+const units = []
+for (const section of sections) {
+  const brief = await briefOf(section)
+  const task = TASKS[section]
+  units.push({
+    key: section, kind: 'claims', field: 'text', label: task.label, agentType: task.agentType || 'sec-analyst', brief,
+    write: () => `${common}\n${brief}\n${envelope(task.ask, '{"status", "claims": [{"text", "sources"}], "open_questions", "needs"}', '覆盖本段证据开头列出的每一项；每个数字和判断都有引用')}\n${CITE}\nReturn {"status": "done", "claims": [{"text": "...", "sources": ["..."]}], "open_questions": [], "needs": []}.`,
+  })
 }
 if (!reviewing || baseJudgments.length === 0) {
-  tasks.push(() => agent(
-    `${context}\nTask (core judgments): state the 3-5 core investment-research judgments the evidence supports about this company — durable claims about its business quality, growth, profitability, cash generation or risk that a later filing could confirm or contradict. Each is one sentence, specific and testable, with citations.\n` +
-    `${CITE}\nReturn {"judgments": [{"statement": "...", "sources": ["..."]}]}.`,
-    { agentType: 'sec-analyst', label: 'Core judgments', schema: JUDGMENTS },
-  ))
+  const brief = await briefOf('judgments')
+  units.push({
+    key: 'judgments', kind: 'judgments', field: 'statement', label: 'Core judgments', agentType: 'sec-analyst', brief,
+    write: () => `${common}\n${brief}\n${envelope('State the 3-5 core investment-research judgments the evidence supports about this company — durable claims about business quality, growth, profitability, cash generation or risk that a later filing could confirm or contradict. Each is one sentence, specific and testable.' + (prepared.focus ? ' At least one judgment answers the research focus.' : ''), '{"status", "judgments": [{"statement", "sources"}], "open_questions"}', '每条判断可被后续财报检验，有引用')}\n${CITE}\nReturn {"status": "done", "judgments": [{"statement": "...", "sources": ["..."]}], "open_questions": []}.`,
+  })
 }
-for (const judgment of reviewing ? baseJudgments.slice(0, 8) : []) {
-  tasks.push(() => agent(
-    `${context}\nThis version reviews an earlier version. comparison.json lists what changed since the base cutoff.\n` +
-    `Task (judgment review ${judgment.id}): test this earlier judgment against the evidence now available, especially the new filings: "${judgment.statement}".\n` +
-    'Give a verdict: "support" (new evidence confirms it), "weaken" (new evidence contradicts part of it), "mixed" (evidence points both ways) or "insufficient" (nothing new bears on it). Explain the reason in one or two sentences. If the verdict is weaken or mixed, propose a revised statement in proposed_statement; otherwise repeat the original.\n' +
-    `${CITE}\nReturn {"verdict": "...", "reason": "...", "proposed_statement": "...", "sources": ["..."]}.`,
-    { agentType: 'sec-analyst', label: `Review ${judgment.id}`, schema: REVIEW },
-  ))
+// Reviews in batches of up to four judgments, each with its own brief.
+const reviewTargets = reviewing ? baseJudgments : []
+for (let i = 0; i < reviewTargets.length; i += 4) {
+  const batch = reviewTargets.slice(i, i + 4)
+  const briefs = []
+  for (const judgment of batch) briefs.push(await briefOf(`review-${judgment.id}`))
+  units.push({
+    key: `reviews${i / 4 + 1}`, kind: 'reviews', field: 'reason', label: `Review ${batch.map((j) => j.id).join(' ')}`, agentType: 'sec-analyst', brief: briefs.join('\n'),
+    write: () => `${common}\n${briefs.join('\n')}\n${envelope(`Test each earlier judgment above (${batch.map((j) => j.id).join(', ')}) against the evidence now available, especially the new filings. For each give a verdict: "support" (new evidence confirms it), "weaken" (new evidence contradicts part of it), "mixed" (evidence points both ways) or "insufficient" (nothing new bears on it); the reason in one or two sentences; and, when the verdict is weaken or mixed, a revised statement in proposed_statement (otherwise repeat the original).`, '{"status", "reviews": [{"base_id", "verdict", "reason", "proposed_statement", "sources"}]}', '每条旧判断都有一个结论和引用')}\n${CITE}\nReturn {"status": "done", "reviews": [{"base_id": "J1", "verdict": "...", "reason": "...", "proposed_statement": "...", "sources": ["..."]}], "open_questions": []}.`,
+  })
+}
+const schemaOf = { claims: CLAIMS, judgments: JUDGMENTS, reviews: REVIEWS }
+const itemsOf = (unit, result) => (result && Array.isArray(result[unit.kind])) ? result[unit.kind] : null
+
+// 1. First drafts, all at once.
+const drafts = await parallel(units.map((unit) => () => timed(unit.key, () =>
+  twice(() => agent(unit.write(), { agentType: unit.agentType, label: unit.label, schema: schemaOf[unit.kind], timeout: TIMEOUT.write })
+    // A dispatch error (not a failed run, which returns null) means the
+    // specialist is not offered here: the SEC analyst writes the part instead.
+    .catch((e) => {
+      if (unit.agentType === 'sec-analyst') return null
+      log(`${unit.key}: ${unit.agentType} unavailable (${String(e && e.message || e)}); using sec-analyst`)
+      unit.agentType = 'sec-analyst'
+      return agent(unit.write(), { agentType: 'sec-analyst', label: unit.label, schema: schemaOf[unit.kind], timeout: TIMEOUT.write })
+    })))))
+units.forEach((unit, i) => {
+  unit.items = itemsOf(unit, drafts[i])
+  unit.open = (drafts[i] && [...(drafts[i].open_questions || []), ...(drafts[i].needs || [])]) || []
+})
+
+// The drafts as finalize and the program check read them.
+const payload = () => {
+  const analysis = {}
+  const judgments = { candidates: [], reviews: [] }
+  for (const unit of units) {
+    if (!unit.items) continue
+    if (unit.kind === 'claims') analysis[unit.key] = unit.items
+    else if (unit.kind === 'judgments') judgments.candidates = unit.items
+    else judgments.reviews = judgments.reviews.concat(unit.items)
+  }
+  return { analysis, judgments }
+}
+// Program issues of one unit, by claim index (reviews are numbered across batches).
+const programIssues = (report, unit) => {
+  if (unit.kind === 'claims') return ((report.sections || {})[unit.key] || {}).issues || []
+  const group = ((report.judgments || {})[unit.kind === 'judgments' ? 'candidates' : 'reviews'] || {}).issues || []
+  if (unit.kind === 'judgments') return group
+  const offset = units.filter((u) => u.kind === 'reviews' && u.items && units.indexOf(u) < units.indexOf(unit)).reduce((n, u) => n + u.items.length, 0)
+  return group.filter((issue) => issue.claim === null || (issue.claim >= offset && issue.claim < offset + unit.items.length))
+    .map((issue) => issue.claim === null ? issue : { ...issue, claim: issue.claim - offset })
+}
+const numbered = (unit) => (unit.items || []).map((item, i) => `${i}. ${JSON.stringify(item)}`).join('\n')
+const verify = (unit, issues, round) => twice(() => agent(
+  `${common}\n${unit.brief}\n${envelope(
+    `Check the draft "${unit.label}" below claim by claim: does each cited paragraph or value really support the sentence; does any sentence go beyond the evidence (causes, forecasts, comparisons without a source); does any number disagree with the briefs? The program has already found the problems listed; confirm or add to them.`,
+    '{"pass", "issues": [{"claim": <index>, "problem", "fix"}]}',
+    '只核事实和引用，不评价文笔；每个问题都写出依据',
+  )}\nThe two briefs above are the evidence the writer had.\n## 草稿（第 ${round} 稿）\n${numbered(unit)}\n## 程序发现的问题\n${JSON.stringify(issues)}\nReturn {"pass": true|false, "issues": [{"claim": 0, "problem": "...", "fix": "..."}]}.`,
+  { agentType: 'verifier', label: `Verify ${unit.label}${round > 1 ? ' (revised)' : ''}`, schema: VERDICT, timeout: TIMEOUT.verify },
+))
+
+phase('Check and verify')
+const firstCheck = await research('check', payload())
+const verdicts = await parallel(units.map((unit) => () => unit.items ? verify(unit, programIssues(firstCheck, unit), 1) : Promise.resolve(null)))
+const quality = { first_issues: 0, program_issues: 0, verifier_issues: 0, revised: [], removed: [], unchecked: [], open_questions: {} }
+units.forEach((unit, i) => {
+  const fromProgram = programIssues(firstCheck, unit)
+  const fromVerifier = (verdicts[i] && verdicts[i].issues) || []
+  if (unit.items && !verdicts[i]) quality.unchecked.push(unit.key)
+  unit.issues = fromProgram.concat(fromVerifier.map((v) => ({ claim: v.claim, problem: v.problem, fix: v.fix || '', by: 'verifier' })))
+  quality.program_issues += fromProgram.length
+  quality.verifier_issues += fromVerifier.length
+  quality.first_issues += unit.issues.length
+  if (unit.open.length) quality.open_questions[unit.key] = unit.open
+})
+
+phase('Revise')
+const toRevise = units.filter((unit) => unit.items && unit.issues.length)
+const revised = await parallel(toRevise.map((unit) => () => twice(() => agent(
+  `${unit.write()}\n## 你的上一稿\n${numbered(unit)}\n## 核对发现的问题（程序和核验员）\n${JSON.stringify(unit.issues)}\nRevise the draft: fix every problem listed (correct the number or the citation, narrow the claim to what the evidence says, or delete the sentence), add a claim for each uncovered checklist item the evidence supports, and keep sentences that had no problem unchanged. Return the complete revised JSON in the same format.`,
+  { agentType: unit.agentType, label: `Revise ${unit.label}`, schema: schemaOf[unit.kind], timeout: TIMEOUT.write },
+))))
+toRevise.forEach((unit, i) => {
+  const items = itemsOf(unit, revised[i])
+  if (items) { unit.items = items; quality.revised.push(unit.key) }
+})
+// Second check on what was revised: a claim still failing is removed, with its reason recorded.
+if (toRevise.length) {
+  const secondCheck = await research('check', payload())
+  const second = await parallel(toRevise.map((unit) => () => verify(unit, programIssues(secondCheck, unit), 2)))
+  toRevise.forEach((unit, i) => {
+    const failing = programIssues(secondCheck, unit).filter((x) => x.claim !== null && !/^没有覆盖/.test(x.problem))
+      .concat(((second[i] && second[i].issues) || []))
+    if (!second[i]) quality.unchecked.push(`${unit.key} (revised)`)
+    const drop = new Set(failing.map((x) => x.claim).filter((c) => Number.isInteger(c)))
+    unit.items.forEach((item, index) => {
+      if (drop.has(index)) {
+        const reason = failing.filter((x) => x.claim === index).map((x) => x.problem).join('；')
+        quality.removed.push({ section: unit.key, text: String(item[unit.field] || '').slice(0, 200), reason })
+      }
+    })
+    unit.items = unit.items.filter((_, index) => !drop.has(index))
+    unit.uncovered = programIssues(secondCheck, unit).filter((x) => x.claim === null).map((x) => x.problem)
+  })
 }
 
-const results = await parallel(tasks)
-const analysis = {}
-const sectionNames = Object.keys(SECTIONS).concat(reviewing ? ['changes'] : [])
-sectionNames.forEach((section, i) => { if (results[i] && Array.isArray(results[i].claims)) analysis[section] = results[i].claims })
-let next = sectionNames.length
-const judgments = { candidates: [], reviews: [] }
-if (!reviewing || baseJudgments.length === 0) {
-  const proposed = results[next++]
-  if (proposed && Array.isArray(proposed.judgments)) judgments.candidates = proposed.judgments
+phase('Edit')
+const finalDraft = payload()
+const listing = Object.entries(finalDraft.analysis).map(([section, claims]) =>
+  `### ${section}\n` + claims.map((c, i) => `${section}:${i} ${JSON.stringify(c)}`).join('\n')).join('\n') +
+  '\n### judgments\n' + finalDraft.judgments.candidates.map((j, i) => `J${i + 1} ${JSON.stringify(j)}`).join('\n') +
+  '\n### reviews\n' + finalDraft.judgments.reviews.map((r) => `${r.base_id} ${JSON.stringify(r)}`).join('\n')
+const edited = await twice(() => agent(
+  `${common}\n${envelope(
+    'Read the whole research below as its editor. (1) List sentences that repeat another (keep the better-sourced one) and sentences that contradict another (keep the one the evidence supports better) in drop, by their ref such as "trends:3". (2) List core judgments (J1...) or reviews (by base_id) that the analysis does not support or contradicts, in judgment_conflicts. (3) Write a 3-5 sentence executive summary that only restates what the analysis and judgments already say, each sentence citing the same source IDs that the claims it rests on cite.' + (prepared.focus ? ` (4) In focus, answer the research focus "${prepared.focus}" in one or two cited sentences, from the analysis only.` : ''),
+    '{"summary": [{"text", "sources"}], "focus": [{"text", "sources"}], "drop": [{"ref", "reason"}], "judgment_conflicts": [{"id", "reason"}]}',
+    '摘要不引入新事实；删除建议必须说明理由',
+  )}\n## 全文\n${listing}\n${CITE}`,
+  { agentType: 'research-editor', label: 'Editor', schema: EDIT, timeout: TIMEOUT.edit },
+).catch(() => null))
+const analysis = finalDraft.analysis
+const editor = { drop: [], judgment_conflicts: [], ran: Boolean(edited) }
+if (edited) {
+  const dropRefs = new Set()
+  for (const item of edited.drop || []) {
+    const [section, index] = String(item.ref || '').split(':')
+    if (analysis[section] && analysis[section][Number(index)]) {
+      dropRefs.add(`${section}:${Number(index)}`)
+      editor.drop.push({ section, text: String(analysis[section][Number(index)].text || '').slice(0, 200), reason: String(item.reason || '') })
+    }
+  }
+  for (const section of Object.keys(analysis)) analysis[section] = analysis[section].filter((_, i) => !dropRefs.has(`${section}:${i}`))
+  if (Array.isArray(edited.summary) && edited.summary.length) analysis.summary = edited.summary
+  if (Array.isArray(edited.focus) && edited.focus.length) analysis.focus = edited.focus
+  editor.judgment_conflicts = (edited.judgment_conflicts || []).map((c) => ({ id: String(c.id || ''), reason: String(c.reason || '') }))
+} else {
+  quality.unchecked.push('editor')
 }
-for (const judgment of reviewing ? baseJudgments.slice(0, 8) : []) {
-  const review = results[next++]
-  if (review) judgments.reviews.push({ ...review, base_id: judgment.id })
-}
+quality.editor = editor
+quality.uncovered = Object.fromEntries(units.filter((u) => u.uncovered && u.uncovered.length).map((u) => [u.key, u.uncovered]))
 
 phase('Seal delivery')
-const sealed = await research('finalize', { analysis, judgments })
+const sealed = await research('finalize', { analysis, judgments: finalDraft.judgments, quality })
 return {
   status: sealed.state,
   errors: sealed.errors,
@@ -126,6 +263,8 @@ return {
   claims: sealed.claims,
   judgments: sealed.judgments,
   dropped: sealed.dropped,
+  quality: sealed.quality,
   comparison: prepared.comparison,
+  peers: prepared.peers,
   timings_s: { collect: collected.wall_s, prepare: prepared.wall_s, finalize: sealed.wall_s, analysts: agentSeconds },
 }

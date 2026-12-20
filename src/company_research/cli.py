@@ -39,6 +39,8 @@ from .core import (
     validate_analysis,
     validate_bundle,
 )
+from .briefs import build_briefs
+from .check import run_check
 from .evidence import build_evidence, evidence_ids, paragraph_lookup
 
 MAX_FILING_BYTES = 20_000_000
@@ -49,7 +51,7 @@ _last_request = [0.0]
 # Peers are collected by parallel processes; they share one pace through this file.
 _shared_pace = [None]
 # Subdirectories whose files are sealed into the manifest alongside top-level files.
-SEALED_DIRS = ("raw", "evidence", "analysis")
+SEALED_DIRS = ("raw", "evidence", "analysis", "briefs")
 UNSEALED = {"manifest.json", "scope.json", "progress.json"}
 
 
@@ -977,6 +979,11 @@ def prepare(root, *, xlsx_scripts=None, base_root=None):
     checks = build(root, preserve_workbook=True)
     request = json.loads((root / "request.json").read_text())
     snapshot = root / "snapshot.json"
+    sections = analysis_sections(root, spec, comparison)
+    base_file = root / "analysis" / "base_judgments.json"
+    base_judgments = json.loads(base_file.read_text()) if base_file.is_file() else []
+    briefs = build_briefs(root, sections=sections, base_judgments=base_judgments)
+    seal(root)  # the briefs are part of the sealed delivery
     return {
         "action": "prepare",
         "company": json.loads(snapshot.read_text()).get("company") if snapshot.exists() else None,
@@ -996,8 +1003,23 @@ def prepare(root, *, xlsx_scripts=None, base_root=None):
         ]
         if peers
         else None,
+        "sections": sections,
+        "briefs": briefs,
         "duration_s": round(time.monotonic() - started, 1),
     }
+
+
+def analysis_sections(root, spec, comparison):
+    """The analysis sections this research writes, in report order. The
+    workflow dispatches one writer per section from this list."""
+    sections = list(ANALYSIS_SECTIONS)
+    if (load_valuation(root) or {}).get("rows"):
+        sections.append("valuation")
+    if spec.peers:
+        sections.append("peers")
+    if comparison:
+        sections.append("changes")
+    return sections
 
 
 def finalize(root):
@@ -1047,8 +1069,10 @@ def finalize(root):
         kept["dropped"] = dropped
         kept["missing_sections"] = missing
         write(root / "analysis.json", kept)
+    quality = write_quality(root)
     checks = build(root, preserve_workbook=True)
     return {
+        "quality": quality,
         "action": "finalize",
         "state": checks["state"],
         "errors": checks["errors"],
@@ -1060,10 +1084,80 @@ def finalize(root):
     }
 
 
+def write_quality(root):
+    """quality.json: the program check on the delivered text, plus what the
+    workflow's checks, revisions and editor did (analysis/quality_inputs.json)."""
+    inputs_path = root / "analysis" / "quality_inputs.json"
+    if not inputs_path.is_file() or not (root / "analysis.json").is_file():
+        return None
+    inputs = json.loads(inputs_path.read_text())
+    report = run_final_check(root)
+    numbers = report["numbers"]
+    items = [i for s in report["sections"].values() for i in s["coverage"] if i["covered"] is not None]
+    claims = sum(s["claims"] for s in report["sections"].values())
+    unresolved = sum(1 for s in report["sections"].values() for i in s["issues"] if i["claim"] is not None)
+    editor = inputs.get("editor") or {}
+    quality = {
+        "claims": claims,
+        "numbers": numbers,
+        "number_rate": round(numbers["matched"] / numbers["checked"], 4) if numbers["checked"] else None,
+        "citation_issues": unresolved,
+        "coverage_rate": round(sum(1 for i in items if i["covered"]) / len(items), 4) if items else None,
+        "coverage": {k: s["coverage"] for k, s in report["sections"].items()},
+        "first_issues": inputs.get("first_issues"),
+        "program_issues": inputs.get("program_issues"),
+        "verifier_issues": inputs.get("verifier_issues"),
+        "revised": inputs.get("revised") or [],
+        "removed": inputs.get("removed") or [],
+        "unchecked": inputs.get("unchecked") or [],
+        "uncovered": inputs.get("uncovered") or {},
+        "open_questions": inputs.get("open_questions") or {},
+        "editor": editor,
+        "contradictions": len(editor.get("drop") or []),
+        "judgment_conflicts": len(editor.get("judgment_conflicts") or []),
+        # Every delivered sentence passed the verifier unless its part is listed as unchecked.
+        "support_rate": 1.0 if editor.get("ran") and not inputs.get("unchecked") else None,
+    }
+    write(root / "quality.json", quality)
+    return {k: quality[k] for k in ("claims", "number_rate", "coverage_rate", "support_rate", "first_issues", "contradictions", "judgment_conflicts")} | {"removed": len(quality["removed"])}
+
+
+def run_final_check(root):
+    """The program check on analysis.json and judgments.json as delivered."""
+    import shutil
+    import tempfile
+
+    analysis = json.loads((root / "analysis.json").read_text())
+    with tempfile.TemporaryDirectory() as scratch:
+        # run_check reads drafts from analysis/<section>.json; point it at the
+        # delivered text without touching the folder's own drafts.
+        view = Path(scratch) / "view"
+        view.mkdir()
+        for name in ("observations.json", "metrics.json", "quarters.json", "valuation.json", "peers.json", "sources.json", "comparison.json", "snapshot.json"):
+            if (root / name).is_file():
+                shutil.copy(root / name, view / name)
+        if (root / "evidence").is_dir():
+            (view / "evidence").symlink_to((root / "evidence").resolve())
+        (view / "analysis").mkdir()
+        for section, claims in analysis.items():
+            if isinstance(claims, list):
+                write(view / "analysis" / f"{section}.json", {"claims": claims})
+        judgments = load_judgments(root) or {}
+        items = judgments.get("items") or []
+        write(
+            view / "analysis" / "judgments.json",
+            {
+                "candidates": [i for i in items if i.get("kind") == "new"],
+                "reviews": [{**i, "statement": i.get("reason")} for i in items if i.get("kind") == "review"],
+            },
+        )
+        return run_check(view)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "action", choices=["collect", "collect_peer", "build", "render", "seal", "prepare", "finalize"]
+        "action", choices=["collect", "collect_peer", "build", "render", "seal", "prepare", "check", "finalize"]
     )
     parser.add_argument("--root", required=True)
     parser.add_argument("--request-json")
@@ -1096,6 +1190,8 @@ def main():
                 ensure_ascii=False,
             )
         )
+    elif args.action == "check":
+        print(json.dumps(run_check(root), ensure_ascii=False))
     elif args.action == "finalize":
         print(json.dumps(finalize(root), ensure_ascii=False))
     elif args.action == "render":

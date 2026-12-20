@@ -98,7 +98,8 @@
       "changes": "新旧对照",
       "judgments": "判断复核",
       "files": "全部文件",
-      "peers": "同业对比"
+      "peers": "同业对比",
+      "quality": "核对质量"
     },
     "section": {
       "business": "业务概况",
@@ -215,6 +216,31 @@
     "peersTable": {
       "company": "公司",
       "missing": "数据没有取到"
+    },
+    "quality": {
+      "numbers": "数字核对一致",
+      "coverage": "覆盖完成率",
+      "support": "逐句核对通过",
+      "firstIssues": "初稿问题（已退回修改）",
+      "revised": "以下部分按核对意见改过：{{parts}}",
+      "unchecked": "以下部分未经核验员核对：{{parts}}",
+      "uncovered": "「{{part}}」没有覆盖：{{items}}",
+      "conflict": "判断 {{id}} 与正文不一致：{{reason}}",
+      "removed": "核对未通过已删",
+      "dropped": "重复或矛盾已删",
+      "part": {
+        "business": "业务",
+        "trends": "财务趋势",
+        "risks": "风险",
+        "valuation": "估值",
+        "peers": "同业对比",
+        "changes": "本次变化",
+        "judgments": "核心判断",
+        "reviews": "判断复核",
+        "editor": "主编通读",
+        "summary": "执行摘要",
+        "focus": "研究重点"
+      }
     }
   },
   "common": {

@@ -1,0 +1,495 @@
+"""Evidence briefs: what each analyst needs to read, chosen by the program.
+
+Before phase 4 every analyst got only the research folder's path and opened
+files one by one, so each saw a different slice of the evidence. ``prepare``
+now writes ``briefs/``:
+
+- ``common.md`` — scope, the annual, quarterly, valuation and peer tables with
+  every number's citable ID, and the filing list. Identical for every analyst,
+  so it also forms a stable prompt-cache prefix.
+- ``<task>.md`` — the evidence paragraphs one task needs, chosen by fixed,
+  reproducible rules (newest filings first, paragraphs that match the research
+  focus ahead), with their IDs, then the list of everything left out and the
+  IDs the task may cite.
+
+The selection is deterministic: the same folder always gives the same briefs.
+Nothing here calls a model or the network.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+# Per-task paragraph text budget. Set wide: completeness first. What does not
+# fit is listed at the end of the brief so the analyst can open it.
+BRIEF_CHARS = 120_000
+COMMON_FILE = "common.md"
+
+BASE_METRICS = (
+    ("revenue", "收入"),
+    ("net_income", "净利润"),
+    ("operating_cashflow", "经营现金流"),
+    ("capex", "资本开支"),
+    ("assets", "总资产"),
+    ("liabilities", "总负债"),
+    ("equity", "股东权益"),
+)
+DERIVED = (
+    ("revenue_growth", "收入增长率", ("revenue",), "本期收入 / 上期收入 − 1"),
+    ("net_margin", "净利率", ("net_income", "revenue"), "净利润 / 收入"),
+    ("free_cashflow", "自由现金流", ("operating_cashflow", "capex"), "经营现金流 − 资本开支"),
+    ("cash_conversion", "现金转换率", ("operating_cashflow", "net_income"), "经营现金流 / 净利润"),
+    ("debt_ratio", "资产负债率", ("liabilities", "assets"), "总负债 / 总资产"),
+)
+RATIOS = {"revenue_growth", "net_margin", "cash_conversion", "debt_ratio", "fcf_yield"}
+
+# Paragraphs in the MD&A that describe segments, products and markets.
+_BUSINESS_WORDS = re.compile(
+    r"\b(segment|segments|product|products|services|geograph\w*|region\w*|customer\w*|market share|subscription\w*)\b",
+    re.IGNORECASE,
+)
+_WORD = re.compile(r"[A-Za-z][A-Za-z0-9&\-]{2,}")
+_STOP = {"the", "and", "for", "with", "can", "will", "from", "that", "this", "its", "are", "was", "has"}
+
+
+def _load(root: Path, name: str, default=None):
+    path = root / name
+    try:
+        return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else default
+    except (OSError, ValueError):
+        return default
+
+
+def money(value) -> str:
+    """USD in 亿美元 with two decimals, the unit the reports use."""
+    if value is None:
+        return "—"
+    return f"{value / 1e8:,.2f} 亿美元"
+
+
+def number(key, value) -> str:
+    if value is None:
+        return "—"
+    if key in RATIOS:
+        return f"{value:.2%}"
+    return money(value)
+
+
+def focus_terms(focus: str | None) -> list[str]:
+    """Latin-script terms of the research focus (filings are in English)."""
+    return sorted({w.lower() for w in _WORD.findall(focus or "") if w.lower() not in _STOP})
+
+
+def filing_label(source: dict) -> str:
+    form = source.get("form") or ""
+    report = source.get("reportDate") or source.get("report_date") or ""
+    accepted = (source.get("acceptanceDateTime") or source.get("filingDate") or "")[:10]
+    if form.startswith("10-K"):
+        kind = f"{report[:4]} 财年年报" if report else "年报"
+    elif form.startswith("10-Q"):
+        kind = f"季报（截至 {report}）" if report else "季报"
+    elif form.startswith("8-K"):
+        kind = f"业绩新闻稿（{report}）" if report else "业绩新闻稿"
+    else:
+        kind = form or "申报文件"
+    return f"{kind}，{form}，{accepted} 提交" if accepted else f"{kind}，{form}"
+
+
+# --- common brief -----------------------------------------------------------
+
+
+def _source_ids(observations, metric, end):
+    return [o["source_id"] for o in observations if o["metric"] == metric and o["end"] == end]
+
+
+def annual_table(metrics, observations) -> tuple[list[str], set[str]]:
+    lines, ids = [], set()
+    if not metrics:
+        return ["（研究区间内没有年度数据）"], ids
+    lines.append("| 财年截止 | 指标 | 数值 | 引用 ID |")
+    lines.append("| --- | --- | --- | --- |")
+    periods = [row["period"] for row in metrics]
+    for index, row in enumerate(metrics):
+        period = row["period"]
+        for key, label in BASE_METRICS:
+            refs = _source_ids(observations, key, period)
+            if row.get(key) is None and not refs:
+                continue
+            ids.update(refs)
+            lines.append(f"| {period} | {label} | {number(key, row.get(key))} | {', '.join(refs) or '—'} |")
+        for key, label, inputs, formula in DERIVED:
+            value = row.get(key)
+            if value is None:
+                continue
+            refs = [r for m in inputs for r in _source_ids(observations, m, period)]
+            if key == "revenue_growth" and index > 0:
+                refs += _source_ids(observations, "revenue", periods[index - 1])
+            elif key == "revenue_growth":
+                earlier = sorted({o["end"] for o in observations if o["metric"] == "revenue" and o["end"] < period})
+                if earlier:
+                    refs += _source_ids(observations, "revenue", earlier[-1])
+            ids.update(refs)
+            lines.append(f"| {period} | {label}（{formula}） | {number(key, value)} | {', '.join(refs) or '—'} |")
+    return lines, ids
+
+
+QUARTER_METRICS = BASE_METRICS[:4]
+
+
+def quarter_table(series) -> tuple[list[str], set[str]]:
+    quarters = (series or {}).get("quarters") or []
+    lines, ids = [], set()
+    if not quarters:
+        return ["（研究区间内没有季度数据）"], ids
+    lines.append("| 财季 | 期间 | 指标 | 单季数值 | 口径 | 引用 ID |")
+    lines.append("| --- | --- | --- | --- | --- | --- |")
+    for quarter in quarters:
+        for key, label in BASE_METRICS:
+            value = (quarter.get("values") or {}).get(key)
+            if not value:
+                continue
+            refs = list(value.get("sources") or [])
+            ids.update(refs)
+            basis = {"reported": "直接披露", "derived": "由累计值相减"}.get(value.get("basis"), value.get("basis") or "")
+            lines.append(
+                f"| {quarter.get('label')} | {quarter.get('start') or ''}~{quarter.get('end')} | {label} | "
+                f"{money(value.get('value'))} | {basis} | {', '.join(refs)} |"
+            )
+    for note in (series or {}).get("notes") or []:
+        lines.append(f"\n说明：{note}")
+    return lines, ids
+
+
+def valuation_table(valuation) -> tuple[list[str], set[str]]:
+    rows = (valuation or {}).get("rows") or []
+    ids = set()
+    if not rows:
+        reason = (valuation or {}).get("reason") or "没有截止日前的股价"
+        return [f"（没有估值数据：{reason}）"], ids
+    lines = [
+        f"口径：{valuation.get('method', '')}",
+        "",
+        "| 行 ID | 时点 | 股价日期 | 收盘价 | 市值 | P/E | P/S | 自由现金流收益率 | 引用 ID |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for row in rows:
+        refs = list(row.get("sources") or [])
+        ids.add(row["id"])
+        ids.update(refs)
+        pe = "—（利润为负或缺失）" if row.get("pe") is None else f"{row['pe']:.2f}"
+        ps = "—" if row.get("ps") is None else f"{row['ps']:.2f}"
+        lines.append(
+            f"| {row['id']} | {row.get('label')} | {row.get('price_date')} | {row.get('price')} | "
+            f"{money(row.get('market_cap'))} | {pe} | {ps} | {number('fcf_yield', row.get('fcf_yield'))} | {', '.join(refs)} |"
+        )
+    for price in (valuation or {}).get("prices") or []:
+        ids.add(price["id"])
+    return lines, ids
+
+
+def peer_lines(peers) -> tuple[list[str], set[str]]:
+    companies = (peers or {}).get("companies") or []
+    ids = set()
+    if not companies:
+        return [], ids
+    lines = [
+        "| 公司 | 财年截止 | 收入 | 收入增长率 | 净利率 | 自由现金流 | 资产负债率 | 现金转换率 | P/E | P/S | 引用 ID |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for company in companies:
+        name = company.get("name") or f"CIK {company.get('cik')}"
+        if company.get("missing"):
+            lines.append(f"| {name} | 数据未取到 | | | | | | | | | |")
+            continue
+        values = company.get("values") or {}
+        refs = sorted({r for group in (company.get("sources") or {}).values() for r in group})
+        market = company.get("valuation") or {}
+        refs += [r for r in market.get("sources") or [] if r not in refs]
+        ids.update(refs)
+        mark = "（本公司）" if company.get("primary") else ""
+        pe = "—" if market.get("pe") is None else f"{market['pe']:.2f}"
+        ps = "—" if market.get("ps") is None else f"{market['ps']:.2f}"
+        lines.append(
+            f"| {name}{mark} | {company.get('period') or '—'} | {money(values.get('revenue'))} | "
+            f"{number('revenue_growth', values.get('revenue_growth'))} | {number('net_margin', values.get('net_margin'))} | "
+            f"{money(values.get('free_cashflow'))} | {number('debt_ratio', values.get('debt_ratio'))} | "
+            f"{number('cash_conversion', values.get('cash_conversion'))} | {pe} | {ps} | {', '.join(refs)} |"
+        )
+    return lines, ids
+
+
+def common_brief(root: Path, spec: dict, company: str | None) -> tuple[str, set[str]]:
+    observations = _load(root, "observations.json", [])
+    metrics = _load(root, "metrics.json", [])
+    series = _load(root, "quarters.json", {})
+    valuation = _load(root, "valuation.json")
+    peers = _load(root, "peers.json")
+    sources = _load(root, "sources.json", [])
+    comparison = _load(root, "comparison.json")
+
+    ids: set[str] = set()
+    out = [f"# 研究简报：{company or 'CIK ' + str(spec.get('cik'))}", ""]
+    out.append(f"- 截止日：{spec.get('as_of')}（截止时刻 {spec.get('cutoff_at') or '见 request.json'}，只用这之前 SEC 已接受的申报）")
+    if spec.get("start"):
+        out.append(f"- 研究区间：{spec['start']} 至 {spec.get('as_of')}（覆盖整个区间，不只是最近一期）")
+    else:
+        out.append("- 研究区间：默认窗口（截止日前约 2 年的季度和最近几个财年）")
+    if spec.get("focus"):
+        out.append(f"- 研究重点：{spec['focus']}")
+    out.append("- 数字单位：金额一律为亿美元（1 亿 = 1e8），比率为百分比。引用时写表格最后一列的 ID。")
+    out += ["", "## 年度数据（metrics.json、observations.json）", ""]
+    lines, found = annual_table(metrics, observations)
+    out += lines
+    ids |= found
+    out += ["", "## 季度数据（quarters.json，单季值）", ""]
+    lines, found = quarter_table(series)
+    out += lines
+    ids |= found
+    out += ["", "## 估值（valuation.json）", ""]
+    lines, found = valuation_table(valuation)
+    out += lines
+    ids |= found
+    lines, found = peer_lines(peers)
+    if lines:
+        out += ["", "## 同业对比（peers.json，各公司区间内最近一个财年，同一口径）", ""] + lines
+        ids |= found
+    if comparison:
+        summary = comparison.get("summary") or {}
+        out += ["", "## 与上一版本相比（comparison.json）", ""]
+        out.append(
+            f"新申报 {summary.get('new_filings', 0)} 份，新期间 {summary.get('new_periods', 0)} 项，"
+            f"修订 {summary.get('revisions', 0)} 项，无法比较 {summary.get('incomparable', 0)} 项。"
+        )
+        for filing in comparison.get("new_filings") or []:
+            accession = filing.get("accession") or filing.get("id")
+            if accession:
+                ids.add(accession)
+                out.append(f"- 新申报 {accession}：{filing.get('form', '')} {filing.get('report_date') or filing.get('reportDate') or ''}")
+    out += ["", "## 申报清单（sources.json；accession 可作为整份申报的引用）", ""]
+    for source in sorted(sources, key=lambda s: (s.get("reportDate") or "", s["id"]), reverse=True):
+        ids.add(source["id"])
+        out.append(f"- {source['id']}：{filing_label(source)}")
+    return "\n".join(out) + "\n", ids
+
+
+# --- evidence selection -----------------------------------------------------
+
+
+def load_evidence(root: Path) -> list[dict]:
+    """Evidence filings, newest first, each with its sections' paragraphs."""
+    index = _load(root, "evidence/index.json", []) or []
+    filings = []
+    for entry in index:
+        data = _load(root, entry["file"])
+        if data:
+            filings.append(data)
+    filings.sort(key=lambda f: (f.get("report_date") or "", f.get("accession")), reverse=True)
+    return filings
+
+
+def _form(filing) -> str:
+    return (filing.get("form") or "").split("/")[0]
+
+
+def _of_form(filings, form):
+    return [f for f in filings if _form(f) == form]
+
+
+def _paragraphs(filing, section):
+    return [
+        {**p, "accession": filing["accession"], "form": filing.get("form"), "report_date": filing.get("report_date")}
+        for p in (filing.get("sections") or {}).get(section) or []
+    ]
+
+
+def _normal(text: str) -> str:
+    return re.sub(r"[^a-z]+", " ", text.lower()).strip()
+
+
+def _focus_hit(paragraph, terms) -> bool:
+    if not terms:
+        return False
+    text = (paragraph.get("heading", "") + " " + paragraph.get("text", "")).lower()
+    return any(re.search(r"\b" + re.escape(t) + r"\b", text) for t in terms)
+
+
+def select_paragraphs(filings, task, *, terms=(), new_accessions=(), cited=()):
+    """Candidate paragraphs for ``task``, in reading order of priority."""
+    tenks, tenqs, press = _of_form(filings, "10-K"), _of_form(filings, "10-Q"), _of_form(filings, "8-K")
+    chosen = []
+    if task == "business":
+        if tenks:
+            chosen += _paragraphs(tenks[0], "business")
+            chosen += [p for p in _paragraphs(tenks[0], "mdna") if _BUSINESS_WORDS.search(p["heading"] + " " + p["text"])]
+    elif task == "trends":
+        for filing in tenks:
+            chosen += _paragraphs(filing, "mdna")
+        for filing in tenqs[:2]:
+            chosen += _paragraphs(filing, "mdna")
+        for filing in press:
+            chosen += _paragraphs(filing, "press")
+    elif task == "risks":
+        if tenks:
+            chosen += _paragraphs(tenks[0], "risk")
+        known = {_normal(p["text"]) for p in chosen}
+        for filing in tenqs:
+            for p in _paragraphs(filing, "risk"):
+                key = _normal(p["text"])
+                if key not in known:
+                    known.add(key)
+                    chosen.append(p)
+    elif task == "judgments":
+        if tenks:
+            chosen += _paragraphs(tenks[0], "business")[:40]
+            chosen += _paragraphs(tenks[0], "mdna")
+            chosen += _paragraphs(tenks[0], "risk")[:40]
+        for filing in tenqs[:1]:
+            chosen += _paragraphs(filing, "mdna")
+        for filing in press[:1]:
+            chosen += _paragraphs(filing, "press")
+    elif task == "changes":
+        for filing in filings:
+            if filing["accession"] in new_accessions:
+                for section in ("mdna", "press", "risk"):
+                    chosen += _paragraphs(filing, section)
+    elif task.startswith("review"):
+        wanted = set(cited)
+        for filing in filings:
+            for section in (filing.get("sections") or {}):
+                chosen += [p for p in _paragraphs(filing, section) if p["id"] in wanted]
+        for filing in filings:
+            if filing["accession"] in new_accessions:
+                for section in ("mdna", "press"):
+                    chosen += _paragraphs(filing, section)
+    # valuation and peers read the tables in common.md; no paragraphs of their own.
+    seen, ordered = set(), []
+    for p in chosen:
+        if p["id"] not in seen:
+            seen.add(p["id"])
+            ordered.append(p)
+    if terms:
+        # Stable: focus hits move ahead, the rest keep their order.
+        ordered = [p for p in ordered if _focus_hit(p, terms)] + [p for p in ordered if not _focus_hit(p, terms)]
+    return ordered
+
+
+def fit(paragraphs, budget=BRIEF_CHARS):
+    """Paragraphs that fit the budget, and the ones left out."""
+    kept, left, used = [], [], 0
+    for p in paragraphs:
+        size = len(p["text"]) + len(p.get("heading") or "") + 80
+        if used + size <= budget:
+            kept.append(p)
+            used += size
+        else:
+            left.append(p)
+    return kept, left
+
+
+def _omitted_summary(left):
+    """'accession section: p3–p9, p12' lines for what did not fit."""
+    groups = {}
+    for p in left:
+        accession, _, local = p["id"].partition("#")
+        section, _, number = local.rpartition("-p")
+        groups.setdefault((accession, section), []).append(int(number) if number.isdigit() else number)
+    lines = []
+    for (accession, section), numbers in sorted(groups.items()):
+        numbers = sorted(n for n in numbers if isinstance(n, int))
+        spans, start = [], None
+        for i, n in enumerate(numbers):
+            if start is None:
+                start = n
+            if i + 1 == len(numbers) or numbers[i + 1] != n + 1:
+                spans.append(f"p{start}" if start == n else f"p{start}–p{n}")
+                start = None
+        lines.append(f"- evidence/{accession}.json 的 {section}：{', '.join(spans)}")
+    return lines
+
+
+TASK_TITLES = {
+    "business": "业务",
+    "trends": "财务趋势",
+    "risks": "风险",
+    "valuation": "估值",
+    "peers": "同业对比",
+    "changes": "本次变化",
+    "judgments": "核心判断",
+}
+
+
+def task_brief(task, title, paragraphs, left, common_ids, checklist=()):
+    out = [f"# 本段证据：{title}", ""]
+    applicable = [item["label"] for item in checklist if item["applicable"]]
+    if applicable:
+        out.append("本段必须覆盖（程序会逐项检查）：" + "；".join(applicable) + "。")
+        out.append("")
+    if not paragraphs:
+        out.append("本段没有单独的申报段落，依据上面共用简报里的表格写作。")
+    current = None
+    for p in paragraphs:
+        group = (p["accession"], p.get("form"), p.get("report_date"))
+        if group != current:
+            current = group
+            out += ["", f"## {p.get('form')} {p.get('report_date') or ''}（{p['accession']}）", ""]
+        heading = f"〔{p['heading']}〕" if p.get("heading") else ""
+        out.append(f"[{p['id']}] {heading}{p['text']}")
+    if left:
+        out += ["", "## 未收录（篇幅所限；需要时可打开对应文件读取）", ""] + _omitted_summary(left)
+    ids = sorted({p["id"] for p in paragraphs})
+    out += ["", "## 本段可引用的段落 ID", ""]
+    out.append(", ".join(ids) if ids else "（无，引用共用简报表格里的 ID）")
+    out.append("")
+    out.append("共用简报表格里的数字 ID 和申报 accession 同样可以引用。不要引用两份简报里都没有出现的 ID，除非你打开文件亲眼看到。")
+    return "\n".join(out) + "\n", set(ids) | common_ids
+
+
+def build_briefs(root: Path, *, sections=(), base_judgments=()) -> dict:
+    """Write briefs/ and return a summary for the workflow and validation."""
+    request = _load(root, "request.json", {}) or {}
+    snapshot = _load(root, "snapshot.json", {}) or {}
+    comparison = _load(root, "comparison.json") or {}
+    folder = root / "briefs"
+    folder.mkdir(exist_ok=True)
+    for old in folder.glob("*.md"):
+        old.unlink()
+    common, common_ids = common_brief(root, request, snapshot.get("company"))
+    (folder / COMMON_FILE).write_text(common, encoding="utf-8")
+
+    filings = load_evidence(root)
+    terms = focus_terms(request.get("focus"))
+    new_accessions = {
+        f.get("accession") or f.get("id") for f in comparison.get("new_filings") or [] if isinstance(f, dict)
+    }
+    tasks = [(s, TASK_TITLES.get(s, s), {}) for s in sections]
+    if not base_judgments:
+        tasks.append(("judgments", TASK_TITLES["judgments"], {}))
+    for judgment in base_judgments or []:
+        tasks.append(
+            (f"review-{judgment['id']}", f"复核判断 {judgment['id']}", {"cited": judgment.get("sources") or []})
+        )
+    summary = {"common_chars": len(common), "tasks": {}, "truncated": []}
+    from .check import References, coverage_items
+    from .core import is_financial
+
+    refs = References(root)
+    financial = is_financial(snapshot.get("sic"))
+    for task, title, extra in tasks:
+        candidates = select_paragraphs(filings, task, terms=terms, new_accessions=new_accessions, cited=extra.get("cited", ()))
+        kept, left = fit(candidates)
+        checklist = coverage_items(refs, task, new_filings=sorted(new_accessions), financial=financial)
+        text, ids = task_brief(task, title, kept, left, common_ids, checklist)
+        if task.startswith("review-"):
+            judgment = next(j for j in base_judgments if f"review-{j['id']}" == task)
+            text = (
+                f"# 待复核的判断 {judgment['id']}\n\n{judgment['statement']}\n\n原引用：{', '.join(judgment.get('sources') or []) or '无'}\n\n"
+                + text
+            )
+        (folder / f"{task}.md").write_text(text, encoding="utf-8")
+        summary["tasks"][task] = {"paragraphs": len(kept), "left_out": len(left), "chars": len(text), "citable": len(ids)}
+        if left:
+            summary["truncated"].append(task)
+    (folder / "index.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
+    return summary

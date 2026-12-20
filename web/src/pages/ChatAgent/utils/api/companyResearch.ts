@@ -99,9 +99,31 @@ export interface ResearchDelivery {
   comparison?: ResearchComparison | null;
   peers?: { companies: ResearchPeerRow[] } | null;
   valuation?: ResearchValuation | null;
+  quality?: ResearchQuality | null;
   version?: number;
   base_thread_id?: string | null;
   deep_checked?: boolean;
+}
+
+export interface ResearchQualityNote {
+  section: string;
+  text: string;
+  reason: string;
+}
+
+export interface ResearchQuality {
+  claims?: number | null;
+  numbers: { checked?: number; matched?: number };
+  number_rate?: number | null;
+  coverage_rate?: number | null;
+  support_rate?: number | null;
+  first_issues?: number | null;
+  revised: string[];
+  removed: ResearchQualityNote[];
+  dropped: ResearchQualityNote[];
+  judgment_conflicts: { id: string; reason: string }[];
+  uncovered: Record<string, string[]>;
+  unchecked: string[];
 }
 
 export interface ResearchVersion {

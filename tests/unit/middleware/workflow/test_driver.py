@@ -1467,3 +1467,26 @@ async def test_ui_snapshot_caps_script_chatter_keeps_structure() -> None:
     assert structural[0] == "run_started"
     assert structural[-1] == "run_completed"
     assert "child_started" in structural and "child_done" in structural
+
+
+@pytest.mark.asyncio
+async def test_a_shipped_workflow_can_give_a_child_a_shorter_clock() -> None:
+    driver, _, dispatcher, _ = await _make_driver(
+        _script("return await agent('a', { timeout: 20 });"),
+        behaviors=[Immediate({"success": True, "result": "A"})],
+        caps=_caps(child_timeout=1800, run_timeout=16200),
+        source="builtin",
+    )
+    await driver.run()
+    assert dispatcher.calls[0]["time_limit"] <= 20
+
+
+@pytest.mark.asyncio
+async def test_other_scripts_may_not_set_a_child_timeout() -> None:
+    driver, _, dispatcher, backend = await _make_driver(
+        _script("return await agent('a', { timeout: 20 });"),
+        behaviors=[Immediate({"success": True, "result": "A"})],
+    )
+    with pytest.raises(Exception, match="only available to shipped workflows"):
+        await driver.run()
+    assert dispatcher.calls == []

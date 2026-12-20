@@ -248,3 +248,57 @@ async def test_progress_tracks_steps_and_the_analysis_gap() -> None:
     assert state["status"] == "failed" and state["error"] == "finalize"
     assert state["steps"]["analysis"]["status"] == "done"
     assert all("duration_s" in state["steps"][s] for s in ("collect", "prepare", "analysis", "finalize"))
+
+
+class ReadBackend(ExecBackend):
+    def __init__(self, files: dict[str, str]) -> None:
+        super().__init__()
+        self.files = files
+
+    async def aread_text(self, path: str) -> str | None:
+        return self.files.get(path)
+
+
+@pytest.mark.asyncio
+async def test_brief_reads_a_brief_without_a_sandbox_command() -> None:
+    backend = ReadBackend({"research/t-1/briefs/trends.md": "# trends"})
+    result = await _run(backend, "brief", opts={"task": "trends"})
+    assert result == {"task": "trends", "text": "# trends"}
+    assert backend.commands == []
+    assert (await _run(ReadBackend({"research/t-1/briefs/review-J12.md": "x"}), "brief", opts={"task": "review-J12"}))["text"] == "x"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("task", ["../scope", "trends.md", "", "Review-J1"])
+async def test_brief_names_are_fixed(task: str) -> None:
+    with pytest.raises(WorkflowUsageError):
+        await _run(ReadBackend({}), "brief", opts={"task": task})
+
+
+@pytest.mark.asyncio
+async def test_a_missing_brief_is_a_host_error() -> None:
+    with pytest.raises(WorkflowHostError):
+        await _run(ReadBackend({}), "brief", opts={"task": "risks"})
+
+
+@pytest.mark.asyncio
+async def test_prepare_saves_the_base_judgments_first() -> None:
+    backend = ExecBackend()
+    scope = {**SCOPE, "base_judgments": [{"id": "J1", "statement": "s", "sources": []}]}
+    await _run(backend, "prepare", scope=scope)
+    assert json.loads(backend.writes["research/t-1/analysis/base_judgments.json"])[0]["id"] == "J1"
+
+
+@pytest.mark.asyncio
+async def test_check_saves_the_drafts_then_runs_the_program_check() -> None:
+    backend = ExecBackend('{"sections": {}}')
+    await _run(backend, "check", opts={"analysis": {"trends": [{"text": "t", "sources": ["a"]}]}, "judgments": {"candidates": [], "reviews": []}})
+    assert "research/t-1/analysis/trends.json" in backend.writes
+    assert "company_research.cli check" in backend.commands[0][0]
+
+
+@pytest.mark.asyncio
+async def test_finalize_saves_the_quality_record() -> None:
+    backend = ExecBackend()
+    await _run(backend, "finalize", opts={"analysis": {}, "quality": {"first_issues": 2}})
+    assert json.loads(backend.writes["research/t-1/analysis/quality_inputs.json"]) == {"first_issues": 2}

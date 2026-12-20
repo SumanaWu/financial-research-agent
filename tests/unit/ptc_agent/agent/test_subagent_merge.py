@@ -451,6 +451,7 @@ def test_memory_is_on_for_the_builtins_that_take_open_ended_work():
         "sec-analyst": False,
         "verifier": False,
         "valuation-analyst": False,
+        "research-editor": False,
     }
 
 

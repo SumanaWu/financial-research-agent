@@ -38,6 +38,7 @@ def test_defaults_and_unknown_options_are_ignored() -> None:
         "label": None,
         "phase": None,
         "schema": None,
+        "timeout": None,
     }
 
 
@@ -233,3 +234,10 @@ def test_a_reply_too_deep_to_decode_fails_its_own_child() -> None:
 
     shallow = "[" * 100 + "1" + "]" * 100
     assert parse_schema_result(shallow, {"type": "object"})[0] is False
+
+
+def test_timeout_is_a_bounded_number_of_seconds() -> None:
+    assert _validate(opts={"timeout": 300})["timeout"] == 300.0
+    for bad in (5, True, "300", 10**9):
+        with pytest.raises(DispatchValidationError):
+            _validate(opts={"timeout": bad})

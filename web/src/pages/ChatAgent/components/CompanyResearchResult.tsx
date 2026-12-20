@@ -22,6 +22,7 @@ import {
   type ResearchDelivery,
   type ResearchJudgments,
   type ResearchPeerRow,
+  type ResearchQuality,
   type ResearchValuation,
   type ResearchState,
   type ResearchStepName,
@@ -52,7 +53,7 @@ const VERDICT_TONE: Record<string, string> = {
   insufficient: 'border-(--color-border-default) bg-(--color-bg-tag) text-(--color-text-secondary)',
 };
 
-type Tab = 'overview' | 'peers' | 'changes' | 'judgments' | 'files';
+type Tab = 'overview' | 'quality' | 'peers' | 'changes' | 'judgments' | 'files';
 
 function seconds(value: number | undefined, locale: string) {
   if (value === undefined) return null;
@@ -357,6 +358,49 @@ function VersionMenu({ threadId, current }: { threadId: string; current?: number
   );
 }
 
+function Quality({ quality }: { quality: ResearchQuality }) {
+  const { t } = useTranslation();
+  const rate = (value?: number | null) => (value === null || value === undefined ? '—' : `${Math.round(value * 1000) / 10}%`);
+  const section = (key: string) => t(`companyResearch.quality.part.${key.replace(/\d+$/, '').replace(' (revised)', '')}`, { defaultValue: key });
+  const tiles: [string, string][] = [
+    ['numbers', quality.numbers.checked ? `${quality.numbers.matched ?? 0}/${quality.numbers.checked}` : '—'],
+    ['coverage', rate(quality.coverage_rate)],
+    ['support', rate(quality.support_rate)],
+    ['firstIssues', quality.first_issues === null || quality.first_issues === undefined ? '—' : String(quality.first_issues)],
+  ];
+  const notes = [...quality.removed.map(n => ({ ...n, kind: 'removed' })), ...quality.dropped.map(n => ({ ...n, kind: 'dropped' }))];
+  return (
+    <div className="space-y-3 text-sm" data-testid="research-quality">
+      <div className="grid grid-cols-2 gap-2 @md:grid-cols-4">
+        {tiles.map(([key, value]) => (
+          <div key={key} className="rounded-md border border-(--color-border-subtle) px-3 py-2">
+            <p className="text-xs text-(--color-text-tertiary)">{t(`companyResearch.quality.${key}`)}</p>
+            <p className="text-base font-semibold tabular-nums text-(--color-text-primary)">{value}</p>
+          </div>
+        ))}
+      </div>
+      {quality.revised.length > 0 && <p className="text-(--color-text-secondary)">{t('companyResearch.quality.revised', { parts: quality.revised.map(section).join('、') })}</p>}
+      {quality.unchecked.length > 0 && <p className="text-(--color-warning)">{t('companyResearch.quality.unchecked', { parts: quality.unchecked.map(section).join('、') })}</p>}
+      {Object.entries(quality.uncovered).map(([key, missing]) => (
+        <p key={key} className="text-(--color-warning)">{t('companyResearch.quality.uncovered', { part: section(key), items: missing.map(m => m.replace('没有覆盖：', '')).join('；') })}</p>
+      ))}
+      {quality.judgment_conflicts.map(conflict => (
+        <p key={conflict.id} className="text-(--color-warning)">{t('companyResearch.quality.conflict', { id: conflict.id, reason: conflict.reason })}</p>
+      ))}
+      {notes.length > 0 && (
+        <ul className="space-y-1">
+          {notes.map((note, i) => (
+            <li key={i} className="text-(--color-text-secondary)">
+              <span className="mr-1 rounded bg-(--color-bg-tag) px-1.5 py-0.5 text-xs">{t(`companyResearch.quality.${note.kind}`)}</span>
+              {section(note.section)}：{note.text}<span className="text-(--color-text-tertiary)">（{note.reason}）</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function TabButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <button type="button" role="tab" aria-selected={active} onClick={onClick}
@@ -408,6 +452,7 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
   const download = (name: string) => { void triggerFileDownload(workspaceId, `${data.root}/${name}`); };
   const openReport = () => (onOpenFile ? onOpenFile(`${data.root}/report.html`) : download('report.html'));
   const tabs: Tab[] = ['overview'];
+  if (data.quality) tabs.push('quality');
   if (data.peers?.companies.length) tabs.push('peers');
   if (data.comparison) tabs.push('changes');
   if (data.judgments?.items.length) tabs.push('judgments');
@@ -492,6 +537,7 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
         )}
         <div role="tabpanel">
           {activeTab === 'overview' && delivered && data.valuation?.price_date && <div className="mb-3"><Valuation valuation={data.valuation} /></div>}
+          {activeTab === 'quality' && data.quality && <Quality quality={data.quality} />}
           {activeTab === 'peers' && data.peers && <Peers rows={data.peers.companies} />}
           {activeTab === 'overview' && (delivered ? <Issues data={data} /> : data.state === 'running' || data.state === 'pending'
             ? <p className="flex items-center gap-2 text-sm text-(--color-text-secondary)"><Loader2 className="size-4 animate-spin" aria-hidden />{t('companyResearch.runningHint')}</p>

@@ -33,7 +33,7 @@ class ResearchRequest(BaseModel):
     start: date | None = None
     cutoff_at: datetime | None = None
     focus: str = Field(default="", max_length=2000)
-    # Peer companies compared with this one (peer-comparison workflow).
+    # Peer companies compared with this one (the company-research workflow collects them too).
     peers: list[str] = Field(default_factory=list, max_length=MAX_PEERS)
 
     @field_validator("peers", mode="before")
@@ -378,7 +378,7 @@ def reader_text(text):
 
 ANALYSIS_SECTIONS = ("business", "trends", "risks")
 # Written only when they apply: a review of a base version, a peer comparison, a valuation.
-OPTIONAL_SECTIONS = ("changes", "peers", "valuation")
+OPTIONAL_SECTIONS = ("changes", "peers", "valuation", "summary", "focus")
 
 
 def allowed_references(observations, sources, evidence_ids=()):

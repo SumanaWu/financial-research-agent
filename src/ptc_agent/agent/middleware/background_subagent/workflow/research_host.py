@@ -10,6 +10,7 @@ inline script, or any thread without a research scope, gets a usage error.
 from __future__ import annotations
 
 import json
+import re
 import shlex
 import time
 from typing import Any
@@ -18,15 +19,25 @@ from ptc_agent.agent.middleware.background_subagent.workflow.engine import (
     WorkflowHostError,
     WorkflowUsageError,
 )
+from src.company_research.core import ANALYSIS_SECTIONS as _BASE
+from src.company_research.core import OPTIONAL_SECTIONS as _OPTIONAL
 
 # Action -> sandbox timeout in seconds.
 RESEARCH_ACTIONS: dict[str, int] = {
     "collect": 900,
     "collect_peer": 600,
     "prepare": 600,
+    "check": 180,
     "finalize": 300,
 }
-ANALYSIS_SECTIONS = ("business", "trends", "risks", "changes", "peers", "valuation")
+# Host-only actions: read a file the program wrote, no sandbox command.
+READ_ACTIONS = ("brief",)
+# Steps shown on the result card; check and brief run inside "analysis".
+TRACKED_ACTIONS = ("collect", "collect_peer", "prepare", "finalize")
+ANALYSIS_SECTIONS = _BASE + _OPTIONAL
+_BRIEF_NAME = re.compile(r"^(common|[a-z]+|review-J\d{1,3})$")
+MAX_BRIEF_CHARS = 400_000
+MAX_QUALITY_CHARS = 200_000
 MAX_JUDGMENTS = 12
 MAX_CLAIMS = 60
 MAX_CLAIM_CHARS = 2000
@@ -153,15 +164,28 @@ async def run_research_action(
         raise WorkflowUsageError(
             "research() is only available to shipped workflows in a company-research thread"
         )
-    if action not in RESEARCH_ACTIONS:
+    if action not in RESEARCH_ACTIONS and action not in READ_ACTIONS:
         raise WorkflowUsageError(
             f"research(action): unknown action '{action}'. "
-            f"Available: {', '.join(RESEARCH_ACTIONS)}"
+            f"Available: {', '.join([*RESEARCH_ACTIONS, *READ_ACTIONS])}"
         )
     root = research_root(thread_id)
     base_thread = scope.get("base_thread_id")
 
-    if action == "finalize":
+    if action == "brief":
+        return await _read_brief(backend, root, opts)
+
+    if action == "prepare":
+        # The base judgments a review re-tests, ahead of prepare so their briefs
+        # can carry the paragraphs each one cited.
+        ok = await backend.awrite_text(
+            f"{root}/analysis/base_judgments.json",
+            json.dumps(scope.get("base_judgments") or [], ensure_ascii=False, indent=1),
+        )
+        if ok is False:
+            raise WorkflowHostError("Could not save the base judgments")
+
+    if action in ("check", "finalize"):
         analysis = opts.get("analysis")
         if analysis is not None:
             if not isinstance(analysis, dict):
@@ -177,7 +201,7 @@ async def run_research_action(
                 if ok is False:
                     raise WorkflowHostError(f"Could not save the {section} analysis draft")
 
-    if action == "finalize" and isinstance(opts.get("judgments"), dict):
+    if action in ("check", "finalize") and isinstance(opts.get("judgments"), dict):
         draft = opts["judgments"]
         payload = {
             "candidates": _clean_judgments(draft.get("candidates")),
@@ -192,6 +216,15 @@ async def run_research_action(
             )
             if ok is False:
                 raise WorkflowHostError("Could not save the judgment drafts")
+
+    if action == "finalize" and isinstance(opts.get("quality"), dict):
+        # What the workflow's checks found and did; finalize folds it into quality.json.
+        text = json.dumps(opts["quality"], ensure_ascii=False, indent=1)
+        if len(text) > MAX_QUALITY_CHARS:
+            raise WorkflowUsageError("research('finalize', {quality}) is too large")
+        ok = await backend.awrite_text(f"{root}/analysis/quality_inputs.json", text)
+        if ok is False:
+            raise WorkflowHostError("Could not save the quality record")
 
     peer = None
     if action == "collect_peer":
@@ -241,6 +274,18 @@ async def run_research_action(
     if action == "prepare":
         result["base_judgments"] = scope.get("base_judgments") or []
     return result
+
+
+async def _read_brief(backend: Any, root: str, opts: dict[str, Any]) -> dict[str, Any]:
+    """The text of one brief prepare wrote: briefs/<task>.md."""
+    task = str(opts.get("task") or "")
+    if not _BRIEF_NAME.match(task):
+        raise WorkflowUsageError("research('brief', {task}) needs a brief name such as 'common' or 'trends'")
+    reader = getattr(backend, "aread_text", None)
+    text = await reader(f"{root}/briefs/{task}.md") if reader else None
+    if text is None:
+        raise WorkflowHostError(f"Brief '{task}' was not written by prepare")
+    return {"task": task, "text": text[:MAX_BRIEF_CHARS]}
 
 
 # Steps the result card shows, in order. "analysis" spans the gap between the

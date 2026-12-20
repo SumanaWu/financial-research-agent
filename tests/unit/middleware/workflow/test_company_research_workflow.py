@@ -1,4 +1,9 @@
-"""The shipped company-research script, run against a fake host."""
+"""The shipped company-research script, run against a fake host.
+
+The flow under test: prepare → briefs → writers in parallel → program check →
+verifier per part → one revision of what failed → second check (still failing
+claims are removed and recorded) → editor → finalize with the quality record.
+"""
 
 from __future__ import annotations
 
@@ -16,25 +21,60 @@ SCRIPT = (
     Path(__file__).resolve().parents[4] / "workflows/company-research/workflow.js"
 ).read_text()
 
+WRITERS = {"sec-analyst", "valuation-analyst"}
+
 
 class Host:
-    def __init__(self, prepared: dict[str, Any], fail_labels: tuple[str, ...] = ()) -> None:
+    """Writers return one claim per part; verifier, check and editor are configurable."""
+
+    def __init__(
+        self,
+        prepared: dict[str, Any],
+        *,
+        fail_labels: tuple[str, ...] = (),
+        program_issues: dict[str, list] | None = None,
+        verifier_issues: dict[str, list] | None = None,
+        second_issues: dict[str, list] | None = None,
+        editor: dict[str, Any] | None = None,
+    ) -> None:
         self.prepared = prepared
         self.fail_labels = fail_labels
+        self.program_issues = program_issues or {}
+        self.verifier_issues = verifier_issues or {}
+        self.second_issues = second_issues or {}
+        self.editor = editor
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.labels: list[str] = []
+        self.prompts: dict[str, str] = {}
+        self.opts: dict[str, dict] = {}
+        self.checks = 0
 
     async def agent(self, prompt: str, opts: dict[str, Any]) -> Any:
         label = opts["label"]
         self.labels.append(label)
-        assert opts["agentType"] == ("valuation-analyst" if label == "Valuation" else "sec-analyst")
+        self.prompts[label] = prompt
+        self.opts[label] = opts
+        kind = opts["agentType"]
         if label in self.fail_labels:
             return None
-        if label == "Core judgments":
-            return {"judgments": [{"statement": "Services grow faster.", "sources": ["a#mdna-p1"]}]}
-        if label.startswith("Review"):
-            return {"verdict": "weaken", "reason": "Growth slowed.", "proposed_statement": "Slower.", "sources": ["q#mdna-p2"]}
-        return {"claims": [{"text": label, "sources": ["a#business-p1"]}]}
+        if kind == "verifier":
+            name = label.removeprefix("Verify ").removesuffix(" (revised)")
+            table = self.second_issues if label.endswith("(revised)") else self.verifier_issues
+            issues = table.get(name, [])
+            return {"pass": not issues, "issues": issues}
+        if kind == "research-editor":
+            return self.editor
+        revising = label.startswith("Revise ")
+        name = label.removeprefix("Revise ")
+        if name == "Core judgments":
+            return {"status": "done", "judgments": [{"statement": "Services grow faster.", "sources": ["a#mdna-p1"]}]}
+        if name.startswith("Review"):
+            ids = name.split()[1:]
+            return {"status": "done", "reviews": [
+                {"base_id": i, "verdict": "weaken", "reason": f"{i} slowed.", "proposed_statement": "Slower.", "sources": ["q#mdna-p2"]} for i in ids
+            ]}
+        text = f"{name} revised" if revising else name
+        return {"status": "done", "claims": [{"text": text, "sources": ["a#business-p1"]}, {"text": f"{name} two", "sources": ["x"]}], "open_questions": []}
 
     def phase(self, title: str) -> None:
         pass
@@ -46,7 +86,19 @@ class Host:
         self.calls.append((action, opts))
         if action == "prepare":
             return {"root": "research/t", "state": "partial", "as_of": "2025-01-31", "company": "Apple Inc.", "focus": "", **self.prepared}
-        return {"state": "partial", "errors": [], "gaps": [], "wall_s": 1.0, "claims": {}, "judgments": 1}
+        if action == "brief":
+            return {"task": opts["task"], "text": f"<brief {opts['task']}>"}
+        if action == "check":
+            self.checks += 1
+            table = self.program_issues if self.checks == 1 else {}
+            return {"sections": {k: {"issues": v} for k, v in table.items()}, "judgments": {}}
+        if action == "collect":
+            return {"wall_s": 1.0, "peers": self.prepared.get("peer_ciks", [])}
+        return {"state": "partial", "errors": [], "gaps": [], "wall_s": 1.0, "claims": {}, "judgments": 1, "quality": {}}
+
+
+def new(**extra):
+    return {"base_thread_id": None, "base_judgments": [], "sections": ["business", "trends", "risks"], **extra}
 
 
 async def _run(host: Host):
@@ -55,40 +107,112 @@ async def _run(host: Host):
     return outcome
 
 
+def final(host):
+    return host.calls[-1][1]
+
+
 @pytest.mark.asyncio
-async def test_new_research_writes_three_sections_and_core_judgments() -> None:
-    host = Host({"base_thread_id": None, "base_judgments": []})
+async def test_new_research_writes_checks_verifies_edits_and_seals() -> None:
+    host = Host(new(), editor={"summary": [{"text": "Summary.", "sources": ["a#business-p1"]}], "drop": [], "judgment_conflicts": []})
     await _run(host)
-    assert [c[0] for c in host.calls] == ["collect", "prepare", "finalize"]
-    assert sorted(host.labels) == ["Business", "Core judgments", "Financial trends", "Risks"]
-    final = host.calls[-1][1]
-    assert set(final["analysis"]) == {"business", "trends", "risks"}
-    assert final["judgments"]["candidates"][0]["statement"] == "Services grow faster."
-    assert final["judgments"]["reviews"] == []
+    actions = [c[0] for c in host.calls if c[0] != "brief"]
+    assert actions == ["collect", "prepare", "check", "finalize"]
+    writers = [label for label in host.labels if host.opts[label]["agentType"] in WRITERS]
+    assert sorted(writers) == ["Business", "Core judgments", "Financial trends", "Risks"]
+    assert sorted(label for label in host.labels if label.startswith("Verify")) == [
+        "Verify Business", "Verify Core judgments", "Verify Financial trends", "Verify Risks",
+    ]
+    assert "Editor" in host.labels
+    result = final(host)
+    assert set(result["analysis"]) == {"business", "trends", "risks", "summary"}
+    assert result["judgments"]["candidates"][0]["statement"] == "Services grow faster."
+    assert result["quality"]["first_issues"] == 0 and result["quality"]["removed"] == []
 
 
 @pytest.mark.asyncio
-async def test_review_tests_each_base_judgment_and_summarizes_changes() -> None:
+async def test_writers_get_the_shared_brief_first_then_their_own() -> None:
+    host = Host(new(), editor={"summary": [], "drop": [], "judgment_conflicts": []})
+    await _run(host)
+    prompt = host.prompts["Financial trends"]
+    assert prompt.startswith("<brief common>\n<brief trends>")
+    assert "任务单" in prompt and "验收" in prompt
+    assert host.prompts["Verify Financial trends"].startswith("<brief common>\n<brief trends>")
+    assert host.opts["Financial trends"]["timeout"] == 300
+    assert host.opts["Verify Financial trends"]["agentType"] == "verifier"
+
+
+@pytest.mark.asyncio
+async def test_problems_go_back_to_the_writer_and_what_still_fails_is_removed() -> None:
     host = Host(
-        {
-            "base_thread_id": "base",
-            "base_judgments": [{"id": "J1", "statement": "Fast growth."}, {"id": "J2", "statement": "Strong cash."}],
-        }
+        new(),
+        program_issues={"trends": [{"claim": 1, "problem": "数字「5%」与所引用的数值对不上", "fix": "改正"}]},
+        verifier_issues={"Risks": [{"claim": 0, "problem": "段落不支撑"}]},
+        second_issues={"Risks": [{"claim": 1, "problem": "仍然不支撑"}]},
+        editor={"summary": [], "drop": [], "judgment_conflicts": []},
     )
     await _run(host)
-    assert "Core judgments" not in host.labels
-    assert {"Changes since base", "Review J1", "Review J2"} <= set(host.labels)
-    final = host.calls[-1][1]
-    assert set(final["analysis"]) == {"business", "trends", "risks", "changes"}
-    assert [r["base_id"] for r in final["judgments"]["reviews"]] == ["J1", "J2"]
+    assert {"Revise Financial trends", "Revise Risks"} <= set(host.labels)
+    assert "Revise Business" not in host.labels
+    assert "数字「5%」" in host.prompts["Revise Financial trends"]
+    result = final(host)
+    assert result["analysis"]["trends"][0]["text"] == "Financial trends revised"
+    assert [c["text"] for c in result["analysis"]["risks"]] == ["Risks revised"]
+    quality = result["quality"]
+    assert quality["first_issues"] == 2 and quality["program_issues"] == 1 and quality["verifier_issues"] == 1
+    assert sorted(quality["revised"]) == ["risks", "trends"]
+    assert quality["removed"] == [{"section": "risks", "text": "Risks two", "reason": "仍然不支撑"}]
 
 
 @pytest.mark.asyncio
-async def test_a_failed_analyst_leaves_its_section_out_but_the_run_seals() -> None:
-    host = Host({"base_thread_id": None, "base_judgments": []}, fail_labels=("Risks",))
+async def test_editor_drops_repeats_and_flags_judgments() -> None:
+    host = Host(
+        new(focus="services"),
+        editor={
+            "summary": [{"text": "S", "sources": ["a"]}],
+            "focus": [{"text": "F", "sources": ["a"]}],
+            "drop": [{"ref": "business:1", "reason": "重复"}, {"ref": "nope:9", "reason": "x"}],
+            "judgment_conflicts": [{"id": "J1", "reason": "正文没有支撑"}],
+        },
+    )
     await _run(host)
-    final = host.calls[-1][1]
-    assert set(final["analysis"]) == {"business", "trends"}
+    result = final(host)
+    assert [c["text"] for c in result["analysis"]["business"]] == ["Business"]
+    assert result["analysis"]["focus"] == [{"text": "F", "sources": ["a"]}]
+    editor = result["quality"]["editor"]
+    assert editor["drop"] == [{"section": "business", "text": "Business two", "reason": "重复"}]
+    assert editor["judgment_conflicts"] == [{"id": "J1", "reason": "正文没有支撑"}]
+
+
+@pytest.mark.asyncio
+async def test_review_batches_judgments_four_at_a_time_and_reviews_all_twelve() -> None:
+    base = [{"id": f"J{i}", "statement": f"Judgment {i}."} for i in range(1, 13)]
+    host = Host(
+        {"base_thread_id": "base", "base_judgments": base, "sections": ["business", "trends", "risks", "changes"]},
+        editor={"summary": [], "drop": [], "judgment_conflicts": []},
+    )
+    await _run(host)
+    reviews = [label for label in host.labels if label.startswith("Review")]
+    assert reviews == ["Review J1 J2 J3 J4", "Review J5 J6 J7 J8", "Review J9 J10 J11 J12"]
+    assert "Core judgments" not in host.labels and "Changes since base" in host.labels
+    assert [r["base_id"] for r in final(host)["judgments"]["reviews"]] == [f"J{i}" for i in range(1, 13)]
+    briefs = [c[1]["task"] for c in host.calls if c[0] == "brief"]
+    assert "review-J12" in briefs and "judgments" not in briefs
+
+
+@pytest.mark.asyncio
+async def test_a_failed_writer_is_sent_once_more_then_left_out() -> None:
+    host = Host(new(), fail_labels=("Risks",), editor={"summary": [], "drop": [], "judgment_conflicts": []})
+    await _run(host)
+    assert host.labels.count("Risks") == 2
+    assert set(final(host)["analysis"]) == {"business", "trends"}
+
+
+@pytest.mark.asyncio
+async def test_a_failed_verifier_marks_its_part_unchecked() -> None:
+    host = Host(new(), fail_labels=("Verify Business", "Editor"), editor=None)
+    await _run(host)
+    quality = final(host)["quality"]
+    assert "business" in quality["unchecked"] and "editor" in quality["unchecked"]
 
 
 @pytest.mark.asyncio
@@ -97,6 +221,16 @@ async def test_blocked_data_skips_the_analysts() -> None:
     outcome = await _run(host)
     assert host.labels == []
     assert outcome.result["status"] == "blocked"
+
+
+@pytest.mark.asyncio
+async def test_peers_are_collected_and_get_their_section() -> None:
+    host = Host(new(sections=["business", "trends", "risks", "valuation", "peers"], peer_ciks=["0000002488"]),
+                editor={"summary": [], "drop": [], "judgment_conflicts": []})
+    await _run(host)
+    assert ("collect_peer", {"cik": "0000002488"}) in host.calls
+    assert host.opts["Valuation"]["agentType"] == "valuation-analyst"
+    assert {"valuation", "peers"} <= set(final(host)["analysis"])
 
 
 class ValidatingHost(Host):
@@ -108,7 +242,11 @@ class ValidatingHost(Host):
         from ptc_agent.agent.middleware.background_subagent.workflow.validation import validate_dispatch
         from src.config.models import WorkflowOrchestrationConfig
 
-        super().__init__(prepared)
+        super().__init__(
+            prepared,
+            program_issues={"trends": [{"claim": 0, "problem": "p", "fix": "f"}]},
+            editor={"summary": [], "drop": [], "judgment_conflicts": []},
+        )
         config = yaml.safe_load((Path(__file__).resolve().parents[4] / "config.yaml").read_text())
         self.caps = WorkflowOrchestrationConfig(**config["workflow"])
         self.validate = validate_dispatch
@@ -119,7 +257,7 @@ class ValidatingHost(Host):
             self.validate(
                 prompt=prompt,
                 opts=opts,
-                known_subagent_types=["sec-analyst"],
+                known_subagent_types=["sec-analyst", "valuation-analyst", "verifier", "research-editor"],
                 default_subagent_type="sec-analyst",
                 caps=self.caps,
             )
@@ -132,8 +270,8 @@ class ValidatingHost(Host):
 @pytest.mark.parametrize(
     "prepared",
     [
-        {"base_thread_id": None, "base_judgments": []},
-        {"base_thread_id": "base", "base_judgments": [{"id": "J1", "statement": "Fast growth."}]},
+        new(sections=["business", "trends", "risks", "valuation", "peers"]),
+        {"base_thread_id": "base", "base_judgments": [{"id": "J1", "statement": "Fast growth."}], "sections": ["business", "trends", "risks", "changes"]},
     ],
 )
 async def test_every_dispatch_passes_the_shipped_schema_caps(prepared) -> None:
@@ -144,24 +282,16 @@ async def test_every_dispatch_passes_the_shipped_schema_caps(prepared) -> None:
     assert host.refused == []
 
 
-@pytest.mark.asyncio
-async def test_a_priced_stock_gets_a_valuation_section_from_the_valuation_analyst() -> None:
-    host = Host({"base_thread_id": None, "base_judgments": [], "valuation": True})
-    await _run(host)
-    assert "Valuation" in host.labels
-    assert set(host.calls[-1][1]["analysis"]) == {"business", "trends", "risks", "valuation"}
-
-
 class NoSpecialistHost(Host):
     async def agent(self, prompt: str, opts: dict[str, Any]) -> Any:
         if opts["agentType"] == "valuation-analyst":
             raise ValueError("opts.agentType 'valuation-analyst' is unknown")
-        self.labels.append(opts["label"])
-        return {"claims": [{"text": opts["label"], "sources": ["a#business-p1"]}]} if opts["label"] != "Core judgments" else {"judgments": []}
+        return await super().agent(prompt, opts)
 
 
 @pytest.mark.asyncio
 async def test_without_the_valuation_analyst_the_sec_analyst_writes_valuation() -> None:
-    host = NoSpecialistHost({"base_thread_id": None, "base_judgments": [], "valuation": True})
+    host = NoSpecialistHost(new(sections=["business", "trends", "risks", "valuation"]), editor={"summary": [], "drop": [], "judgment_conflicts": []})
     await _run(host)
-    assert "valuation" in host.calls[-1][1]["analysis"]
+    assert "valuation" in final(host)["analysis"]
+    assert host.opts["Valuation"]["agentType"] == "sec-analyst"

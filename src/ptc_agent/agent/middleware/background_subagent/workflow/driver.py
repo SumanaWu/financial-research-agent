@@ -433,7 +433,13 @@ class WorkflowDriver:
             run_research_action,
         )
 
-        progress = self._research_progress()
+        from ptc_agent.agent.middleware.background_subagent.workflow.research_host import (
+            TRACKED_ACTIONS,
+        )
+
+        # Only the steps the result card shows move its progress; check and
+        # brief run inside the analysis step.
+        progress = self._research_progress() if action in TRACKED_ACTIONS else None
         self._emitter.log(f"[research] {action} started")
         if progress is not None:
             await progress.started(action)
@@ -482,6 +488,10 @@ class WorkflowDriver:
             # above and the retry-prompt cap below stay plain host errors —
             # both depend on how the run unfolded, not on the call's shape.
             raise WorkflowUsageError(str(error)) from error
+        if rec.get("timeout") is not None and self.spec.source != "builtin":
+            # A shorter clock per child is for the shipped workflows, whose
+            # steps have known sizes; other scripts keep the run's default.
+            raise WorkflowUsageError("opts.timeout is only available to shipped workflows")
 
         self._dispatched += 1
         seq = self._next_seq()
@@ -560,7 +570,7 @@ class WorkflowDriver:
                     run_id=self.spec.run_task.spawned_run_id,
                     owner_task_id=self.wf_task_id,
                     base_configurable=self.spec.base_configurable,
-                    time_limit=self._child_time_limit(),
+                    time_limit=self._child_time_limit(rec.get("timeout")),
                 )
                 await self._emitter.emit(
                     "child_started",
@@ -575,7 +585,7 @@ class WorkflowDriver:
                     "phase": phase,
                     "started_at": run.started_at,
                 }
-                await self._await_child(run)
+                await self._await_child(run, rec.get("timeout"))
                 # Read-only accrual at child completion: the turn collector
                 # later snapshots-and-clears per_call_records when it bills,
                 # so this must run first (and must never clear them itself).
@@ -616,7 +626,7 @@ class WorkflowDriver:
         await self._write_json(f"children/{seq:03d}.json", run.to_record())
         return run
 
-    def _child_time_limit(self) -> float:
+    def _child_time_limit(self, timeout: float | None = None) -> float:
         """The clock a child starts on: its own cap, or what is left of the
         run's when that ends first.
 
@@ -627,26 +637,28 @@ class WorkflowDriver:
         """
         caps = self.spec.caps
         started = self._started_at if self._started_at is not None else time.time()
-        return min(caps.child_timeout, caps.run_timeout - (time.time() - started))
+        limit = min(caps.child_timeout, timeout or caps.child_timeout)
+        return min(limit, caps.run_timeout - (time.time() - started))
 
-    async def _await_child(self, run: _ChildRun) -> None:
+    async def _await_child(self, run: _ChildRun, timeout: float | None = None) -> None:
         """Await one dispatched child and settle how it ended.
 
         Every arm leaves the task at a terminal status and ``run`` holding
         either content or an error, never both.
         """
         task = run.task
+        limit = min(self.spec.caps.child_timeout, timeout or self.spec.caps.child_timeout)
         try:
             result = await asyncio.wait_for(
                 asyncio.shield(task.asyncio_task),
-                timeout=self.spec.caps.child_timeout,
+                timeout=limit,
             )
             task.adopt_writer_outcome(task.asyncio_task)
             ok, run.content = extract_result_content(result)
             if not ok:
                 run.error, run.content = run.content, None
         except asyncio.TimeoutError:
-            run.error = f"Timed out after {self.spec.caps.child_timeout}s"
+            run.error = f"Timed out after {limit:g}s"
             # Durable intent before signalling the writer (registry cancel-path
             # invariant): a worker dying mid-unwind must recover this child as
             # cancelled, not worker_lost. A timeout is this run's own verdict on

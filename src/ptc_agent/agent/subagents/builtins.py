@@ -147,6 +147,27 @@ BUILTIN_SUBAGENTS: dict[str, SubagentDefinition] = {
             "visualizations": False,
         },
     ),
+    "research-editor": SubagentDefinition(
+        name="research-editor",
+        description=(
+            "Company-research editor. Reads a checked research as a whole and "
+            "returns the repeated or contradicting sentences to drop, the "
+            "judgments the analysis does not support and a cited executive "
+            "summary. Runs inside the company-research workflow; it never "
+            "fetches data, runs commands or edits files."
+        ),
+        role_prompt_template="roles/research_editor.md.j2",
+        tools=["filesystem"],
+        connectors=False,
+        brokerages="off",
+        roles=frozenset({"analyst"}),
+        sections={
+            "workspace_paths": True,
+            "tool_guide": False,
+            "data_processing": False,
+            "visualizations": False,
+        },
+    ),
     "report-builder": SubagentDefinition(
         name="report-builder",
         description=(

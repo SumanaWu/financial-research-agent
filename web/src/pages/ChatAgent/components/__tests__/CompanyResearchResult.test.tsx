@@ -112,3 +112,27 @@ it('shows the peer table and the valuation figures of a delivered comparison', a
   expect(table).toHaveTextContent('Microsoft');
   expect(table).toHaveTextContent('companyResearch.peersTable.missing');
 });
+
+it('shows how the text was checked in the quality tab', async () => {
+  vi.mocked(getResearchDelivery).mockResolvedValue({
+    ...delivery,
+    quality: {
+      numbers: { checked: 40, matched: 40 },
+      coverage_rate: 0.96,
+      support_rate: 1,
+      first_issues: 5,
+      revised: ['trends'],
+      removed: [{ section: 'risks', text: 'A weak sentence', reason: 'not supported' }],
+      dropped: [],
+      judgment_conflicts: [],
+      uncovered: {},
+      unchecked: [],
+    },
+  });
+  renderCard();
+  fireEvent.click(await screen.findByRole('tab', { name: 'companyResearch.tab.quality' }));
+  const panel = screen.getByTestId('research-quality');
+  expect(panel).toHaveTextContent('40/40');
+  expect(panel).toHaveTextContent('96%');
+  expect(panel).toHaveTextContent('A weak sentence');
+});
