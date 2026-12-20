@@ -1,0 +1,81 @@
+"""Batch research: resolving, queueing, the program's table and the summary check."""
+
+from __future__ import annotations
+
+import pytest
+
+from src.tools.secretary import research_batch as rb
+
+TABLE = {
+    "0": {"cik_str": 320193, "ticker": "AAPL", "title": "Apple Inc."},
+    "1": {"cik_str": 789019, "ticker": "MSFT", "title": "MICROSOFT CORP"},
+    "2": {"cik_str": 1067983, "ticker": "BRK-B", "title": "BERKSHIRE HATHAWAY INC"},
+}
+
+
+@pytest.mark.asyncio
+async def test_tickers_and_ciks_resolve_once_and_unknowns_are_listed(monkeypatch):
+    monkeypatch.setattr("src.company_research.cli.get_json", lambda url, identity: TABLE)
+    rows, unknown = await rb.resolve_companies("id", ["aapl", "789019", "AAPL", "brk.b", "ZZZZ"])
+    assert [r["ticker"] for r in rows] == ["AAPL", "MSFT", "BRK-B"]
+    assert rows[0]["cik"] == "0000320193" and unknown == ["ZZZZ"]
+
+
+def _batch(n):
+    return {"batch_id": "b0123456789ab", "as_of": "2025-06-30", "rows": [
+        {"ticker": f"T{i}", "title": f"Co {i}", "cik": str(i).zfill(10), "workspace_id": "w", "state": "queued"} for i in range(n)
+    ]}
+
+
+@pytest.mark.asyncio
+async def test_at_most_four_run_and_the_rest_start_as_others_finish(monkeypatch):
+    states: dict[str, str] = {}
+
+    async def row_state(row, user_id):
+        return states.get(row["thread_id"], "running")
+
+    monkeypatch.setattr(rb, "_row_state", row_state)
+    started = []
+
+    async def start_row(row):
+        if row["ticker"] == "T5":
+            return None, "workspace not found"
+        started.append(row["ticker"])
+        return f"t-{row['ticker']}", None
+
+    batch = await rb.advance(_batch(7), "u", start_row)
+    assert started == ["T0", "T1", "T2", "T3"]
+    assert [r["state"] for r in batch["rows"]][4:] == ["queued"] * 3
+    states.update({"t-T0": "partial", "t-T1": "failed"})
+    batch = await rb.advance(batch, "u", start_row)
+    # T4 starts, T5 fails to start (its row only), T6 starts.
+    assert started == ["T0", "T1", "T2", "T3", "T4", "T6"]
+    assert batch["rows"][5]["state"] == "dispatch_failed" and "workspace" in batch["rows"][5]["error"]
+    view = rb.overview(batch)
+    assert view["counts"] == {"partial": 1, "failed": 1, "running": 4, "dispatch_failed": 1} and not view["finished"]
+    states.update({f"t-T{i}": "partial" for i in (2, 3, 4, 6)})
+    assert rb.overview(await rb.advance(batch, "u", start_row))["finished"]
+
+
+@pytest.mark.asyncio
+async def test_the_table_comes_from_each_research_and_a_summary_is_held_to_it(monkeypatch):
+    async def research_result(thread_id, user_id, acquire=False):
+        return {
+            "company": "Apple Inc.", "root": f"research/{thread_id}",
+            "latest": {"period": "2024-09-28", "revenue": 391_035_000_000, "revenue_growth": 0.0202, "net_income": 93_736_000_000, "gross_margin": 0.4621},
+            "valuation": {"pe": 37.5, "ev_ebitda": 26.1},
+            "quality": {"number_rate": 1.0, "coverage_rate": 0.95},
+            "judgments": {"items": [{"statement": "服务是增长引擎"}]},
+        }
+
+    monkeypatch.setattr("src.server.services.company_research.research_result", research_result)
+    batch = _batch(2)
+    batch["rows"][0].update(thread_id="t1", state="partial")
+    batch["rows"][1].update(state="dispatch_failed", error="busy")
+    table = await rb.summary_table(batch, "u")
+    assert table[0]["revenue_yi"] == 3910.35 and table[0]["gross_margin_pct"] == 46.2 and table[0]["pe"] == 37.5
+    assert table[0]["report"] == "research/t1/report.html" and table[0]["judgments"] == ["服务是增长引擎"]
+    assert table[1]["error"] == "busy" and "revenue_yi" not in table[1]
+    assert rb.check_summary("苹果收入 3910.35 亿美元，毛利率 46.2%，市盈率 37.5 倍。", table) == []
+    problems = rb.check_summary("苹果收入 4100 亿美元。", table)
+    assert problems and "4100" in problems[0]

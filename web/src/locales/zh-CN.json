@@ -1480,7 +1480,9 @@
         "title": "自选股",
         "description": "紧凑标的列表，附实时价格。",
         "header": "自选股",
-        "addSymbol": "添加标的"
+        "addSymbol": "添加标的",
+        "batchResearch": "批量研究",
+        "batchMessage": "批量研究观察清单：{{symbols}}。截止日 {{date}}，每家公司一份 SEC 公司研究，完成后给我一张对比汇总。"
       },
       "portfolio": {
         "title": "投资组合",

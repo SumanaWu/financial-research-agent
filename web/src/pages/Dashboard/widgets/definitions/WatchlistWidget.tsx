@@ -1,6 +1,8 @@
 import { AnimatePresence } from '@/lib/framer';
 import { SwapCell } from '@/components/ui/crossfade';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router';
+import { useHomeWorkspaceId } from '@/hooks/useHomeWorkspace';
 import { Eye } from 'lucide-react';
 import { useDashboardContext } from '../framework/DashboardDataContext';
 import { registerWidget } from '../framework/WidgetRegistry';
@@ -30,6 +32,18 @@ function WatchlistWidget({ instance }: WidgetRenderProps<WatchlistConfig>) {
   const { watchlist, watchlistHandlers, dashboard } = useDashboardContext();
   const showSkeleton = watchlist.loading && watchlist.rows.length === 0;
   const skeletonRows = useHoldingsSkeletonRows('watchlist', watchlist.loaded ? watchlist.rows.length : null);
+  const navigate = useNavigate();
+  const homeId = useHomeWorkspaceId();
+  // Batch research: a draft for the Chief of Staff in a new Home thread, with
+  // the list's symbols and today's date as the cutoff to edit before sending.
+  const researchAll = () => {
+    if (!homeId) return;
+    const symbols = watchlist.rows.map((row) => row.symbol).slice(0, 16).join(', ');
+    const today = new Date().toISOString().slice(0, 10);
+    navigate('/chat/t/__default__', {
+      state: { workspaceId: homeId, draftMessage: t('dashboard.widgets.watchlist.batchMessage', { symbols, date: today }) },
+    });
+  };
 
   // Register snapshot exporters: full table + per-row.
   useWidgetContextExport(instance.id, {
@@ -108,6 +122,11 @@ function WatchlistWidget({ instance }: WidgetRenderProps<WatchlistConfig>) {
               )}
             </WatchlistTable>
             <HoldingsAddButton label={t('dashboard.widgets.watchlist.addSymbol')} onClick={watchlistHandlers.onAdd} />
+            {watchlist.rows.length > 0 && homeId && (
+              <button type="button" onClick={researchAll} className="term-more widget-drag-cancel" aria-label={t('dashboard.widgets.watchlist.batchResearch')}>
+                {t('dashboard.widgets.watchlist.batchResearch')}
+              </button>
+            )}
           </div>
         </SwapCell>
       </div>

@@ -268,9 +268,8 @@ async def research_result(thread_id, user_id, *, acquire=False):
             }
         try:
             observations = json.loads(observations)
-            checks = validate_bundle(
-                ResearchRequest(**spec), observations, json.loads(metrics)
-            )
+            metrics = json.loads(metrics)
+            checks = validate_bundle(ResearchRequest(**spec), observations, metrics)
             entries = json.loads(manifest)
             if not isinstance(entries, dict) or len(entries) > _MAX_MANIFEST_ENTRIES:
                 raise TypeError("Invalid manifest")
@@ -339,6 +338,7 @@ async def research_result(thread_id, user_id, *, acquire=False):
         "quality": _quality_view(quality),
         "files": [name for name in entries if "/" not in name],
         # The investment memo, when one was written (memo/memo.docx or .pdf).
+        "latest": _latest_view(metrics),
         "memos": [name for name in entries if re.fullmatch(r"memo/memo\.(?:docx|pdf)", name)],
         "progress": progress,
         "deep_checked": bool(acquire),
@@ -466,6 +466,19 @@ def _peers_view(peers):
             }
         )
     return {"companies": rows}
+
+
+_LATEST_FIELDS = (
+    "period", "revenue", "revenue_growth", "net_income", "gross_margin",
+    "operating_margin", "free_cashflow", "net_debt", "roe",
+)
+
+
+def _latest_view(metrics):
+    """The latest annual period's headline figures (for batch summaries)."""
+    rows = metrics if isinstance(metrics, list) else []
+    last = next((r for r in reversed(rows) if isinstance(r, dict) and r.get("period")), None)
+    return {k: last.get(k) for k in _LATEST_FIELDS if k in last} if last else None
 
 
 def _valuation_view(valuation):

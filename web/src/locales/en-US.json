@@ -1435,7 +1435,9 @@
         "title": "Watchlist",
         "description": "Compact ticker list with live prices.",
         "header": "Watchlist",
-        "addSymbol": "Add Symbol"
+        "addSymbol": "Add Symbol",
+        "batchResearch": "Research all",
+        "batchMessage": "Batch-research my watchlist: {{symbols}}. Cutoff {{date}}, one SEC company research per company, then a comparison summary."
       },
       "portfolio": {
         "title": "Portfolio",

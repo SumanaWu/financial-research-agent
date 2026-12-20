@@ -27,6 +27,7 @@ from src.tools.secretary._commands import (
 )
 from src.tools.secretary.approvals import preapproved
 from src.tools.secretary.dispatch import dispatch
+from src.tools.secretary.research_batch import research_batch
 from src.tools.secretary.tools import (
     _workspaces_delete,
     threads_delete,
@@ -222,4 +223,5 @@ CHIEF_OF_STAFF_TOOLS = [
     delegate_to_analyst,
     agent_output,
     chief_of_staff_threads,
+    research_batch,
 ]

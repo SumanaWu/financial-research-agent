@@ -64,6 +64,7 @@ _CARDS: dict[str, frozenset[str] | None] = {
     "delegate_to_analyst": None,
     "manage_workspaces": frozenset({"create", "delete"}),
     "manage_threads": frozenset({"delete"}),
+    "research_batch": frozenset({"start"}),
 }
 
 

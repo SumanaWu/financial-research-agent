@@ -31,6 +31,9 @@ def _settings_for(call: dict[str, Any]) -> str | None:
     name = call.get("name")
     if name == "delegate_to_analyst":
         return AUTO_APPROVE_HANDOFFS
+    if name == "research_batch" and args.get("action") == "start":
+        # A batch is a set of hand-offs, approved once.
+        return AUTO_APPROVE_HANDOFFS
     if name == "manage_workspaces" and args.get("action") == "create":
         return AUTO_APPROVE_WORKSPACE_CREATION
     return None
