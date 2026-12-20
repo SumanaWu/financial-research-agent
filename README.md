@@ -66,6 +66,8 @@ curl http://localhost:8000/health
 
 以下命令都在 Terminal 中执行。后端会在 Python 文件保存后自动重启，前端页面会在保存后自动刷新，所以改代码一般不用重新构建。
 
+> **建议把项目移出桌面。** 桌面在 iCloud 同步范围内，iCloud 会把 `.venv` 这类以点开头的文件夹标成隐藏，Python 3.13 会跳过隐藏的 `.pth` 文件，导致依赖“装了却找不到”。现在的 Makefile 已经把虚拟环境放到 `~/.venvs/` 绕过这个问题，但根因还在。迁移方法：先 `docker compose stop`（不要加 `down -v`，那会删掉研究数据库），再 `mv ~/Desktop/financial-research-agent ~/code/`，进入新目录后 `make up PROVIDER=docker`。Docker 里的数据库和沙箱数据不受目录移动影响。
+
 **第一次启动（从零构建）**
 
 ```bash
