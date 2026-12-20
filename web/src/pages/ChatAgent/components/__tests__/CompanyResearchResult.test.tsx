@@ -178,3 +178,11 @@ it('shows the daily filing alert with the review and a dismiss', async () => {
   expect(dismissResearchAlert).toHaveBeenCalledWith('test');
   expect(screen.queryByTestId('research-updates')).toBeNull();
 });
+
+it('asks the server for a fresh deep check only on recheck', async () => {
+  vi.mocked(getResearchDelivery).mockResolvedValue(delivery);
+  renderCard();
+  fireEvent.click(await screen.findByRole('button', { name: 'companyResearch.refresh' }));
+  await waitFor(() => expect(getResearchDelivery).toHaveBeenCalledTimes(2));
+  expect(vi.mocked(getResearchDelivery).mock.calls.map(c => c[1])).toEqual([false, true]);
+});

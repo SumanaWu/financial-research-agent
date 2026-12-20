@@ -118,6 +118,35 @@ def sec_cache_dir(root):
     return None
 
 
+CACHE_LIMIT = 1024 * 1024 * 1024  # 1 GB of SEC responses per workspace
+
+
+def prune_cache(cache_root, limit=CACHE_LIMIT):
+    """Keep research/.cache under ``limit`` bytes: drop whole companies, least
+    recently used first. A dropped company is fetched again when next needed."""
+    import shutil
+
+    if cache_root is None or not cache_root.is_dir():
+        return {"removed": [], "bytes": 0}
+    companies = []
+    for folder in cache_root.iterdir():
+        if not folder.is_dir():
+            continue
+        files = [p for p in folder.rglob("*") if p.is_file()]
+        size = sum(p.stat().st_size for p in files)
+        used = max((p.stat().st_mtime for p in files), default=0)
+        companies.append((used, size, folder))
+    total = sum(size for _, size, _ in companies)
+    removed = []
+    for used, size, folder in sorted(companies, key=lambda c: c[0]):
+        if total <= limit:
+            break
+        shutil.rmtree(folder, ignore_errors=True)
+        total -= size
+        removed.append(folder.name)
+    return {"removed": removed, "bytes": total}
+
+
 def cached_json(url, identity, cache, name, cutoff_at):
     """GET ``url`` through the workspace cache. A cached copy fetched after the
     cutoff already holds every filing accepted before it, and facts are chosen
@@ -127,7 +156,9 @@ def cached_json(url, identity, cache, name, cutoff_at):
         try:
             fetched = datetime.fromisoformat(json.loads(meta.read_text())["fetched_at"])
             if fetched >= cutoff_at:
-                return json.loads(path.read_text()), True
+                data = json.loads(path.read_text())
+                os.utime(meta)  # last use, which the cache cap keeps
+                return data, True
         except (OSError, ValueError, KeyError):
             pass
     data = get_json(url, identity)
@@ -267,6 +298,10 @@ def collect(spec, root, identity, *, documents=True):
         },
     )
     write(root / "request.json", request)  # commit marker after all snapshot files
+    try:
+        prune_cache(sec_cache_dir(root))
+    except OSError:
+        pass  # a cache that cannot be pruned now is pruned on the next collect
     return {
         "action": "collect",
         "cached": False,
@@ -1209,7 +1244,7 @@ def run_final_check(root):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "action", choices=["collect", "collect_peer", "build", "render", "seal", "prepare", "check", "supplement", "finalize", "question", "check_answer", "answer", "memo_brief", "check_memo", "memo"]
+        "action", choices=["collect", "collect_peer", "build", "render", "seal", "prepare", "check", "supplement", "finalize", "question", "check_answer", "answer", "memo_brief", "check_memo", "memo", "cache_clean"]
     )
     parser.add_argument("--root", required=True)
     parser.add_argument("--request-json")
@@ -1222,6 +1257,7 @@ def main():
     parser.add_argument("--task")
     parser.add_argument("--qid")
     parser.add_argument("--format")
+    parser.add_argument("--limit-mb", type=int)
     args = parser.parse_args()
     root = Path(args.root)
     if args.action == "collect":
@@ -1256,6 +1292,11 @@ def main():
 
         run = {"question": question_brief, "check_answer": check_answer, "answer": render_answer}[args.action]
         print(json.dumps(run(root, args.qid or ""), ensure_ascii=False))
+    elif args.action == "cache_clean":
+        # --root is the workspace's research/ folder (or its .cache).
+        cache = root if root.name == ".cache" else root / ".cache"
+        limit = CACHE_LIMIT if args.limit_mb is None else args.limit_mb * 1024 * 1024
+        print(json.dumps(prune_cache(cache, limit), ensure_ascii=False))
     elif args.action in ("memo_brief", "check_memo", "memo"):
         from .memo import check_memo, memo_brief, render_memo
 

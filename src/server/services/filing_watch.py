@@ -76,13 +76,13 @@ def new_alert(metadata: dict, filings: list[dict], now: datetime) -> dict | None
 
 async def run_once(now: datetime | None = None, *, fetch=None) -> dict:
     """Check every watched research once; return what was announced."""
-    from src.company_research.cli import get_json
     from src.company_research.core import ResearchRequest, cutoff
     from src.server.database.conversation.threads_write import set_thread_metadata_key
     from src.server.services.company_research import filings_after
 
     now = now or datetime.now(timezone.utc)
-    fetch = fetch or (lambda cik, identity: asyncio.to_thread(get_json, f"https://data.sec.gov/submissions/CIK{cik}.json", identity))
+    if fetch is None:
+        from src.server.services.sec_client import submissions as fetch
     watching: dict[str, bool] = {}
     submissions: dict[str, Any] = {}
     announced, checked, failed = [], 0, 0

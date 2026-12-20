@@ -39,7 +39,7 @@ RESEARCH_ACTIONS: dict[str, int] = {
 }
 # Host-only actions, no sandbox command: read a brief the program wrote, and
 # save or read back a stage of the workflow's own work (for resuming a run).
-READ_ACTIONS = ("brief", "save", "stage", "answer_brief", "memo_text")
+READ_ACTIONS = ("brief", "save", "stage", "answer_brief", "memo_text", "scope")
 # Steps shown on the result card; check and brief run inside "analysis".
 TRACKED_ACTIONS = ("collect", "collect_peer", "prepare", "finalize")
 ANALYSIS_SECTIONS = _BASE + _OPTIONAL
@@ -212,6 +212,10 @@ async def run_research_action(
         if text is None:
             raise WorkflowHostError(f"No brief for question {qid}")
         return {"qid": qid, "text": text[:MAX_BRIEF_CHARS]}
+    if action == "scope":
+        # The peers to collect, known before the main collect so both start together.
+        peers = [str(p).zfill(10) for p in ((scope.get("spec") or {}).get("peers") or [])]
+        return {"peers": peers}
     if action == "memo_text":
         reader = getattr(backend, "aread_text", None)
         text = await reader(f"{root}/memo/brief.md") if reader else None

@@ -383,3 +383,11 @@ async def test_memo_needs_a_known_format_and_claims_and_reads_its_brief() -> Non
     assert (await _run(backend, "memo_text"))["text"] == "# brief"
     with pytest.raises(WorkflowHostError):
         await _run(ReadBackend({}), "memo_text")
+
+
+@pytest.mark.asyncio
+async def test_scope_names_the_peers_without_a_sandbox_command() -> None:
+    backend = ExecBackend()
+    scope = {**SCOPE, "spec": {**SCOPE["spec"], "peers": ["789019"]}}
+    assert await _run(backend, "scope", scope=scope) == {"peers": ["0000789019"]}
+    assert backend.commands == []

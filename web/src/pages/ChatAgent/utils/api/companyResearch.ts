@@ -147,9 +147,9 @@ function isNotFound(error: unknown) {
   return typeof error === 'object' && error !== null && 'response' in error && (error.response as { status?: number })?.status === 404;
 }
 
-export async function getResearchDelivery(threadId: string): Promise<ResearchDelivery | null> {
+export async function getResearchDelivery(threadId: string, fresh = false): Promise<ResearchDelivery | null> {
   try {
-    const { data } = await api.get<ResearchDelivery>(`/api/v1/threads/${threadId}/company-research`);
+    const { data } = await api.get<ResearchDelivery>(`/api/v1/threads/${threadId}/company-research`, fresh ? { params: { fresh: true } } : undefined);
     return data;
   } catch (error) {
     if (isNotFound(error)) return null;

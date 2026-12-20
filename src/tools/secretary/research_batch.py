@@ -80,11 +80,9 @@ async def save_batch(user_id: str, batch: dict) -> None:
 
 async def resolve_companies(identity: str, names: list[str]) -> tuple[list[dict], list[str]]:
     """Tickers or CIKs → [{ticker, cik, title}], plus what SEC does not know."""
-    import asyncio
+    from src.server.services.sec_client import tickers
 
-    from src.company_research.cli import get_json
-
-    data = await asyncio.to_thread(get_json, "https://www.sec.gov/files/company_tickers.json", identity)
+    data = await tickers(identity)
     by_ticker: dict[str, dict] = {}
     by_cik: dict[str, dict] = {}
     for row in data.values():

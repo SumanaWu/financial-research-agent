@@ -139,6 +139,10 @@ migrate: venv-link ## Run database migrations
 research-check: ## Check Mac local research readiness without exposing credentials
 	python3 scripts/research_check.py
 
+.PHONY: research-cache-clean
+research-cache-clean: ## Trim the sandboxes' SEC cache (LIMIT_MB=1024 default; LIMIT_MB=0 empties it)
+	python3 scripts/research_cache_clean.py --limit-mb $(or $(LIMIT_MB),1024)
+
 .PHONY: research-bench
 research-bench: ## Measure research runs (THREADS="<thread id>[:label] ..."; SAVE=1 writes the baseline)
 	python3 scripts/research_bench.py $(THREADS) $(if $(SAVE),--save,)

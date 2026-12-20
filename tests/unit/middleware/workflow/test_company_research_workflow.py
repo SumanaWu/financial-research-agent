@@ -92,6 +92,8 @@ class Host:
             self.checks += 1
             table = self.program_issues if self.checks == 1 else {}
             return {"sections": {k: {"issues": v} for k, v in table.items()}, "judgments": {}}
+        if action == "scope":
+            return {"peers": self.prepared.get("peer_ciks", [])}
         if action == "collect":
             return {"wall_s": 1.0, "peers": self.prepared.get("peer_ciks", [])}
         return {"state": "partial", "errors": [], "gaps": [], "wall_s": 1.0, "claims": {}, "judgments": 1, "quality": {}}
@@ -116,7 +118,7 @@ async def test_new_research_writes_checks_verifies_edits_and_seals() -> None:
     host = Host(new(), editor={"summary": [{"text": "Summary.", "sources": ["a#business-p1"]}], "drop": [], "judgment_conflicts": []})
     await _run(host)
     actions = [c[0] for c in host.calls if c[0] not in ("brief", "save", "stage")]
-    assert actions == ["collect", "prepare", "check", "finalize"]
+    assert actions == ["scope", "collect", "prepare", "check", "finalize"]
     saved = [c[1]["key"] for c in host.calls if c[0] == "save"]
     assert {"draft-business", "done-business", "done-judgments", "editor"} <= set(saved)
     writers = [label for label in host.labels if host.opts[label]["agentType"] in WRITERS]
@@ -230,7 +232,10 @@ async def test_peers_are_collected_and_get_their_section() -> None:
     host = Host(new(sections=["business", "trends", "risks", "valuation", "peers"], peer_ciks=["0000002488"]),
                 editor={"summary": [], "drop": [], "judgment_conflicts": []})
     await _run(host)
+    actions = [c[0] for c in host.calls]
+    # The peer starts before the main company's collect finishes, and both before prepare.
     assert ("collect_peer", {"cik": "0000002488"}) in host.calls
+    assert actions.index("collect_peer") < actions.index("prepare") and actions[0] == "scope"
     assert host.opts["Valuation"]["agentType"] == "valuation-analyst"
     assert {"valuation", "peers"} <= set(final(host)["analysis"])
 

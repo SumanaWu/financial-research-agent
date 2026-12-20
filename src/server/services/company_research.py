@@ -6,7 +6,6 @@ import time
 
 from fastapi import HTTPException
 
-from src.company_research.cli import get_json
 from src.company_research.core import (
     ResearchRequest,
     filer_kind,
@@ -17,14 +16,13 @@ from src.company_research.core import (
     validate_analysis,
     validate_bundle,
 )
+from src.server.services import sec_client
 from src.server.utils.api import require_workspace_owner
 
 
 async def resolve_company(request):
     try:
-        data = await asyncio.to_thread(
-            get_json, "https://www.sec.gov/files/company_tickers.json", request.identity
-        )
+        data = await sec_client.tickers(request.identity)
     except (OSError, ValueError):
         raise HTTPException(503, "SEC unavailable or access identity invalid")
     symbol = request.symbol.upper()
@@ -38,9 +36,7 @@ async def resolve_company(request):
     # say so at the form rather than after a run.
     async def mark(match):
         try:
-            submissions = await asyncio.to_thread(
-                get_json, f"https://data.sec.gov/submissions/CIK{match['cik']}.json", request.identity
-            )
+            submissions = await sec_client.submissions(match["cik"], request.identity)
             match["filer"] = filer_kind(submissions)
         except (OSError, ValueError):
             pass
@@ -112,9 +108,7 @@ async def research_updates(thread_id, user_id):
         raise HTTPException(409, "This research has no SEC identity to check with")
     request = ResearchRequest(**spec)
     try:
-        submissions = await asyncio.to_thread(
-            get_json, f"https://data.sec.gov/submissions/CIK{request.cik}.json", identity
-        )
+        submissions = await sec_client.submissions(request.cik, identity)
     except (OSError, ValueError):
         raise HTTPException(503, "SEC unavailable")
     found = filings_after(submissions, cutoff(request))
@@ -203,12 +197,35 @@ _REQUIRED = {
 }
 
 
-async def research_result(thread_id, user_id, *, acquire=False):
+_RESULT_TTL_S = 24 * 3600
+
+
+def _result_key(thread_id, manifest, metadata):
+    """The cached deep check's key: the sealed manifest and the thread's research
+    metadata (judgment decisions, alerts, version) as they are now."""
+    research_meta = {k: v for k, v in metadata.items() if str(k).startswith("company_research") and k != "company_research_identity"}
+    digest = hashlib.sha256(manifest + json.dumps(research_meta, sort_keys=True, default=str).encode()).hexdigest()[:32]
+    return f"research_result:{thread_id}:{digest}"
+
+
+async def _cache_client():
+    try:
+        from src.utils.cache.redis_cache import get_cache_client
+
+        cache = get_cache_client()
+        return cache.client if getattr(cache, "enabled", False) and cache.client is not None else None
+    except Exception:  # noqa: BLE001 - no cache: check every time
+        return None
+
+
+async def research_result(thread_id, user_id, *, acquire=False, fresh=False):
     """Independently re-check a research delivery.
 
     ``acquire`` is the owner's explicit check: it also re-hashes the raw SEC
     documents and evidence files, which are large; the routine end-of-run
-    check verifies the delivered top-level files only.
+    check verifies the delivered top-level files only. A deep check of a
+    finished run is kept against its sealed manifest, so opening the card
+    again reuses it; ``fresh`` (the card's recheck) always recomputes.
     """
     from src.server.database.conversation.threads_read import (
         get_thread_auth_meta,
@@ -257,6 +274,17 @@ async def research_result(thread_id, user_id, *, acquire=False):
             await read("metrics.json"),
             await read("manifest.json"),
         )
+        cache_key = None
+        if acquire and progress and progress["status"] in ("completed", "failed", "interrupted") and manifest:
+            cache_key = _result_key(thread_id, manifest if isinstance(manifest, bytes) else str(manifest).encode(), metadata)
+            client = await _cache_client() if not fresh else None
+            if client is not None:
+                try:
+                    cached = await client.get(cache_key)
+                    if cached:
+                        return {**json.loads(cached), "cached": True}
+                except Exception:  # noqa: BLE001 - a cache error means a full check
+                    pass
         if not observations or not metrics or not manifest:
             failed = bool(progress) and progress["status"] != "completed"
             return {
@@ -326,7 +354,7 @@ async def research_result(thread_id, user_id, *, acquire=False):
             quality = await read_json("quality.json")
         except (ValueError, KeyError, TypeError):
             raise HTTPException(422, "Research files are invalid")
-    return {
+    result = {
         "spec": spec,
         **checks,
         "root": root,
@@ -337,15 +365,28 @@ async def research_result(thread_id, user_id, *, acquire=False):
         "valuation": _valuation_view(valuation),
         "quality": _quality_view(quality),
         "files": [name for name in entries if "/" not in name],
-        # The investment memo, when one was written (memo/memo.docx or .pdf).
         "latest": _latest_view(metrics),
         # The filing watch's alert: new filings since the cutoff, until dismissed.
         "alerts": _alert_view(metadata.get("company_research_alerts")),
+        # The investment memo, when one was written (memo/memo.docx or .pdf).
         "memos": [name for name in entries if re.fullmatch(r"memo/memo\.(?:docx|pdf)", name)],
         "progress": progress,
         "deep_checked": bool(acquire),
         **version,
     }
+    if cache_key:
+        # Only a clean check is kept; a failing one drops any earlier clean copy,
+        # so every later load checks again.
+        client = await _cache_client()
+        if client is not None:
+            try:
+                if checks["errors"]:
+                    await client.delete(cache_key)
+                else:
+                    await client.set(cache_key, json.dumps(result, default=str), ex=_RESULT_TTL_S)
+            except Exception:  # noqa: BLE001
+                pass
+    return result
 
 
 async def research_versions(thread_id, user_id):
@@ -372,9 +413,10 @@ async def research_versions(thread_id, user_id):
     statuses = {}
     try:
         async with snapshot_reader(workspace, user_id, ReadMode.WARM_OR_STORED) as reader:
-            for row in rows:
-                tid = str(row["conversation_thread_id"])
-                statuses[tid] = await _version_status(reader, f"research/{tid}")
+            # Every version's status at once, not one after another.
+            ids = [str(row["conversation_thread_id"]) for row in rows]
+            found = await asyncio.gather(*(_version_status(reader, f"research/{tid}") for tid in ids))
+            statuses = dict(zip(ids, found))
     except HTTPException:
         raise
     except Exception:  # noqa: BLE001 - a listing without status beats no listing

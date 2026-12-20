@@ -69,10 +69,19 @@ const envelope = (goal, deliverable, acceptance) =>
   `## 任务单\n- 目标：${goal}\n- 输入：上面的共用简报和本段证据（研究文件夹 ${root}）\n- 范围：只用研究文件夹里的材料，不联网，不改文件\n- 交付：${deliverable}\n- 验收：${acceptance}\n`
 
 phase('Prepare data')
-const collected = await research('collect')
-const peerCiks = collected.peers || []
-const peerResults = await parallel(peerCiks.map((cik) => () =>
+// The peers start with the main company: their SEC reads share one rate limit
+// across processes, and none of them needs the main company's snapshot.
+const peerCiks = (await research('scope', {})).peers || []
+const peerRun = parallel(peerCiks.map((cik) => () =>
   research('collect_peer', { cik }).catch((e) => ({ cik, error: String(e && e.message || e) }))))
+let collected
+try {
+  collected = await research('collect')
+} catch (e) {
+  await peerRun
+  throw e
+}
+const peerResults = await peerRun
 const peerErrors = peerResults.filter((r) => r && r.error)
 if (peerErrors.length) log(`${peerErrors.length} peer(s) unavailable: ${peerErrors.map((r) => r.cik).join(', ')}`)
 const prepared = await research('prepare')

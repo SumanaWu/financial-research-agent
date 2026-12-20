@@ -28,8 +28,9 @@ async def resolve(request: ResolveRequest, user_id: CurrentUserId):
 
 
 @router.get("/threads/{thread_id}/company-research")
-async def result(thread_id: UUID, user_id: CurrentUserId):
-    return await research_result(str(thread_id), user_id, acquire=True)
+async def result(thread_id: UUID, user_id: CurrentUserId, fresh: bool = False):
+    """The deep check; a finished run's clean check is reused until ``fresh`` (the card's recheck)."""
+    return await research_result(str(thread_id), user_id, acquire=True, fresh=fresh)
 
 
 @router.get("/threads/{thread_id}/company-research/updates")

@@ -7,7 +7,7 @@ import { queryKeys } from '@/lib/queryKeys';
 import { cn } from '@/lib/utils';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Bell, Check, ChevronDown, CircleAlert, Download, FileText, FileSignature, GitCompareArrows, History, Loader2, MoreHorizontal, RefreshCw, X } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import {
@@ -432,9 +432,11 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
   const { preferences } = usePreferences();
   const updatePreferences = useUpdatePreferences();
   const watching = (preferences?.other_preference as Record<string, unknown> | undefined)?.filing_watch !== false;
+  // The recheck asks for a fresh deep check; other loads may reuse the server's.
+  const freshNext = useRef(false);
   const query = useQuery({
     queryKey: queryKeys.companyResearch.detail(threadId),
-    queryFn: () => getResearchDelivery(threadId),
+    queryFn: () => { const fresh = freshNext.current; freshNext.current = false; return getResearchDelivery(threadId, fresh); },
     enabled: Boolean(threadId && threadId !== '__default__'),
     refetchInterval: q => (q.state.data?.state === 'pending' || q.state.data?.state === 'running') ? 10000 : false,
     retry: false,
@@ -443,6 +445,7 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
   const status = feedback?.threadId === threadId ? feedback.status : null;
   const recheck = async () => {
     setFeedback({ threadId, status: 'checking' });
+    freshNext.current = true;
     const result = await query.refetch();
     setFeedback({ threadId, status: result.isError || !result.data ? 'error' : 'done' });
   };

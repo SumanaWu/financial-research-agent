@@ -151,14 +151,10 @@ def _research_title(spec: dict, tickers: dict[str, str] | None = None) -> str:
 async def _sec_tickers(identity: str, ciks: list[str]) -> dict[str, str]:
     """CIK → ticker from SEC's current mapping; empty when SEC can't be read
     (the title then falls back to the CIK)."""
-    import asyncio
-
-    from src.company_research.cli import get_json
+    from src.server.services.sec_client import tickers
 
     try:
-        data = await asyncio.to_thread(
-            get_json, "https://www.sec.gov/files/company_tickers.json", identity
-        )
+        data = await tickers(identity)
     except Exception as e:
         logger.warning(f"SEC ticker lookup failed: {e}")
         return {}
