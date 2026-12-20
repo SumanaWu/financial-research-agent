@@ -60,7 +60,7 @@ DERIVED_INPUTS = {
     "sbc_ratio": ("sbc", "revenue"),
 }
 QUARTER_FIELDS = ["revenue", "net_income", "operating_cashflow", "capex", "assets", "liabilities", "equity"]
-EVIDENCE_SECTIONS = {"business": "业务概览", "risk": "风险因素", "mdna": "管理层讨论与分析", "press": "业绩新闻稿"}
+EVIDENCE_SECTIONS = {"business": "业务概览", "risk": "风险因素", "mdna": "管理层讨论与分析", "press": "业绩新闻稿", "table": "表格"}
 VERDICTS = {
     "support": ("支持", "good"),
     "weaken": ("削弱", "bad"),
@@ -160,9 +160,13 @@ class Sources:
             accession, _, anchor = ref.partition("#")
             section, _, number = anchor.rpartition("-p")
             paragraph = self.paragraphs[ref]
-            detail = f"{EVIDENCE_SECTIONS.get(section, section)} · 第 {number} 段"
+            if paragraph.get("rows"):
+                detail = f"表格 · 第 {number} 张" + (f"：{paragraph['heading'][:80]}" if paragraph.get("heading") else "")
+            else:
+                detail = f"{EVIDENCE_SECTIONS.get(section, section)} · 第 {number} 段"
             url = paragraph.get("url") or self.filings.get(accession, {}).get("url", "")
-            return accession, self.filing_name(accession), url, detail, paragraph["text"][:280], url
+            excerpt = "" if paragraph.get("rows") else paragraph["text"][:280]
+            return accession, self.filing_name(accession), url, detail, excerpt, url
         if ref in self.facts:
             fact = self.facts[ref]
             accession = fact["accession"]
@@ -186,6 +190,15 @@ class Sources:
             return "tables", "本报告中的计算表", "#valuation", detail, excerpt, "#valuation"
         return "other", "其他来源", "", "来源", "", ""
 
+    def table_html(self, ref):
+        """A cited table, small enough for a hover card or the source list."""
+        rows = (self.paragraphs.get(ref) or {}).get("rows")
+        if not rows:
+            return ""
+        body = "".join("<tr>" + "".join(f"<td>{esc(c)}</td>" for c in row[:6]) + "</tr>" for row in rows[:12])
+        more = f'<small>另有 {len(rows) - 12} 行，见原文</small>' if len(rows) > 12 else ""
+        return f'<table class="mini">{body}</table>{more}'
+
     def cite(self, refs):
         """Superscript citation marks for ``refs``, numbered in order of first use."""
         marks = []
@@ -194,7 +207,7 @@ class Sources:
                 self.numbers[ref] = len(self.numbers) + 1
             n = self.numbers[ref]
             _, group, _, detail, excerpt, url = self.describe(ref)
-            card = f'<span class="card"><b>{esc(group)}</b><span>{esc(detail)}</span>' + (f"<q>{esc(excerpt)}</q>" if excerpt else "") + "</span>"
+            card = f'<span class="card"><b>{esc(group)}</b><span>{esc(detail)}</span>' + (f"<q>{esc(excerpt)}</q>" if excerpt else "") + self.table_html(ref) + "</span>"
             marks.append(f'<a class="cite" href="#src-{n}">{n}{card}</a>')
         return '<sup class="cites">' + "".join(marks) + "</sup>" if marks else ""
 
@@ -211,6 +224,7 @@ class Sources:
     def source_list(self, all_filings):
         """Numbered citations grouped by filing, then the filings nothing cited."""
         groups = {}
+        ref_of = {n: ref for ref, n in self.numbers.items()}
         for ref, n in sorted(self.numbers.items(), key=lambda item: item[1]):
             key, title, url, detail, excerpt, link = self.describe(ref)
             groups.setdefault(key, {"title": title, "url": url, "items": []})["items"].append((n, detail, excerpt, link))
@@ -220,7 +234,7 @@ class Sources:
             small = f'<small>SEC 编号 {esc(key)}</small>' if ACCESSION.fullmatch(key) else ""
             out += f'<li class="group"><div class="gtitle">{title}{small}</div><ul>'
             for n, detail, excerpt, link in group["items"]:
-                out += f'<li id="src-{n}"><span class="num">{n}</span><div><span>{esc(detail)}</span>' + (f"<q>{esc(excerpt)}</q>" if excerpt else "") + "</div></li>"
+                out += f'<li id="src-{n}"><span class="num">{n}</span><div><span>{esc(detail)}</span>' + (f"<q>{esc(excerpt)}</q>" if excerpt else "") + self.table_html(ref_of[n]) + "</div></li>"
             out += "</ul></li>"
         out += "</ol>"
         uncited = [a for a in all_filings if a not in groups]
@@ -260,6 +274,7 @@ a.dot{position:relative;display:inline-block;width:6px;height:6px;margin-left:5p
 .card{display:none;position:absolute;z-index:10;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);width:320px;max-width:80vw;background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(16,24,40,.12);padding:10px 12px;font-size:13px;font-weight:400;line-height:1.5;text-align:left;white-space:normal}
 .card b{display:block;margin-bottom:2px}.card span{display:block;color:var(--muted)}.card q,#sources q{display:block;margin-top:6px;color:var(--ink);quotes:"“" "”";font-size:13px}
 a.cite:hover .card,a.cite:focus .card,a.dot:hover .card,a.dot:focus .card{display:block}
+table.mini{margin-top:6px;font-size:12px;width:auto}table.mini td{padding:2px 6px;border-bottom:1px solid var(--line);white-space:normal}
 #sources ol.groups{list-style:none;padding:0}.group{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin:10px 0}.gtitle{font-weight:600}.gtitle small{display:block;color:var(--muted);font-weight:400;font-size:12px}
 .group ul{list-style:none;padding:0;margin:8px 0 0}.group li{display:flex;gap:10px;padding:6px 0;border-top:1px dashed var(--line);font-size:14px}.group li:target{background:#fffbe6}
 .num{flex:none;min-width:22px;height:20px;border-radius:6px;background:#eef2ff;color:var(--accent);font-size:12px;font-weight:700;text-align:center;line-height:20px}

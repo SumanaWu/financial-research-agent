@@ -341,6 +341,14 @@ def _paragraphs(filing, section):
     ]
 
 
+MAX_TABLES_PER_FILING = 15
+
+
+def _tables(filing, within):
+    """The filing's data tables that sit in the given sections."""
+    return [t for t in _paragraphs(filing, "table") if t.get("within") in within][:MAX_TABLES_PER_FILING]
+
+
 def _normal(text: str) -> str:
     return re.sub(r"[^a-z]+", " ", text.lower()).strip()
 
@@ -358,9 +366,16 @@ def select_paragraphs(filings, task, *, terms=(), new_accessions=(), cited=()):
     chosen = []
     if task == "business":
         if tenks:
+            # Tables first: segment, product and region figures live in them.
+            chosen += [
+                t for t in _tables(tenks[0], ("business", "mdna"))
+                if _BUSINESS_WORDS.search(t.get("heading", "") + " " + t["text"])
+            ]
             chosen += _paragraphs(tenks[0], "business")
             chosen += [p for p in _paragraphs(tenks[0], "mdna") if _BUSINESS_WORDS.search(p["heading"] + " " + p["text"])]
     elif task == "trends":
+        for filing in tenks + tenqs[:2]:
+            chosen += _tables(filing, ("mdna",))
         for filing in tenks:
             chosen += _paragraphs(filing, "mdna")
         for filing in tenqs[:2]:
@@ -472,7 +487,11 @@ def task_brief(task, title, paragraphs, left, common_ids, checklist=()):
             current = group
             out += ["", f"## {p.get('form')} {p.get('report_date') or ''}（{p['accession']}）", ""]
         heading = f"〔{p['heading']}〕" if p.get("heading") else ""
-        out.append(f"[{p['id']}] {heading}{p['text']}")
+        if p.get("rows"):
+            # A table: its caption, then one row per line.
+            out.append(f"[{p['id']}] 表格{heading}\n{p['text']}")
+        else:
+            out.append(f"[{p['id']}] {heading}{p['text']}")
     if left:
         out += ["", "## 未收录（篇幅所限；需要时可打开对应文件读取）", ""] + _omitted_summary(left)
     ids = sorted({p["id"] for p in paragraphs})

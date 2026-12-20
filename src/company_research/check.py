@@ -99,6 +99,45 @@ def paragraph_numbers(text: str) -> list[float]:
     return values
 
 
+_TABLE_NUMBER = re.compile(r"\(?-?[\d,]*\d(?:\.\d+)?\)?%?")
+
+
+def table_scale(caption: str) -> float:
+    """The unit a filing table states in its caption; SEC tables default to millions."""
+    text = caption.lower()
+    if "in thousands" in text:
+        return 1e3
+    if "in billions" in text:
+        return 1e9
+    return 1e6
+
+
+def table_numbers(text: str, scale: float) -> list[float]:
+    """Amounts (scaled to USD) and percentages in a table's cells.
+
+    Bare years are skipped; a number in parentheses is negative.
+    """
+    values = []
+    for cell in re.split(r"\s*\|\s*|\n", text or ""):
+        cell = cell.strip()
+        match = _TABLE_NUMBER.fullmatch(cell)
+        if not match:
+            continue
+        negative = cell.startswith("(") or cell.startswith("-")
+        raw = cell.strip("()%-").replace(",", "")
+        try:
+            value = float(raw)
+        except ValueError:
+            continue
+        if cell.endswith("%") or cell.endswith("%)"):
+            values.append((-value if negative else value) / 100)
+            continue
+        if re.fullmatch(r"(19|20)\d\d", raw):
+            continue
+        values.append((-value if negative else value) * scale)
+    return values
+
+
 # --- what an ID stands for --------------------------------------------------
 
 
@@ -128,6 +167,7 @@ class References:
         self.kind_of: dict[str, str] = {}
         self.paragraphs: dict[str, str] = {}
         self.paragraph_dates: dict[str, str] = {}
+        self.table_scale: dict[str, float] = {}
 
         for o in self.observations:
             self._add(o["source_id"], o["value"], o["metric"], "annual")
@@ -173,6 +213,8 @@ class References:
                 for section, paragraphs in (data.get("sections") or {}).items():
                     for p in paragraphs:
                         self.paragraphs[p["id"]] = p["text"]
+                        if section == "table":
+                            self.table_scale[p["id"]] = table_scale(p.get("heading", "") + " " + p["text"][:300])
                         self.paragraph_dates[p["id"]] = data.get("report_date") or ""
                         self.kind_of[p["id"]] = "paragraph:" + section
 
@@ -203,7 +245,10 @@ class References:
         for ref in refs:
             values.extend(self.values.get(ref, []))
             if ref in self.paragraphs:
-                values.extend(paragraph_numbers(self.paragraphs[ref]))
+                if self.kind_of.get(ref) == "paragraph:table":
+                    values.extend(table_numbers(self.paragraphs[ref], self.table_scale.get(ref, 1e6)))
+                else:
+                    values.extend(paragraph_numbers(self.paragraphs[ref]))
         return values[:MAX_VALUES * 4]
 
 

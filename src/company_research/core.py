@@ -432,7 +432,7 @@ _FIELD_WORDS = {
 }
 _ID_PATTERNS = (
     r"\d{10}-\d{2}-\d{6}(?:#[A-Za-z]+-p\d+|:[A-Za-z]+:\d{4}-\d{2}-\d{2})?",
-    r"#(?:business|risk|mdna|press)-p\d+",
+    r"#(?:business|risk|mdna|press|table)-p\d+",
     r"\b(?:price|valuation):[A-Za-z0-9_.:-]*[A-Za-z0-9_]",
     r"evidence/[\w.-]+",
 )

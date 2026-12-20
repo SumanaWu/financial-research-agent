@@ -31,13 +31,52 @@ _ITEM_RE = re.compile(r"^\s*item[\s ]*(\d{1,2}[a-c]?)\s*[\.\:\-–—]?(?:\s|$)
 _VOID_TAGS = {"br", "hr", "img", "meta", "link", "input", "col", "area", "base", "wbr"}
 
 
+MAX_TABLES = 60
+MAX_TABLE_CHARS = 4000
+_NUMERIC_CELL = re.compile(r"^[\(\-−—$€]*\s*[\d,]+(\.\d+)?\s*[%\)]*$")
+
+
 class _TextBlocks(HTMLParser):
+    """Text blocks, as before, plus the data tables seen along the way.
+
+    Tables are read in a side channel so the block stream (and with it every
+    paragraph ID) stays exactly what it was before tables were kept.
+    """
+
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.blocks = []
+        self.tables = []
         self._buffer = []
         self._stack = []  # (tag, starts_skip)
         self._skip = 0
+        self._tables = []  # open tables: {"at", "rows", "cell"}
+
+    def _table_start(self, tag):
+        if tag == "table":
+            self._tables.append({"at": len(self.blocks), "rows": [], "cell": None})
+        elif self._tables:
+            table = self._tables[-1]
+            if tag == "tr":
+                table["rows"].append([])
+            elif tag in ("td", "th"):
+                if not table["rows"]:
+                    table["rows"].append([])
+                table["cell"] = []
+
+    def _table_end(self, tag):
+        if not self._tables:
+            return
+        table = self._tables[-1]
+        if tag in ("td", "th") and table["cell"] is not None:
+            text = re.sub(r"\s+", " ", "".join(table["cell"])).strip()
+            table["rows"][-1].append(text)
+            table["cell"] = None
+        elif tag == "table":
+            self._tables.pop()
+            rows = _clean_rows(table["rows"])
+            if _is_data_table(rows):
+                self.tables.append({"at": table["at"], "rows": rows})
 
     def _flush(self):
         text = re.sub(r"\s+", " ", "".join(self._buffer)).strip()
@@ -49,6 +88,8 @@ class _TextBlocks(HTMLParser):
         tag = tag.lower()
         if tag in _BLOCK_TAGS:
             self._flush()
+        if not self._skip:
+            self._table_start(tag)
         if tag in _VOID_TAGS:
             return
         style = (dict(attrs).get("style") or "").replace(" ", "").lower()
@@ -66,6 +107,8 @@ class _TextBlocks(HTMLParser):
         tag = tag.lower()
         if tag in _BLOCK_TAGS:
             self._flush()
+        if not self._skip:
+            self._table_end(tag)
         if not any(open_tag == tag for open_tag, _ in self._stack):
             return
         while self._stack:
@@ -78,10 +121,61 @@ class _TextBlocks(HTMLParser):
     def handle_data(self, data):
         if not self._skip:
             self._buffer.append(data)
+            if self._tables and self._tables[-1]["cell"] is not None:
+                self._tables[-1]["cell"].append(data)
 
     def close(self):
         super().close()
         self._flush()
+
+
+def _clean_rows(rows):
+    """Rows without empty cells, with "$", "%" and ")" folded into their numbers."""
+    cleaned = []
+    for row in rows:
+        cells = []
+        for cell in row:
+            if not cell:
+                continue
+            if cell in ("%", ")", "%)") and cells:
+                cells[-1] += cell
+            elif cells and cells[-1] in ("$", "(", "($", "$("):
+                cells[-1] = cells[-1].replace("$", "") + cell
+            else:
+                cells.append(cell)
+        cells = [c for c in cells if c not in ("$", "(")]
+        if cells:
+            cleaned.append(cells)
+    return cleaned
+
+
+def _is_data_table(rows) -> bool:
+    """A table of figures: three or more rows of two or more cells, a fair share numeric."""
+    full = [r for r in rows if len(r) >= 2]
+    if len(full) < 3:
+        return False
+    cells = [c for r in full for c in r]
+    if any(_ITEM_RE.match(c) for c in cells):
+        return False  # a layout table holding the item headings
+    numeric = sum(1 for c in cells if _NUMERIC_CELL.match(c))
+    return numeric >= 0.3 * len(cells)
+
+
+def parse_document(document: bytes) -> tuple[list[str], list[dict]]:
+    """Text blocks and data tables (each with the block index it starts at)."""
+    raw = document.decode("utf-8", errors="replace")
+    if "<" not in raw[:5000]:
+        return text_blocks(document), []
+    parser = _TextBlocks()
+    parser.feed(raw)
+    parser.close()
+    return parser.blocks, parser.tables
+
+
+def table_text(rows) -> str:
+    """One line per row, cells joined by " | ", cut to the table budget."""
+    text = "\n".join(" | ".join(r) for r in rows)
+    return text[:MAX_TABLE_CHARS]
 
 
 def text_blocks(document: bytes) -> list[str]:
@@ -110,11 +204,12 @@ def _headings(blocks):
     return found
 
 
-def split_sections(blocks: list[str], form: str) -> dict[str, list[dict]]:
+def split_sections(blocks: list[str], form: str, tables: list[dict] | None = None) -> dict[str, list[dict]]:
     """Pick, for each wanted item, the occurrence followed by the most prose.
 
     A table of contents lists every item heading with nothing between them, so
-    the longest span after a heading is the real section.
+    the longest span after a heading is the real section. Data tables inside a
+    chosen section go to a "table" section, each noting the section it is in.
     """
     if form.startswith("8-K"):
         return press_paragraphs(blocks)
@@ -128,9 +223,21 @@ def split_sections(blocks: list[str], form: str) -> dict[str, list[dict]]:
         body = blocks[start + 1 : end]
         size = sum(len(b) for b in body)
         if size > best.get(item, (0, []))[0]:
-            best[item] = (size, body)
+            best[item] = (size, body, start, end)
     sections = {}
-    for item, (_size, body) in best.items():
+    kept_tables = []
+    for item, (_size, _body, start, end) in sorted(best.items(), key=lambda kv: kv[1][2]):
+        for table in tables or []:
+            if start < table["at"] <= end and len(kept_tables) < MAX_TABLES:
+                # The caption: the nearest short block before the table.
+                caption = next(
+                    (b for b in reversed(blocks[max(start + 1, table["at"] - 3) : table["at"]]) if len(b) < 200),
+                    "",
+                )
+                kept_tables.append(
+                    {"heading": caption, "text": table_text(table["rows"]), "rows": table["rows"][:80], "within": wanted[item]}
+                )
+    for item, (_size, body, _start, _end) in best.items():
         name = wanted[item]
         paragraphs = []
         heading = ""
@@ -143,6 +250,8 @@ def split_sections(blocks: list[str], form: str) -> dict[str, list[dict]]:
                 break
         if paragraphs:
             sections[name] = paragraphs
+    if kept_tables:
+        sections["table"] = kept_tables
     return sections
 
 
@@ -193,7 +302,8 @@ def build_evidence(root: Path) -> dict:
         if not path.is_file():
             continue
         form = source.get("form", "")
-        sections = split_sections(text_blocks(path.read_bytes()), form)
+        blocks, tables = parse_document(path.read_bytes())
+        sections = split_sections(blocks, form, tables)
         payload = {
             "accession": source["id"],
             "form": form,
@@ -253,4 +363,7 @@ def paragraph_lookup(root: Path) -> dict[str, dict]:
         for paragraphs in data.get("sections", {}).values():
             for p in paragraphs:
                 found[p["id"]] = {"text": p["text"], "url": data.get("url")}
+                if p.get("rows"):
+                    found[p["id"]]["rows"] = p["rows"]
+                    found[p["id"]]["heading"] = p.get("heading") or ""
     return found

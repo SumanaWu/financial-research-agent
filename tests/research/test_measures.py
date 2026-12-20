@@ -77,3 +77,41 @@ def test_the_workbook_carries_the_new_measures_as_formulas(tmp_path):
         assert not result["workbook"].get("total_errors")
         values = load_workbook(tmp_path / "research.xlsx", data_only=True)["Metrics"]
         assert abs(values["G2"].value - 0.45) < 1e-9 and values["I2"].value == 34
+
+
+TABLE_FILING = b"""<html><body><p>Item 7. Management's Discussion and Analysis</p>
+<p>Net sales by category were as follows (in millions):</p>
+<table><tr><td></td><td>2024</td><td>Change</td><td>2023</td></tr>
+<tr><td>iPhone</td><td>$</td><td>201,183</td><td>&#8212;</td><td>%</td><td>$</td><td>200,583</td></tr>
+<tr><td>Services</td><td>$</td><td>96,169</td><td>13</td><td>%</td><td>$</td><td>85,200</td></tr>
+<tr><td>Total net sales</td><td>$</td><td>391,035</td><td>2</td><td>%</td><td>$</td><td>383,285</td></tr></table>
+<table><tr><td>Item 8.</td><td>Financial Statements</td></tr><tr><td>Item 9.</td><td>Changes</td></tr><tr><td>Item 9A.</td><td>Controls</td></tr></table>
+<p>Services net sales increased during 2024 compared to 2023 primarily due to higher advertising revenue.</p>
+<p>Item 8. Financial Statements</p></body></html>"""
+
+
+def test_data_tables_are_kept_beside_unchanged_paragraphs():
+    from src.company_research.evidence import parse_document, split_sections, text_blocks
+
+    blocks, tables = parse_document(TABLE_FILING)
+    assert blocks == text_blocks(TABLE_FILING)  # paragraph IDs do not move
+    sections = split_sections(blocks, "10-K", tables)
+    assert [p["text"][:8] for p in sections["mdna"]] == ["Net sale"]  # the layout table holds Item 8
+    (table,) = sections["table"]
+    assert table["within"] == "mdna" and "in millions" in table["heading"]
+    assert table["rows"][2] == ["Services", "96,169", "13%", "85,200"]
+
+
+def test_a_number_cited_from_a_table_is_checked_against_it(tmp_path):
+    from src.company_research.check import References, check_claims
+
+    bundle(tmp_path)
+    (tmp_path / "raw" / f"{ACC}.html").write_bytes(TABLE_FILING)
+    prepare(tmp_path, xlsx_scripts=None)
+    trends = (tmp_path / "briefs" / "trends.md").read_text()
+    assert f"[{ACC}#table-p1] 表格" in trends
+    refs = References(tmp_path)
+    good = check_claims(refs, "trends", [{"text": "服务收入 961.69 亿美元，增长 13%。", "sources": [f"{ACC}#table-p1"]}])
+    assert not [i for i in good if "对不上" in i["problem"]]
+    bad = check_claims(refs, "trends", [{"text": "服务收入 990 亿美元。", "sources": [f"{ACC}#table-p1"]}])
+    assert any("990" in i["problem"] for i in bad)
