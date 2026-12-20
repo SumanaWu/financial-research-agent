@@ -1,0 +1,419 @@
+{
+ "date": "2026-12-20",
+ "commit": "2bf6d26",
+ "ab_commit": "2986aa7 (workflows/ and src/ checked out over 2bf6d26, backend restarted on it, then restored)",
+ "environment": "Mac, Docker stack, real SEC, Yahoo and DeepSeek (deepseek-flash), driven through the product API as in Phase 4 step 15 (POST /threads with company_research spec, then the company-research message; follow-up as a plain message; memo via the result card's memo action; aapl-new judgments adopted before the review). Each scenario ran once; A/B is a single paired run.",
+ "research_check": "PASS",
+ "comparison_research_only": [
+  {
+   "label": "aapl-new",
+   "phase4": {
+    "total_s": 475.2,
+    "calls": 136,
+    "cost_usd": 0.3083,
+    "claims": 38
+   },
+   "ab_2986aa7": {
+    "total_s": 424.9,
+    "calls": 135,
+    "cost_usd": 0.3248,
+    "claims": 34
+   },
+   "now_2bf6d26": {
+    "total_s": 213.2,
+    "calls": 43,
+    "cost_usd": 0.2156,
+    "claims": 35
+   }
+  },
+  {
+   "label": "aapl-review",
+   "phase4": {
+    "total_s": 458.5,
+    "calls": 155,
+    "cost_usd": 0.3948,
+    "claims": 41
+   },
+   "now_2bf6d26": {
+    "total_s": 185.3,
+    "calls": 28,
+    "cost_usd": 0.2303,
+    "claims": 42
+   }
+  },
+  {
+   "label": "nvda-peers",
+   "phase4": {
+    "total_s": 520.0,
+    "calls": 190,
+    "cost_usd": 0.4416,
+    "claims": 42
+   },
+   "now_2bf6d26": {
+    "total_s": 325.4,
+    "calls": 41,
+    "cost_usd": 0.2679,
+    "claims": 44
+   }
+  },
+  {
+   "label": "jpm",
+   "phase4": null,
+   "now_2bf6d26": {
+    "total_s": 523.2,
+    "calls": 162,
+    "cost_usd": 0.2714,
+    "claims": 35
+   }
+  },
+  {
+   "label": "msft",
+   "phase4": null,
+   "now_2bf6d26": {
+    "total_s": 377.8,
+    "calls": 178,
+    "cost_usd": 0.2898,
+    "claims": 35
+   }
+  }
+ ],
+ "rows": [
+  {
+   "label": "aapl-new",
+   "scenario": "AAPL new research, as of 2024-12-31, focus 服务能否弥补 iPhone 放缓",
+   "thread_id": "6b859364-c988-4ff6-846e-fb84d2cbb148",
+   "research_only": {
+    "total_s": 213.2,
+    "calls": 43,
+    "cost_usd": 0.2156,
+    "launch_turn_ptc_calls": 0,
+    "report_turn_ptc_calls": 0
+   },
+   "steps_s": {
+    "collect": 4.0,
+    "prepare": 2.0,
+    "analysis": 205.9
+   },
+   "cache_rate": 0.561,
+   "quality": {
+    "state": "partial",
+    "claims": 35,
+    "dropped": 1,
+    "number_rate": 1.0,
+    "support_rate": 1.0,
+    "coverage_rate": 1.0,
+    "pending": [
+     "focus"
+    ]
+   },
+   "calls_by_agent": {
+    "sec-analyst": 19,
+    "valuation-analyst": 2,
+    "verifier": 21,
+    "research-editor": 1
+   },
+   "editor": {
+    "post_checks": 1,
+    "restated": 5,
+    "checked_indexes": [
+     6
+    ],
+    "seconds": 81.2
+   },
+   "notes": [
+    "focus answer removed by the number check (24.6%, 107.05 亿) although J1/J2 carry the same figures and passed",
+    "child 'Risks (supplemented)' ended invalid_schema; the workflow carried on"
+   ],
+   "followup": {
+    "question": "服务收入增长靠什么？",
+    "duration_s": 87.3,
+    "calls": 7,
+    "cost_usd": 0.0328,
+    "claims": 5,
+    "unverified": 1,
+    "ask_turn_ptc_calls": 2,
+    "report_turn_ptc_calls": 0,
+    "phase4": {
+     "claims": 8,
+     "removed": 0
+    }
+   },
+   "memo": {
+    "trigger": "result card memo action (docx)",
+    "duration_s": 170.9,
+    "calls": 14,
+    "cost_usd": 0.0548,
+    "numbers": "144/144",
+    "unverified": 0,
+    "ask_turn_ptc_calls": 0,
+    "report_turn_ptc_calls": 0,
+    "phase4": {
+     "numbers": "118/118",
+     "unverified_dropped": 2
+    }
+   }
+  },
+  {
+   "label": "aapl-review",
+   "scenario": "AAPL review as of 2025-06-30, base = aapl-new",
+   "thread_id": "3595d604-b48b-43d7-92d1-a57cd0e5e7a8",
+   "research_only": {
+    "total_s": 185.3,
+    "calls": 28,
+    "cost_usd": 0.2303,
+    "launch_turn_ptc_calls": 0,
+    "report_turn_ptc_calls": 0
+   },
+   "steps_s": {
+    "collect": 4.0,
+    "prepare": 1.7,
+    "analysis": 178.1
+   },
+   "cache_rate": 0.113,
+   "quality": {
+    "state": "partial",
+    "claims": 42,
+    "dropped": 2,
+    "number_rate": 1.0,
+    "support_rate": 1.0,
+    "coverage_rate": 0.9091,
+    "pending": [
+     "J4",
+     "trends"
+    ]
+   },
+   "calls_by_agent": {
+    "sec-analyst": 12,
+    "valuation-analyst": 3,
+    "verifier": 12,
+    "research-editor": 1
+   },
+   "review_batches": [
+    3,
+    2
+   ],
+   "review_verdicts": {
+    "J1": "support",
+    "J2": "support",
+    "J3": "support",
+    "J5": "support",
+    "J4": "insufficient (revised review removed: 288 亿 = 250 + 38 and 0.26 美元 not matched)"
+   },
+   "editor": {
+    "post_checks": 1,
+    "restated": 5,
+    "checked_indexes": [
+     5,
+     6
+    ],
+    "seconds": 75.4
+   }
+  },
+  {
+   "label": "nvda-peers",
+   "scenario": "NVDA vs AMD, INTC, as of 2024-12-31",
+   "thread_id": "962a592f-89fd-4ec8-a4c6-0080e0956796",
+   "research_only": {
+    "total_s": 325.4,
+    "calls": 41,
+    "cost_usd": 0.2679,
+    "launch_turn_ptc_calls": 0,
+    "report_turn_ptc_calls": 0
+   },
+   "steps_s": {
+    "collect": 4.6,
+    "prepare": 2.1,
+    "analysis": 317.3
+   },
+   "cache_rate": 0.447,
+   "quality": {
+    "state": "partial",
+    "claims": 44,
+    "dropped": 3,
+    "number_rate": 1.0,
+    "support_rate": 1.0,
+    "coverage_rate": 1.0,
+    "pending": [
+     "trends"
+    ]
+   },
+   "calls_by_agent": {
+    "sec-analyst": 25,
+    "valuation-analyst": 3,
+    "verifier": 12,
+    "research-editor": 1
+   },
+   "editor": {
+    "post_checks": 1,
+    "restated": 5,
+    "checked_indexes": [
+     5,
+     6
+    ],
+    "seconds": 118.9
+   },
+   "notes": [
+    "trends claim 0 removed for a remark the verifier itself marked 非事实性提示（不影响通过）"
+   ]
+  },
+  {
+   "label": "jpm",
+   "scenario": "JPM (bank), as of 2024-12-31",
+   "thread_id": "63745e8c-ca34-4c22-9b4d-a089c1e1b2cb",
+   "research_only": {
+    "total_s": 523.2,
+    "calls": 162,
+    "cost_usd": 0.2714,
+    "launch_turn_ptc_calls": 0,
+    "report_turn_ptc_calls": 0
+   },
+   "steps_s": {
+    "collect": 26.8,
+    "prepare": 9.0,
+    "analysis": 485.8
+   },
+   "cache_rate": 0.918,
+   "quality": {
+    "state": "partial",
+    "claims": 35,
+    "dropped": 1,
+    "number_rate": 1.0,
+    "support_rate": 1.0,
+    "coverage_rate": 1.0,
+    "pending": [
+     "judgments"
+    ]
+   },
+   "calls_by_agent": {
+    "sec-analyst": 130,
+    "valuation-analyst": 3,
+    "verifier": 28,
+    "research-editor": 1
+   },
+   "notes": [
+    "sec-analyst loops on file tools: Revise Financial trends 48 calls / 199.7 s, Financial trends 22, Core judgments 16"
+   ]
+  },
+  {
+   "label": "msft",
+   "scenario": "MSFT (June fiscal year), as of 2024-12-31",
+   "thread_id": "d057777d-fed2-4326-a998-c733bb97e705",
+   "research_only": {
+    "total_s": 377.8,
+    "calls": 178,
+    "cost_usd": 0.2898,
+    "launch_turn_ptc_calls": 0,
+    "report_turn_ptc_calls": 0
+   },
+   "steps_s": {
+    "collect": 6.3,
+    "prepare": 4.7,
+    "analysis": 365.3
+   },
+   "cache_rate": 0.89,
+   "quality": {
+    "state": "partial",
+    "claims": 35,
+    "dropped": 2,
+    "number_rate": 1.0,
+    "support_rate": 1.0,
+    "coverage_rate": 0.9,
+    "pending": [
+     "business"
+    ]
+   },
+   "calls_by_agent": {
+    "sec-analyst": 117,
+    "valuation-analyst": 13,
+    "verifier": 47,
+    "research-editor": 1
+   },
+   "notes": [
+    "business round 1 had 12 program issues; sec-analyst and verifier loop on file tools (Verify Valuation 16, Verify Business (revised) 10)"
+   ]
+  },
+  {
+   "label": "aapl-new-2986aa7",
+   "scenario": "A/B: aapl-new research only, workflows+src of 2986aa7",
+   "thread_id": "44531377-271f-450f-b64f-8e10064053ca",
+   "research_only": {
+    "total_s": 424.9,
+    "calls": 135,
+    "cost_usd": 0.3248,
+    "launch_turn_ptc_calls": 0,
+    "report_turn_ptc_calls": 0
+   },
+   "steps_s": {
+    "collect": 3.7,
+    "prepare": 1.7,
+    "analysis": 418.1
+   },
+   "cache_rate": 0.88,
+   "quality": {
+    "state": "partial",
+    "claims": 34,
+    "dropped": 1,
+    "number_rate": 1.0,
+    "support_rate": 1.0,
+    "coverage_rate": 1.0,
+    "pending": [
+     "risks"
+    ]
+   },
+   "calls_by_agent": {
+    "sec-analyst": 42,
+    "valuation-analyst": 4,
+    "verifier": 88,
+    "research-editor": 1
+   },
+   "editor": {
+    "checked_indexes": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "seconds": 61.5,
+    "verify_summary_s": 52.5
+   }
+  }
+ ],
+ "anomalies_and_follow_up": [
+  {
+   "found": "report message showed raw keys (待核实项：focus / J4、trends)",
+   "status": "fixed after the run: names in words (研究重点的回答、核心判断 J4、财务趋势)"
+  },
+  {
+   "found": "a verifier remark marked 不影响通过 removed a claim (nvda trends 0)",
+   "status": "fixed after the run: remarks (blocking: false or marked as not failing) are not issues; the verifier is told to leave them out"
+  },
+  {
+   "found": "focus answer removed by the number check although the same figures passed in J1/J2",
+   "status": "fixed after the run: a summary or focus sentence that fails the number check borrows the sources of the claims it restates and is checked again by the program (0 model calls), then goes to the one merged verifier"
+  },
+  {
+   "found": "sum of two cited values (288 亿 = 250 + 38) not accepted",
+   "status": "fixed after the run when the sentence says it adds up (合计、之和…); a bare sum is still rejected so two quarters cannot pass as 前三季度"
+  },
+  {
+   "found": "JPM/MSFT subagents loop on file tools (sec-analyst 117-130 calls)",
+   "status": "revise prompts now say to work from the briefs and not search the folder; no hard per-dispatch tool budget yet (open)"
+  },
+  {
+   "found": "'Skill company-research not found in registry' warning on every research turn (since phase 4)",
+   "status": "open, no effect (the server starts the workflow itself)"
+  },
+  {
+   "found": "make research-bench exits 1 against the phase-3 baseline (119 s / $0.12, no independent verification)",
+   "status": "expected; the baseline predates verification"
+  }
+ ],
+ "notes": [
+  "Report turns after each workflow used 0 model calls (research, follow-up, memo). The follow-up's ask turn used 2 main-agent calls to dispatch; the memo ask turn used 0.",
+  "aapl-new whole thread incl. follow-up and memo: 66 calls, $0.3058.",
+  "All five scenarios and the A/B end 'partial' with 1-2 pending items; phase 4 rows were also partial."
+ ]
+}

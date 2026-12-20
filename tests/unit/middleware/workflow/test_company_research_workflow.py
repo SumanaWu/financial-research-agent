@@ -683,3 +683,39 @@ async def test_roles_name_their_stand_ins_and_the_editor_is_essential():
     assert host.opts["Verify Business"]["fallback"] == ["research-editor"]
     assert host.opts["Editor"]["fallback"] == ["verifier"] and host.opts["Editor"]["essential"] is True
     assert "essential" not in host.opts["Business"]
+
+
+@pytest.mark.asyncio
+async def test_remarks_the_verifier_marks_as_not_failing_are_not_issues():
+    host = Host(new(), verifier_issues={"Business": [
+        {"claim": 0, "problem": "非事实性提示（不影响通过）：可补充地区收入"},
+        {"claim": 1, "problem": "措辞可更精确", "blocking": False},
+    ]}, editor={"summary": [], "drop": [], "judgment_conflicts": []})
+    await _run(host)
+    assert "Revise Business" not in host.labels
+    assert [c["text"] for c in final(host)["analysis"]["business"]] == ["Business", "Business two"]
+    assert "leave remarks that do not fail it out of issues" in host.prompts["Verify Business"]
+
+
+@pytest.mark.asyncio
+async def test_a_focus_answer_borrows_its_basis_sources_before_it_is_removed():
+    class Widening(Host):
+        async def research(self, action, opts):
+            reply = await super().research(action, opts)
+            if action == "check" and opts.get("unit") == "summary":
+                reply["sections"]["summary"] = {"issues": [{"claim": 0, "problem": "12% 与所引来源不一致"}]}
+            if action == "check" and opts.get("unit") == "summary-sources":
+                self.widened = opts["analysis"]["summary"]
+                reply["sections"]["summary"] = {"issues": []}
+            return reply
+
+    editor = {"summary": [], "focus": [{"text": "服务增长 12%", "sources": ["a#business-p1"], "basis": ["business:1"]}],
+              "drop": [], "judgment_conflicts": []}
+    host = Widening(new(focus="服务"), editor=editor)
+    await _run(host)
+    assert host.widened == [{**editor["focus"][0], "sources": ["a#business-p1", "x"]}]
+    result = final(host)
+    assert result["analysis"]["focus"] == [{"text": "服务增长 12%", "sources": ["a#business-p1", "x"]}]
+    # Still answers the question only if the verifier says so: one merged check.
+    assert host.labels.count("Verify Summary and corrections") == 1
+    assert result["quality"]["editor"]["widened"] == 1 and result["quality"]["removed"] == []

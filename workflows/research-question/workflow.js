@@ -29,17 +29,19 @@ if (!question) throw new Error('research-question 需要参数 question（要追
 // only their changes, and citations the program corrects itself.
 const FALLBACK = { 'sec-analyst': ['equity-analyst'], verifier: ['research-editor'] }
 const roleOf = (agentType, opts) => ({ agentType, fallback: FALLBACK[agentType] || [], ...opts })
+// A remark the verifier itself marks as not failing the sentence is not an issue.
+const remarkOnly = (x) => x.blocking === false || /不影响(通过|结论|核对)|non-blocking/i.test(String(x.problem))
 const receiptOf = (reply, count) => {
   if (!reply || !Array.isArray(reply.issues)) return null
-  const issues = reply.issues
-    .filter(x => x && typeof x === 'object' && String(x.problem || '').trim())
+  const listed = reply.issues.filter(x => x && typeof x === 'object' && String(x.problem || '').trim())
+  const issues = listed.filter(x => !remarkOnly(x))
     .map(x => ({ ...x, claim: Number.isInteger(x.claim) && x.claim >= 0 && x.claim < count ? x.claim : null }))
-  if (reply.pass === false && !issues.length) return null
+  if (reply.pass === false && !listed.length) return null
   return { pass: issues.length === 0, issues }
 }
 const FIXES = { type: 'object', properties: { fixes: { type: 'array', maxItems: 12, items: { type: 'object' } } }, required: ['fixes'] }
 const FIELDS = '"text", "sources"'
-const REVISE = `## 修改任务（以此为准：只交回改动，不要重交整稿）\nFix exactly what the problems above name (correct the number or citation, narrow the sentence, or delete it), under the same rules. Return {"fixes": [...]}, one entry per change:\n- {"index": n, ${FIELDS}} replaces sentence n with its corrected version;\n- {"index": n, "drop": true} deletes sentence n;\n- {"index": null, ${FIELDS}} adds what a problem without a sentence number says is missing.\nSentences you do not list stay exactly as they are.`
+const REVISE = `## 修改任务（以此为准：只交回改动，不要重交整稿）\nFix exactly what the problems above name (correct the number or citation, narrow the sentence, or delete it), under the same rules. Return {"fixes": [...]}, one entry per change:\n- {"index": n, ${FIELDS}} replaces sentence n with its corrected version;\n- {"index": n, "drop": true} deletes sentence n;\n- {"index": null, ${FIELDS}} adds what a problem without a sentence number says is missing.\nSentences you do not list stay exactly as they are.\nWork from the briefs above; open a file only for a cited ID they do not show, and no more than a few. When the evidence for a fix is not there, drop the claim or leave the missing item out: do not search the folder for it.`
 const applyFixes = (claims, reply) => {
   if (!reply || !Array.isArray(reply.fixes)) return null
   const items = claims.slice(), dropped = new Set(), added = []
@@ -78,7 +80,7 @@ if (!draft) throw new Error('回答没有写出来：分析员两次都失败了
 let claims = draft.claims || []
 const numbered = (items) => items.map((c, i) => `${i}. ${JSON.stringify(c)}`).join('\n')
 const verify = (items, issues, round) => twice(() => agent(
-  `${brief}\n## 任务单\n- 目标：逐句核对下面对追问「${question}」的回答：引用的段落或数值是否真的支撑这句话；有没有超出证据的推断；数字是否与简报一致；整体是否回答了问题。程序已经找到的问题列在下面，确认或补充。\n- 交付：{"pass", "issues": [{"claim": <序号或 null>, "problem", "fix"}]}\n- 验收：只核事实和引用，每个问题写出依据\n## 回答（第 ${round} 稿${round > 1 ? '，只列改过的句子' : ''}）\n${numbered(items)}\n## 程序发现的问题\n${JSON.stringify(issues)}\nReturn {"pass": true|false, "issues": [{"claim": 0, "problem": "...", "fix": "..."}]}.`,
+  `${brief}\n## 任务单\n- 目标：逐句核对下面对追问「${question}」的回答：引用的段落或数值是否真的支撑这句话；有没有超出证据的推断；数字是否与简报一致；整体是否回答了问题。程序已经找到的问题列在下面，确认或补充。\n- 交付：{"pass", "issues": [{"claim": <序号或 null>, "problem", "fix"}]}\n- 验收：只核事实和引用，每个问题写出依据\n## 回答（第 ${round} 稿${round > 1 ? '，只列改过的句子' : ''}）\n${numbered(items)}\n## 程序发现的问题\n${JSON.stringify(issues)}\nReturn {"pass": true|false, "issues": [{"claim": 0, "problem": "...", "fix": "..."}]}. List only problems that make a sentence wrong; leave remarks that do not fail it out of issues.`,
   roleOf('verifier', { label: `Verify answer${round > 1 ? ' (revised)' : ''}`, schema: VERDICT, timeout: TIMEOUT.verify, essential: true }),
 ).then(reply => receiptOf(reply, items.length)).catch(() => null))
 

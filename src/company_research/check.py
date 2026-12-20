@@ -8,7 +8,8 @@ correct it instead of the claim being dropped:
 - citation: every cited ID exists; an unknown ID gets the closest real one as
   the suggested fix (same fact tag at the nearest period, or the filing).
 - number: every amount, percentage and multiple in the text matches a value
-  the claim cites, or a ratio, change or difference of two cited values,
+  the claim cites, or a ratio, change or difference of two cited values (a
+  sum of two when the sentence says it adds them up),
   within the rounding the text shows.
 - coverage: each section covers what its checklist asks for (``briefs/
   coverage.json``); items the data cannot cover are "not applicable".
@@ -18,7 +19,7 @@ from __future__ import annotations
 
 import json
 import re
-from itertools import permutations
+from itertools import combinations, permutations
 from pathlib import Path
 
 from .core import ANALYSIS_SECTIONS, DURATION_METRICS, OPTIONAL_SECTIONS
@@ -354,9 +355,16 @@ def _match_number(refs, known, number, values):
     return direct and not (applicable and (summed or disclosed)), None
 
 
-def candidates(values: list[float]) -> list[float]:
+# A sentence that says it adds things up ("合计", "之和") may state the sum of
+# two cited values. Without those words a sum is not accepted: two quarters
+# added together are not "the first three quarters".
+SUM_WORDS = re.compile(r"合计|共计|总计|之和|加总|加起来|合起来|两者相加|combined|in total", re.I)
+
+
+def candidates(values: list[float], *, sums: bool = False) -> list[float]:
     """Values a sentence may state from its citations: each value, and the
-    ratio, change and difference of any two of the first ``MAX_VALUES``."""
+    ratio, change and difference of any two of the first ``MAX_VALUES``; with
+    ``sums``, also the sum of any two (two segments added together)."""
     every = [v for v in values if isinstance(v, (int, float))]
     base = every[:MAX_VALUES]
     out = list(every)
@@ -365,6 +373,8 @@ def candidates(values: list[float]) -> list[float]:
             out.append(a / b)
             out.append(a / b - 1)
         out.append(a - b)
+    if sums:
+        out.extend(a + b for a, b in combinations(base, 2))
     return out
 
 
@@ -578,7 +588,7 @@ def _check_text(refs: References, index, text, sources):
             }
         )
     known = [s for s in sources if refs.exists(s)]
-    values = candidates(refs.cited_values(known))
+    values = candidates(refs.cited_values(known), sums=bool(SUM_WORDS.search(str(text))))
     numeric = any(refs.values.get(s) for s in known)
     for number in text_numbers(str(text)):
         if not values:
@@ -656,8 +666,8 @@ def _count_numbers(report, refs, claims):
             continue
         text = claim.get("text") or ""
         known = [s for s in claim.get("sources") or [] if isinstance(s, str) and refs.exists(s)]
-        values = candidates(refs.cited_values(known))
         for field, text in _fields(claim):
+            values = candidates(refs.cited_values(known), sums=bool(SUM_WORDS.search(str(text))))
             for number in text_numbers(str(text)):
                 report["numbers"]["checked"] += 1
                 matched, calculation = _match_number(refs, known, number, values)

@@ -83,6 +83,13 @@ def test_matches_allows_the_rounding_the_text_shows():
     assert not matches(number, candidates([104.0, 100.0]))
 
 
+def test_a_sum_of_two_cited_values_matches():
+    number = text_numbers("两项合计 288 亿美元")[0]
+    assert matches(number, candidates([25_000_000_000, 3_800_000_000], sums=True))
+    assert not matches(number, candidates([25_000_000_000, 3_000_000_000], sums=True))
+    assert not matches(number, candidates([25_000_000_000, 3_800_000_000]))  # no word says it adds up
+
+
 def test_check_flags_unknown_ids_with_a_fix_and_wrong_numbers(tmp_path):
     prepared(tmp_path)
     refs = References(tmp_path)

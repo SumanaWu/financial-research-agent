@@ -42,17 +42,19 @@ if (format !== 'docx' && format !== 'pdf') throw new Error('research-memo 需要
 // changes, and citations the program corrects itself.
 const FALLBACK = { 'equity-analyst': ['sec-analyst'], verifier: ['research-editor'] }
 const roleOf = (agentType, opts) => ({ agentType, fallback: FALLBACK[agentType] || [], ...opts })
+// A remark the verifier itself marks as not failing the sentence is not an issue.
+const remarkOnly = (x) => x.blocking === false || /不影响(通过|结论|核对)|non-blocking/i.test(String(x.problem))
 const receiptOf = (reply, count) => {
   if (!reply || !Array.isArray(reply.issues)) return null
-  const issues = reply.issues
-    .filter(x => x && typeof x === 'object' && String(x.problem || '').trim())
+  const listed = reply.issues.filter(x => x && typeof x === 'object' && String(x.problem || '').trim())
+  const issues = listed.filter(x => !remarkOnly(x))
     .map(x => ({ ...x, claim: Number.isInteger(x.claim) && x.claim >= 0 && x.claim < count ? x.claim : null }))
-  if (reply.pass === false && !issues.length) return null
+  if (reply.pass === false && !listed.length) return null
   return { pass: issues.length === 0, issues }
 }
 const FIXES = { type: 'object', properties: { title: { type: 'string' }, fixes: { type: 'array', maxItems: 40, items: { type: 'object' } } }, required: ['fixes'] }
 const FIELDS = '"section", "text", "sources"'
-const REVISE = `## 修改任务（以此为准：只交回改动，不要重交整稿）\nFix exactly what the problems above name (correct the number or citation, narrow the sentence, add a missing section, shorten, or delete), under the same rules. Return {"fixes": [...]} (and "title" only if it must change), one entry per change:\n- {"index": n, ${FIELDS}} replaces sentence n with its corrected version;\n- {"index": n, "drop": true} deletes sentence n;\n- {"index": null, ${FIELDS}} adds what a problem without a sentence number says is missing.\nSentences you do not list stay exactly as they are.`
+const REVISE = `## 修改任务（以此为准：只交回改动，不要重交整稿）\nFix exactly what the problems above name (correct the number or citation, narrow the sentence, add a missing section, shorten, or delete), under the same rules. Return {"fixes": [...]} (and "title" only if it must change), one entry per change:\n- {"index": n, ${FIELDS}} replaces sentence n with its corrected version;\n- {"index": n, "drop": true} deletes sentence n;\n- {"index": null, ${FIELDS}} adds what a problem without a sentence number says is missing.\nSentences you do not list stay exactly as they are.\nWork from the briefs above; open a file only for a cited ID they do not show, and no more than a few. When the evidence for a fix is not there, drop the claim or leave the missing item out: do not search the folder for it.`
 const applyFixes = (claims, reply) => {
   if (!reply || !Array.isArray(reply.fixes)) return null
   const items = claims.slice(), dropped = new Set(), added = []
@@ -96,7 +98,7 @@ const handoff = { stance: draft.stance || '', key_points: draft.key_points || []
 await research('save', { key: 'memo-handoff', data: handoff })
 const numbered = (items) => items.map((c, i) => `${i}. ${JSON.stringify(c)}`).join('\n')
 const verify = (items, issues, round) => twice(() => agent(
-  `${brief}\n## 任务单\n- 目标：逐句核对下面这份投资备忘录：引用的段落或数值是否真的支撑这句话；数字是否与简报一致；有没有超出证据的推断；结论是否和已交付报告、核心判断一致。程序已经找到的问题列在下面，确认或补充。\n- 交付：{"pass", "issues": [{"claim": <序号或 null>, "problem", "fix"}]}\n- 验收：只核事实、引用和一致性，每个问题写出依据\n## 分析员的交接单\n${JSON.stringify(handoff)}\n## 备忘录（第 ${round} 稿${round > 1 ? '，只列改过的句子' : ''}）\n${numbered(items)}\n## 程序发现的问题\n${JSON.stringify(issues)}\nReturn {"pass": true|false, "issues": [{"claim": 0, "problem": "...", "fix": "..."}]}.`,
+  `${brief}\n## 任务单\n- 目标：逐句核对下面这份投资备忘录：引用的段落或数值是否真的支撑这句话；数字是否与简报一致；有没有超出证据的推断；结论是否和已交付报告、核心判断一致。程序已经找到的问题列在下面，确认或补充。\n- 交付：{"pass", "issues": [{"claim": <序号或 null>, "problem", "fix"}]}\n- 验收：只核事实、引用和一致性，每个问题写出依据\n## 分析员的交接单\n${JSON.stringify(handoff)}\n## 备忘录（第 ${round} 稿${round > 1 ? '，只列改过的句子' : ''}）\n${numbered(items)}\n## 程序发现的问题\n${JSON.stringify(issues)}\nReturn {"pass": true|false, "issues": [{"claim": 0, "problem": "...", "fix": "..."}]}. List only problems that make a sentence wrong; leave remarks that do not fail it out of issues.`,
   roleOf('verifier', { label: `Verify memo${round > 1 ? ' (revised)' : ''}`, schema: VERDICT, timeout: TIMEOUT.verify, essential: true }),
 ).then(reply => receiptOf(reply, items.length)).catch(() => null))
 

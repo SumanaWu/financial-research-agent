@@ -463,3 +463,14 @@ def test_follow_up_and_memo_reports_are_written_by_the_program():
                              "numbers": {"matched": 76, "checked": 77}, "unverified": []}, "research/t")
     assert "**苹果投资备忘录** 已生成" in memo and "76/77" in memo and "(research/t/memo/memo.docx)" in memo
     assert followup_message({"kind": "other"}, "research/t") is None
+
+
+def test_delivery_message_names_pending_items_in_words():
+    from src.server.services.company_research import delivery_message
+
+    text = delivery_message({
+        "state": "partial", "errors": [], "company": "Apple Inc.", "version": 2, "root": "research/t",
+        "spec": {"cik": "320193", "as_of": "2025-06-30"},
+        "quality": {"pending": ["focus", "J4", "trends", "reviews2", "summary"]},
+    })
+    assert "待核实项：研究重点的回答、核心判断 J4、财务趋势、判断复核、执行摘要" in text

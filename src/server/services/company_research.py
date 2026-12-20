@@ -233,6 +233,24 @@ async def _cache_client():
         return None
 
 
+_PENDING_LABELS = {
+    "business": "业务", "trends": "财务趋势", "risks": "风险", "valuation": "估值", "peers": "同业对比",
+    "changes": "本次变化", "judgments": "核心判断", "summary": "执行摘要", "focus": "研究重点的回答",
+}
+
+
+def pending_label(key):
+    """A pending item as a reader names it: a section, the summary, or one judgment."""
+    key = str(key)
+    if key in _PENDING_LABELS:
+        return _PENDING_LABELS[key]
+    if re.fullmatch(r"reviews\d*", key):
+        return "判断复核"
+    if re.fullmatch(r"J\d+", key):
+        return f"核心判断 {key}"
+    return key
+
+
 def delivery_message(result):
     """A notification reads the same verified fields as the research card."""
     if result.get("state") != "partial" or result.get("errors") or (result.get("progress") or {}).get("status", "completed") != "completed":
@@ -249,7 +267,7 @@ def delivery_message(result):
     if counts:
         lines.append(" · ".join(counts))
     if pending:
-        lines.append("待核实项：" + "、".join(pending))
+        lines.append("待核实项：" + "、".join(pending_label(p) for p in pending))
     lines.append(f"[查看报告]({result['root']}/report.html)")
     return "\n\n".join(lines)
 

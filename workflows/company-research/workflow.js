@@ -221,12 +221,14 @@ const numbered = (unit) => (unit.items || []).map((item, i) => `${i}. ${JSON.str
 // of this draft is a whole-part issue (claim null), an issue without a
 // problem is dropped. Only a reply without an issue list, or a fail that
 // names no usable issue, is invalid and sent once more.
+// A remark the verifier itself marks as not failing the sentence is not an issue.
+const remarkOnly = (x) => x.blocking === false || /不影响(通过|结论|核对)|non-blocking/i.test(String(x.problem))
 const receiptOf = (reply, count) => {
   if (!reply || !Array.isArray(reply.issues)) return null
-  const issues = reply.issues
-    .filter(x => x && typeof x === 'object' && String(x.problem || '').trim())
+  const listed = reply.issues.filter(x => x && typeof x === 'object' && String(x.problem || '').trim())
+  const issues = listed.filter(x => !remarkOnly(x))
     .map(x => ({ ...x, claim: Number.isInteger(x.claim) && x.claim >= 0 && x.claim < count ? x.claim : null }))
-  if (reply.pass === false && !issues.length) return null
+  if (reply.pass === false && !listed.length) return null
   return { pass: issues.length === 0, issues }
 }
 const verify = (unit, issues, round, extra = {}) => twice(async () => {
@@ -235,7 +237,7 @@ const verify = (unit, issues, round, extra = {}) => twice(async () => {
     `Check the draft "${unit.label}" below claim by claim: does each cited paragraph or value really support the sentence; does any sentence go beyond the evidence (causes, forecasts, comparisons without a source); does any number disagree with the briefs? The program has already found the problems listed; confirm or add to them.`,
     '{"pass", "issues": [{"claim": <index>, "problem", "fix"}]}',
     '只核事实和引用，不评价文笔；每个问题都写出依据',
-  )}\nThe two briefs above are the evidence the writer had.\n## 草稿（第 ${round} 稿）\n${numbered(unit)}\n## 程序发现的问题\n${JSON.stringify(issues)}\nReturn {"pass": true|false, "issues": [{"claim": 0, "problem": "...", "fix": "..."}]}.`,
+  )}\nThe two briefs above are the evidence the writer had.\n## 草稿（第 ${round} 稿）\n${numbered(unit)}\n## 程序发现的问题\n${JSON.stringify(issues)}\nReturn {"pass": true|false, "issues": [{"claim": 0, "problem": "...", "fix": "..."}]}. List only problems that make a sentence wrong; leave remarks that do not fail it out of issues.`,
   roleOf('verifier', { label: `Verify ${unit.label}${round > 1 ? ' (revised)' : ''}`, schema: VERDICT, timeout: TIMEOUT.verify, ...extra }),
   ).catch(() => null)
   return receiptOf(reply, unit.items.length)
@@ -291,7 +293,7 @@ const FIELDS = {
   judgments: '"statement", "sources"',
   reviews: '"base_id", "verdict", "reason", "proposed_statement", "sources"',
 }
-const REVISE = (fields) => `## 修改任务（以此为准：只交回改动，不要重交整稿）\nFix exactly what the problems above name, under the same rules. Return {"fixes": [...]}, one entry per change:\n- {"index": n, ${fields}} replaces claim n with its corrected version;\n- {"index": n, "drop": true} deletes claim n when the evidence cannot support it;\n- {"index": null, ${fields}} adds what a problem without a claim number says is missing.\nClaims you do not list stay exactly as they are.`
+const REVISE = (fields) => `## 修改任务（以此为准：只交回改动，不要重交整稿）\nFix exactly what the problems above name, under the same rules. Return {"fixes": [...]}, one entry per change:\n- {"index": n, ${fields}} replaces claim n with its corrected version;\n- {"index": n, "drop": true} deletes claim n when the evidence cannot support it;\n- {"index": null, ${fields}} adds what a problem without a claim number says is missing.\nClaims you do not list stay exactly as they are.\nWork from the briefs above; open a file only for a cited ID they do not show, and no more than a few. When the evidence for a fix is not there, drop the claim or leave the missing item out: do not search the folder for it.`
 const applyFixes = (unit, reply) => {
   if (!reply || !Array.isArray(reply.fixes)) return null
   const items = unit.items.slice(), dropped = new Set(), added = []
@@ -557,6 +559,34 @@ if (edited) {
       if (items[fix.claim]) items[fix.claim] = { ...items[fix.claim], sources: fix.sources }
     }
     programIssues = (section && section.issues) || []
+    // A sentence whose numbers the program cannot match often cites fewer
+    // sources than the checked claims it restates. Add the sources of those
+    // claims (its named basis, or retained claims that carry its numbers) and
+    // let the program check it once more: no model call.
+    const widened = new Map()
+    for (const i of new Set(programIssues.map(x => x.claim))) {
+      if (!Number.isInteger(i) || !items[i]) continue
+      const wanted = numbersIn(items[i].text)
+      const rows = basisOf(items[i]) || [...rowsOf.entries()]
+        .filter(([ref, row]) => !dropRefs.has(ref) && !conflicts.has(ref) && numbersIn(row.text).some(x => wanted.includes(x)))
+        .map(([, row]) => row)
+      const sources = [...new Set([...items[i].sources, ...rows.flatMap(r => r.sources || [])])]
+      if (sources.length > items[i].sources.length && sources.length <= 12) widened.set(i, { ...items[i], sources })
+    }
+    if (widened.size) {
+      const order = [...widened.keys()]
+      const again = await research('check', { unit: 'summary-sources', analysis: { summary: order.map(i => widened.get(i)) } })
+      const rechecked = again.sections && again.sections.summary
+      if (rechecked) {
+        order.forEach((i, k) => {
+          if (rechecked.issues.some(x => x.claim === k || x.claim === null)) return
+          const fix = (rechecked.fixes || []).find(f => f.claim === k)
+          items[i] = { ...widened.get(i), ...(fix ? { sources: fix.sources } : {}) }
+          programIssues = programIssues.filter(x => x.claim !== i)
+          editor.widened = (editor.widened || 0) + 1
+        })
+      }
+    }
   }
   const failed = (i) => programIssues.some(x => x.claim === i) || !items[i].sources.length || (prepared.fingerprint && !section)
   const restated = items.map((item, i) => i < n && !failed(i) && restates(item))
