@@ -292,6 +292,7 @@ const processUnit = async (unit) => {
   }
   normalize()
   unit.q.original = unit.items.length
+  const accepted = new Map()
   const check = async (round) => {
     const kind = unit.kind === 'judgments' ? 'candidates' : unit.kind
     const section = kind === 'claims'
@@ -301,14 +302,6 @@ const processUnit = async (unit) => {
     })
     const result = section ? report.sections[unit.key] : report.judgments[kind]
     const issues = (result && result.issues) || []
-    const receipt = await verify(unit, issues, round)
-    unit.q.rounds = [...(unit.q.rounds || []), { round, sources: unit.items.map(r => (r.sources || []).length),
-      program: issues.length, verifier: receipt ? receipt.issues.length : null }]
-    if (!receipt || (prepared.fingerprint && !result)) {
-      unit.q.unchecked.push(unit.key)
-      unit.items = []
-      return []
-    }
     for (const [claim, item] of unit.items.entries()) {
       const invalidReview = unit.kind === 'reviews' && (
         !['support', 'weaken', 'mixed', 'insufficient'].includes(item.verdict) ||
@@ -318,11 +311,32 @@ const processUnit = async (unit) => {
         issues.push({ claim, problem: '引用或判断格式错误，请检查 verdict 并逐项列出来源 ID' })
       }
     }
+    // Only reuse a positive receipt from this unit, at the same index and
+    // with byte-identical wording, verdict and evidence. The program and
+    // the editor still see the complete section.
+    const indexes = unit.items.map((_, i) => i).filter(i =>
+      accepted.get(i) !== JSON.stringify(unit.items[i]) || issues.some(x => x.claim === i))
+    const subset = { ...unit, items: indexes.map(i => unit.items[i]) }
+    const local = issues.map(x => x.claim == null ? x : { ...x, claim: indexes.indexOf(x.claim) })
+    const receipt = indexes.length ? await verify(subset, local, round) : { issues: [] }
+    unit.q.rounds = [...(unit.q.rounds || []), { round, sources: unit.items.map(r => r.sources.length),
+      program: issues.length, verifier: receipt ? receipt.issues.length : null, checked_indexes: indexes }]
+    if (!receipt || (prepared.fingerprint && !result)) {
+      unit.q.unchecked.push(unit.key)
+      const rejected = result || !prepared.fingerprint ? indexes : unit.items.map((_, i) => i)
+      unit.items = unit.items.filter((_, i) => !rejected.includes(i))
+      return []
+    }
+    const rejected = receipt.issues.map(x => ({ ...x, claim: indexes[x.claim] }))
     if (round === 1) {
       unit.q.program = issues.length
       unit.q.verifier = receipt.issues.length
+      const failures = new Set(issues.concat(rejected).map(x => x.claim))
+      unit.items.forEach((item, i) => {
+        if (!failures.has(i)) accepted.set(i, JSON.stringify(item))
+      })
     }
-    return issues.concat(receipt.issues)
+    return issues.concat(rejected)
   }
   if (!unit.items.length) unit.q.unchecked.push(unit.key)
   const issues = unit.items.length ? await check(1) : []

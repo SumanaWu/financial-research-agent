@@ -75,7 +75,7 @@ class Host:
                 {"base_id": i, "verdict": "weaken", "reason": f"{i} slowed.", "proposed_statement": "Slower.", "sources": ["q#mdna-p2"]} for i in ids
             ]}
         text = f"{name} revised" if revising else name
-        return {"status": "done", "claims": [{"text": text, "sources": ["a#business-p1"]}, {"text": f"{name} two", "sources": ["x"]}], "open_questions": []}
+        return {"status": "done", "claims": [{"text": text, "sources": ["a#business-p1"]}, {"text": f"{name} two", "sources": ["changed" if revising and name == "Risks" else "x"]}], "open_questions": []}
 
     def phase(self, title: str) -> None:
         pass
@@ -439,9 +439,11 @@ async def test_independent_review_checks_use_local_indexes():
     base = [{"id": f"J{i}", "statement": f"Judgment {i}."} for i in range(1, 6)]
     issue = [{"claim": 3, "problem": "wrong number"}]
     host = Host(new(base_thread_id="base", base_judgments=base),
-                verifier_issues={"Review J1 J2 J3 J4": issue}, second_issues={"Review J1 J2 J3 J4": issue})
+                verifier_issues={"Review J1 J2 J3 J4": issue}, second_issues={"Review J1 J2 J3 J4": [{"claim": 0, "problem": "wrong number"}]})
     await _run(host)
     result = final(host)
+    prompt = host.prompts["Verify Review J1 J2 J3 J4 (revised)"]
+    assert "J4 slowed." in prompt and "J1 slowed." not in prompt
     assert result["quality"]["pending_reviews"] == ["J4"]
     assert next(r for r in result["judgments"]["reviews"] if r["base_id"] == "J5")["verdict"] == "weaken"
     assert all(len(opts["judgments"].get("reviews", [])) <= 4 for action, opts in host.calls if action == "check")
@@ -521,3 +523,12 @@ async def test_review_deduplicates_whole_tables_and_splits_long_inputs():
         assert host.prompts[label].count("row two") == 1
         assert "见本批上文" in host.prompts[label]
     assert len(final(host)["judgments"]["reviews"]) == 4
+
+
+@pytest.mark.asyncio
+async def test_failed_revision_verifier_preserves_verified_unchanged_claims():
+    host = Host(new(), verifier_issues={"Business": [{"claim": 0, "problem": "citation"}]},
+                fail_labels=("Verify Business (revised)",))
+    await _run(host)
+    assert final(host)["analysis"]["business"] == [{"text": "Business two", "sources": ["x"]}]
+    assert "business" in final(host)["quality"]["unchecked"]
