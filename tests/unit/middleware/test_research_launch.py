@@ -89,3 +89,28 @@ async def test_a_refused_launch_is_left_to_the_model():
     # After the fixed line, a report-back or a later question goes to the model.
     done = [*_launched(), AIMessage("研究已在后台运行"), HumanMessage("结果呢？")]
     assert await middleware.awrap_model_call(_Request(done), handler) == "model"
+
+
+@pytest.mark.asyncio
+async def test_rows_the_middleware_writes_do_not_hide_the_launch():
+    """Live run: a tool-change system row and a runtime row followed the launch
+    result, and the model was called anyway and polled the run files."""
+    from langchain_core.messages import SystemMessage
+
+    async def handler(request):
+        return "model"
+
+    user, call, result = _launched()
+    rows = [
+        user,
+        HumanMessage("<runtime>", additional_kwargs={"lc_source": "runtime_context"}),
+        call,
+        result,
+        SystemMessage([{"type": "tool_addition"}], additional_kwargs={"lc_source": "tool_change"}),
+        HumanMessage("<row>", additional_kwargs={"lc_source": RUNTIME_UPDATE_SOURCE}),
+    ]
+    response = await ResearchLaunchMiddleware().awrap_model_call(_Request(rows), handler)
+    assert "后台" in response.result[0].content
+    blocks = [user, call, ToolMessage([{"type": "text", "text": "Workflow run started: **T**"}], tool_call_id=call.tool_calls[0]["id"])]
+    response = await ResearchLaunchMiddleware().awrap_model_call(_Request(blocks), handler)
+    assert "后台" in response.result[0].content

@@ -37,7 +37,12 @@ _RUNNING_EN = "The research is running in the background; I will report here whe
 
 
 def _is_user_message(message: Any) -> bool:
-    return isinstance(message, HumanMessage) and not is_runtime_update_message(message)
+    """A message the user wrote: rows middleware injects carry an ``lc_source``."""
+    return (
+        isinstance(message, HumanMessage)
+        and not is_runtime_update_message(message)
+        and not (message.additional_kwargs or {}).get("lc_source")
+    )
 
 
 def launch_call(messages: list[Any], *, resume: bool) -> dict[str, Any] | None:
@@ -59,6 +64,17 @@ def launch_call(messages: list[Any], *, resume: bool) -> dict[str, Any] | None:
     return {"name": "RunWorkflow", "args": args, "id": f"{_CALL_PREFIX}{uuid.uuid4().hex[:12]}", "type": "tool_call"}
 
 
+def _text(content: Any) -> str:
+    """A message's text, whether a string or a list of content blocks."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "".join(
+            b if isinstance(b, str) else str(b.get("text") or "") for b in content if isinstance(b, (str, dict))
+        )
+    return str(content or "")
+
+
 def _has_cjk(text: str) -> bool:
     return any("\u4e00" <= ch <= "\u9fff" for ch in text)
 
@@ -66,14 +82,15 @@ def _has_cjk(text: str) -> bool:
 def launched_reply(messages: list[Any]) -> str | None:
     """The fixed line closing a turn whose launch started the run, else None.
 
-    Only when everything since the user's message is the launch call and its
-    started result: a refused or failed launch, or anything else the turn
-    did, is left to the model.
+    Only when the turn's model and tool messages since the user's message are
+    the launch call and its started result: a refused or failed launch, or
+    anything else the turn did, is left to the model. Rows the middleware
+    writes between them (runtime context, tool changes) do not count.
     """
     last_user = max((i for i, m in enumerate(messages) if _is_user_message(m)), default=None)
     if last_user is None:
         return None
-    since = messages[last_user + 1 :]
+    since = [m for m in messages[last_user + 1 :] if isinstance(m, (AIMessage, ToolMessage))]
     if len(since) != 2:
         return None
     call, result = since
@@ -82,11 +99,10 @@ def launched_reply(messages: list[Any]) -> str | None:
         and len(call.tool_calls or []) == 1
         and str(call.tool_calls[0].get("id") or "").startswith(_CALL_PREFIX)
         and isinstance(result, ToolMessage)
-        and str(result.content).startswith(_STARTED)
+        and _text(result.content).startswith(_STARTED)
     ):
         return None
-    user_text = messages[last_user].content
-    return _RUNNING_ZH if _has_cjk(str(user_text)) else _RUNNING_EN
+    return _RUNNING_ZH if _has_cjk(_text(messages[last_user].content)) else _RUNNING_EN
 
 
 class ResearchLaunchMiddleware(AgentMiddleware):
