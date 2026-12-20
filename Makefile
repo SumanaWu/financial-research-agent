@@ -138,3 +138,7 @@ migrate: venv-link ## Run database migrations
 .PHONY: research-check
 research-check: ## Check Mac local research readiness without exposing credentials
 	python3 scripts/research_check.py
+
+.PHONY: research-bench
+research-bench: ## Measure research runs (THREADS="<thread id>[:label] ..."; SAVE=1 writes the baseline)
+	python3 scripts/research_bench.py $(THREADS) $(if $(SAVE),--save,)
