@@ -16,6 +16,7 @@ export const queryKeys = {
     all: ['company-research'],
     detail: (threadId: string) => ['company-research', threadId],
     versions: (threadId: string) => ['company-research', threadId, 'versions'],
+    alerts: ['company-research', 'alerts'],
   },
   user: {
     all:         ['user'],

@@ -339,6 +339,8 @@ async def research_result(thread_id, user_id, *, acquire=False):
         "files": [name for name in entries if "/" not in name],
         # The investment memo, when one was written (memo/memo.docx or .pdf).
         "latest": _latest_view(metrics),
+        # The filing watch's alert: new filings since the cutoff, until dismissed.
+        "alerts": _alert_view(metadata.get("company_research_alerts")),
         "memos": [name for name in entries if re.fullmatch(r"memo/memo\.(?:docx|pdf)", name)],
         "progress": progress,
         "deep_checked": bool(acquire),
@@ -472,6 +474,12 @@ _LATEST_FIELDS = (
     "period", "revenue", "revenue_growth", "net_income", "gross_margin",
     "operating_margin", "free_cashflow", "net_debt", "roe",
 )
+
+
+def _alert_view(alert):
+    if not isinstance(alert, dict) or alert.get("dismissed") or not alert.get("new"):
+        return None
+    return {k: alert.get(k) for k in ("filings", "new", "suggested_as_of", "checked_at")}
 
 
 def _latest_view(metrics):

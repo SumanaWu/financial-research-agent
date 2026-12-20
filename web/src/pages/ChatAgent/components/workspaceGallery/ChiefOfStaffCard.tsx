@@ -24,6 +24,7 @@ import { SwapCell } from '@/components/ui/crossfade';
 import { SkeletonBar } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { HomeRowIcon } from '@/hooks/useHomeWorkspace';
+import FilingAlerts from './FilingAlerts';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { useLocale } from '@/hooks/useLocale';
 import { useWorkspaceText } from '@/hooks/useWorkspaceLabel';
@@ -149,6 +150,7 @@ export function ChiefOfStaffCard({
           <p className="mt-2.5 max-w-md text-sm leading-relaxed" style={{ color: 'var(--color-text-secondary)' }}>
             {text.description}
           </p>
+          <FilingAlerts />
           <div className="mt-auto flex flex-wrap items-center gap-x-4 gap-y-3 pt-4">
             {/* Unavailable only for the moment Home is read. Its look holds,
                 so the card does not change as Home lands; the cursor says wait. */}

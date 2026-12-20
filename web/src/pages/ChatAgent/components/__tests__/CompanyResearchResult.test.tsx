@@ -2,10 +2,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import CompanyResearchResult from '../CompanyResearchResult';
-import { decideJudgments, getResearchDelivery, getResearchUpdates, getResearchVersions, type ResearchDelivery } from '../../utils/api/companyResearch';
+import { decideJudgments, dismissResearchAlert, getResearchDelivery, getResearchUpdates, getResearchVersions, type ResearchDelivery } from '../../utils/api/companyResearch';
 
 vi.mock('react-router', () => ({ useNavigate: () => vi.fn() }));
-vi.mock('../../utils/api/companyResearch', () => ({ getResearchDelivery: vi.fn(), getResearchVersions: vi.fn(), getResearchUpdates: vi.fn(), decideJudgments: vi.fn() }));
+vi.mock('../../utils/api/companyResearch', () => ({ getResearchDelivery: vi.fn(), getResearchVersions: vi.fn(), getResearchUpdates: vi.fn(), decideJudgments: vi.fn(), dismissResearchAlert: vi.fn() }));
 vi.mock('../../utils/api/files', () => ({ triggerFileDownload: vi.fn() }));
 vi.mock('../../utils/api/threads', () => ({ createThreadWithTitle: vi.fn() }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -162,4 +162,19 @@ it('asks for an investment memo from the menu and lists a written memo first und
   fireEvent.click(screen.getByRole('tab', { name: 'companyResearch.tab.files' }));
   const buttons = screen.getAllByRole('button').map(item => item.textContent).filter(text => text === 'memo/memo.pdf' || text === 'report.html');
   expect(buttons).toEqual(['memo/memo.pdf', 'report.html']);
+});
+
+it('shows the daily filing alert with the review and a dismiss', async () => {
+  vi.mocked(dismissResearchAlert).mockResolvedValue();
+  vi.mocked(getResearchDelivery).mockResolvedValue({
+    ...delivery, files: ['report.html'],
+    alerts: { filings: [{ accession: 'a', form: '10-Q', report_date: '2024-12-28', accepted: 'x', accepted_date: '2025-01-31' }], new: ['a'], suggested_as_of: '2025-01-31', checked_at: 'now' },
+  });
+  renderCard();
+  const banner = await screen.findByTestId('research-updates');
+  expect(banner).toHaveTextContent('companyResearch.updates.alert');
+  expect(screen.getByRole('button', { name: /companyResearch.updates.review/ })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'companyResearch.updates.dismiss' }));
+  expect(dismissResearchAlert).toHaveBeenCalledWith('test');
+  expect(screen.queryByTestId('research-updates')).toBeNull();
 });

@@ -1,6 +1,6 @@
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useLocale } from '@/hooks/useLocale';
 import { compactNumber, percent, percent1 } from '@/lib/format';
 import { queryKeys } from '@/lib/queryKeys';
@@ -13,6 +13,7 @@ import { useNavigate } from 'react-router';
 import {
   decideJudgments,
   getResearchDelivery,
+  dismissResearchAlert,
   getResearchUpdates,
   getResearchVersions,
   type Decision,
@@ -28,6 +29,8 @@ import {
   type ResearchStepName,
 } from '../utils/api/companyResearch';
 import { triggerFileDownload } from '../utils/api/files';
+import { usePreferences } from '@/hooks/usePreferences';
+import { useUpdatePreferences } from '@/hooks/useUpdatePreferences';
 import { CompanyResearchDialog } from './CompanyResearchForm';
 import { describeIssue } from './companyResearch/issues';
 
@@ -425,7 +428,10 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
     setUpdates({ status: 'checking' });
     try { setUpdates(await getResearchUpdates(threadId)); } catch { setUpdates({ status: 'error' }); }
   };
-  const found = updates && 'filings' in updates ? updates : null;
+  const [alertDismissed, setAlertDismissed] = useState(false);
+  const { preferences } = usePreferences();
+  const updatePreferences = useUpdatePreferences();
+  const watching = (preferences?.other_preference as Record<string, unknown> | undefined)?.filing_watch !== false;
   const query = useQuery({
     queryKey: queryKeys.companyResearch.detail(threadId),
     queryFn: () => getResearchDelivery(threadId),
@@ -452,6 +458,11 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
       : null;
   }
 
+  // The daily filing watch's alert stands in until the user checks again or dismisses it.
+  const alert = data.alerts && !alertDismissed ? { cik: data.spec.cik, as_of: data.spec.as_of, checked_at: data.alerts.checked_at, filings: data.alerts.filings, suggested_as_of: data.alerts.suggested_as_of } : null;
+  const shown = updates ?? alert;
+  const found = shown && 'filings' in shown ? shown : null;
+  const dismissAlert = () => { setAlertDismissed(true); void dismissResearchAlert(threadId).catch(() => {}); };
   const files = data.files ?? [];
   const has = (name: string) => files.includes(name);
   const download = (name: string) => { void triggerFileDownload(workspaceId, `${data.root}/${name}`); };
@@ -498,6 +509,11 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
               <DropdownMenuItem disabled={query.isFetching} onSelect={() => { void recheck(); }}><RefreshCw className="size-3.5" aria-hidden />{t('companyResearch.refresh')}</DropdownMenuItem>
               {delivered && <DropdownMenuSeparator />}
               {delivered && <DropdownMenuItem onSelect={() => { void checkUpdates(); }}><Bell className="size-3.5" aria-hidden />{t('companyResearch.updates.check')}</DropdownMenuItem>}
+              {delivered && (
+                <DropdownMenuCheckboxItem checked={watching} onCheckedChange={on => { void updatePreferences.mutateAsync({ other_preference: { filing_watch: on ? null : false } }); }}>
+                  {t('companyResearch.updates.watch')}
+                </DropdownMenuCheckboxItem>
+              )}
               {delivered && <DropdownMenuItem onSelect={() => setReviewing(true)}><GitCompareArrows className="size-3.5" aria-hidden />{t('companyResearch.startReview')}</DropdownMenuItem>}
               {delivered && onMemo && <DropdownMenuSeparator />}
               {delivered && onMemo && (['docx', 'pdf'] as const).map(format => (
@@ -512,15 +528,16 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
 
       <div className="space-y-4 px-4 py-3">
         <Stepper data={data} />
-        {updates && (
+        {shown && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-(--color-border-subtle) bg-(--color-bg-subtle) px-3 py-2 text-sm text-(--color-text-secondary)" role="status" data-testid="research-updates">
             <span>
-              {'status' in updates
-                ? (updates.status === 'checking' ? t('companyResearch.updates.checking') : t('companyResearch.updates.error'))
-                : updates.filings.length
+              {!updates && alert ? `${t('companyResearch.updates.alert')} ` : ''}
+              {'status' in shown
+                ? (shown.status === 'checking' ? t('companyResearch.updates.checking') : t('companyResearch.updates.error'))
+                : shown.filings.length
                   ? t('companyResearch.updates.found', {
-                      count: updates.filings.length,
-                      list: updates.filings.map(f => `${f.form} ${f.report_date ?? ''}（${f.accepted_date}）`).join('、'),
+                      count: shown.filings.length,
+                      list: shown.filings.map(f => `${f.form} ${f.report_date ?? ''}（${f.accepted_date}）`).join('、'),
                     })
                   : t('companyResearch.updates.none', { date: data.spec.as_of })}
             </span>
@@ -528,6 +545,9 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
               <Button size="sm" variant="outline" className="h-7 gap-1.5 text-xs" onClick={() => setReviewing(true)}>
                 <GitCompareArrows className="size-3.5" aria-hidden />{t('companyResearch.updates.review', { date: found.suggested_as_of })}
               </Button>
+            )}
+            {!updates && alert && (
+              <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={dismissAlert}>{t('companyResearch.updates.dismiss')}</Button>
             )}
           </div>
         )}

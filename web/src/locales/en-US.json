@@ -203,6 +203,11 @@
     "rangeText": "{{start}} – {{end}}",
     "range": "Range {{start}} – {{end}}",
     "updates": {
+      "alert": "Daily filing check:",
+      "dismiss": "Dismiss",
+      "watch": "Check for new filings daily",
+      "homeTitle": "New filings",
+      "homeItem": "{{title}}: {{list}}",
       "check": "Check for new filings",
       "checking": "Checking SEC for filings after the cutoff…",
       "error": "Could not reach SEC; try again later.",

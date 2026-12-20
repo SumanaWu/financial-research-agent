@@ -98,6 +98,8 @@ export interface ResearchDelivery {
   files?: string[];
   /** The investment memo, when written: memo/memo.docx or memo/memo.pdf. */
   memos?: string[];
+  /** New 10-K / 10-Q filings the daily filing watch found since the cutoff, until dismissed. */
+  alerts?: { filings: ResearchUpdates['filings']; new: string[]; suggested_as_of: string | null; checked_at: string } | null;
   progress?: ResearchProgress | null;
   judgments?: ResearchJudgments | null;
   comparison?: ResearchComparison | null;
@@ -177,4 +179,24 @@ export async function getResearchUpdates(threadId: string): Promise<ResearchUpda
 export async function decideJudgments(threadId: string, decisions: Record<string, Decision | null>) {
   const { data } = await api.post<ResearchJudgments>(`/api/v1/threads/${threadId}/company-research/judgments`, { decisions });
   return data;
+}
+
+export interface ResearchAlert {
+  thread_id: string;
+  workspace_id: string;
+  title: string;
+  filings: ResearchUpdates['filings'];
+  new: string[];
+  suggested_as_of: string | null;
+  checked_at: string;
+}
+
+/** Every research with a new filing the user has not dismissed (Home's reminders). */
+export async function getResearchAlerts(): Promise<ResearchAlert[]> {
+  const { data } = await api.get<{ alerts: ResearchAlert[] }>('/api/v1/company-research/alerts');
+  return data.alerts;
+}
+
+export async function dismissResearchAlert(threadId: string): Promise<void> {
+  await api.post(`/api/v1/threads/${threadId}/company-research/alerts/dismiss`);
 }

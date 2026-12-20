@@ -909,3 +909,26 @@ async def latest_research_identity(user_id: str) -> Optional[str]:
             )
             row = await cur.fetchone()
     return (row or {}).get("identity") or None
+
+
+async def latest_research_threads(user_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Each user's most recent active research thread per company (filing watch);
+    one user's only when ``user_id`` is given."""
+    async with pool.get_db_connection() as conn:
+        async with conn.cursor(row_factory=dict_row) as cur:
+            await cur.execute(
+                """
+                SELECT DISTINCT ON (w.user_id, ct.metadata->'company_research'->>'cik')
+                       w.user_id, ct.conversation_thread_id AS thread_id, ct.workspace_id,
+                       ct.title, ct.metadata
+                FROM conversation_threads ct
+                JOIN workspaces w ON ct.workspace_id = w.workspace_id
+                WHERE ct.archived_at IS NULL
+                  AND ct.metadata ? 'company_research'
+                  AND ct.metadata ? 'company_research_identity'
+                  AND (%s::text IS NULL OR w.user_id::text = %s::text)
+                ORDER BY w.user_id, ct.metadata->'company_research'->>'cik', ct.created_at DESC
+                """,
+                (user_id, user_id),
+            )
+            return [dict(row) for row in await cur.fetchall()]

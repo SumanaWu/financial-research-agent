@@ -50,3 +50,18 @@ class JudgmentDecisions(BaseModel):
 @router.post("/threads/{thread_id}/company-research/judgments")
 async def judgments(thread_id: UUID, request: JudgmentDecisions, user_id: CurrentUserId):
     return await decide_judgments(str(thread_id), user_id, request.decisions)
+
+
+@router.get("/company-research/alerts")
+async def alerts(user_id: CurrentUserId):
+    """Researches with a new 10-K / 10-Q the filing watch found and the user has not dismissed."""
+    from src.server.services.filing_watch import user_alerts
+
+    return {"alerts": await user_alerts(user_id)}
+
+
+@router.post("/threads/{thread_id}/company-research/alerts/dismiss")
+async def dismiss_alert(thread_id: UUID, user_id: CurrentUserId):
+    from src.server.services.filing_watch import dismiss
+
+    return {"dismissed": await dismiss(str(thread_id), user_id)}

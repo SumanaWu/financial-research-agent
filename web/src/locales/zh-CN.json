@@ -203,6 +203,11 @@
     "rangeText": "{{start}} 至 {{end}}",
     "range": "研究区间 {{start}} 至 {{end}}",
     "updates": {
+      "alert": "每日新财报提醒：",
+      "dismiss": "知道了",
+      "watch": "每日检查新财报",
+      "homeTitle": "新财报提醒",
+      "homeItem": "{{title}}：{{list}}",
       "check": "检查新财报",
       "checking": "正在向 SEC 查询截止日之后的新财报…",
       "error": "暂时查不到 SEC，请稍后再试。",

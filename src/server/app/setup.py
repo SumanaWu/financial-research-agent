@@ -753,6 +753,14 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning(f"Failed to start MarketInsightService: {e}")
 
+    # Start FilingWatch (daily check for new 10-K/10-Q after each research's cutoff)
+    try:
+        from src.server.services.filing_watch import FilingWatch
+
+        await FilingWatch.get_instance().start()
+    except Exception as e:
+        logger.warning(f"Failed to start FilingWatch: {e}")
+
     # Start NewsRefreshService (delta-poll global news feeds keep-warm)
     try:
         from src.server.services.news_refresh_service import NewsRefreshService
@@ -952,6 +960,14 @@ async def lifespan(app: FastAPI):
         await WorkspaceFileGCService.get_instance().stop()
     except Exception as e:
         logger.warning(f"Error shutting down WorkspaceFileGCService: {e}")
+
+    # 0.1b. Shutdown FilingWatch
+    try:
+        from src.server.services.filing_watch import FilingWatch
+
+        await FilingWatch.get_instance().stop()
+    except Exception as e:
+        logger.warning(f"Error shutting down FilingWatch: {e}")
 
     # 0.2. Shutdown NewsRefreshService
     try:
