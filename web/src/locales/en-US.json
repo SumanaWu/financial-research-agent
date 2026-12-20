@@ -180,7 +180,13 @@
       "adoptAll": "Adopt all",
       "pending": "{{count}} awaiting your decision; confirmed judgments carry into the next review.",
       "allDecided": "Confirmed: {{count}} formal judgments.",
-      "saveError": "Couldn't save. Try again."
+      "saveError": "Couldn't save. Try again.",
+      "history": "Review history",
+      "proposed": "Proposed",
+      "decided": {
+        "adopted": "adopted",
+        "rejected": "rejected"
+      }
     },
     "runningHint": "Research is running; this card updates by itself.",
     "metric": {
@@ -225,6 +231,13 @@
     "peersTable": {
       "company": "Company",
       "missing": "Data unavailable"
+    },
+    "run": {
+      "title": "Time and cost of this research",
+      "summary": "{{seconds}}, {{agents}} sub-agents, {{calls}} model calls, cost {{cost}}.",
+      "cache": "cache hit {{rate}}",
+      "calls_one": "{{count}} call",
+      "calls_other": "{{count}} calls"
     },
     "quality": {
       "numbers": "Numbers matched",
@@ -2777,6 +2790,11 @@
       "statPhases": "Phases",
       "statDuration": "Duration",
       "statTokens": "Tokens",
+      "statCalls": "Model calls",
+      "statCost": "Cost",
+      "modelCalls_one": "{{count}} model call",
+      "modelCalls_other": "{{count}} model calls",
+      "costShort": "${{value}}",
       "toolCalls_one": "{{count}} tool",
       "toolCalls_other": "{{count}} tools",
       "tokensShort": "{{value}} tok",

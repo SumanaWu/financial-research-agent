@@ -180,7 +180,13 @@
       "adoptAll": "全部采纳",
       "pending": "还有 {{count}} 条等你确认，确认后的判断会带到下一次复核。",
       "allDecided": "已确认，当前共 {{count}} 条正式判断。",
-      "saveError": "保存失败，请再试一次。"
+      "saveError": "保存失败，请再试一次。",
+      "history": "判断的历次复核",
+      "proposed": "提出",
+      "decided": {
+        "adopted": "已采纳",
+        "rejected": "未采纳"
+      }
     },
     "runningHint": "正在研究，完成后这里会自动更新。",
     "metric": {
@@ -225,6 +231,13 @@
     "peersTable": {
       "company": "公司",
       "missing": "数据没有取到"
+    },
+    "run": {
+      "title": "这次研究的用时和费用",
+      "summary": "用时 {{seconds}}，{{agents}} 个子 Agent，{{calls}} 次模型调用，费用 {{cost}}。",
+      "cache": "缓存命中 {{rate}}",
+      "calls_one": "{{count}} 次调用",
+      "calls_other": "{{count}} 次调用"
     },
     "quality": {
       "numbers": "数字核对一致",
@@ -2811,6 +2824,11 @@
       "statPhases": "阶段",
       "statDuration": "耗时",
       "statTokens": "Tokens",
+      "statCalls": "模型调用",
+      "statCost": "费用",
+      "modelCalls_one": "{{count}} 次模型调用",
+      "modelCalls_other": "{{count}} 次模型调用",
+      "costShort": "${{value}}",
       "toolCalls_one": "{{count}} 次工具调用",
       "toolCalls_other": "{{count}} 次工具调用",
       "tokensShort": "{{value}} tok",

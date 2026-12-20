@@ -122,6 +122,8 @@ function child(patch: Partial<WorkflowChild> = {}): WorkflowChild {
     durationS: 12.3,
     error: null,
     tokensUsed: null,
+    calls: null,
+    costUsd: null,
     ...patch,
   };
 }

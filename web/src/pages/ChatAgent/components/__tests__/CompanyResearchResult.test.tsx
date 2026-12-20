@@ -2,10 +2,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import CompanyResearchResult from '../CompanyResearchResult';
-import { decideJudgments, dismissResearchAlert, getResearchDelivery, getResearchUpdates, getResearchVersions, type ResearchDelivery } from '../../utils/api/companyResearch';
+import { decideJudgments, dismissResearchAlert, getJudgmentTimeline, getResearchDelivery, getResearchUpdates, getResearchVersions, type ResearchDelivery } from '../../utils/api/companyResearch';
 
 vi.mock('react-router', () => ({ useNavigate: () => vi.fn() }));
-vi.mock('../../utils/api/companyResearch', () => ({ getResearchDelivery: vi.fn(), getResearchVersions: vi.fn(), getResearchUpdates: vi.fn(), decideJudgments: vi.fn(), dismissResearchAlert: vi.fn() }));
+vi.mock('../../utils/api/companyResearch', () => ({ getResearchDelivery: vi.fn(), getResearchVersions: vi.fn(), getResearchUpdates: vi.fn(), decideJudgments: vi.fn(), dismissResearchAlert: vi.fn(), getJudgmentTimeline: vi.fn() }));
 vi.mock('../../utils/api/files', () => ({ triggerFileDownload: vi.fn() }));
 vi.mock('../../utils/api/threads', () => ({ createThreadWithTitle: vi.fn() }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -18,6 +18,7 @@ const renderCard = (props: { onOpenFile?: (path: string) => void; onResume?: (me
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(getResearchVersions).mockResolvedValue([]);
+  vi.mocked(getJudgmentTimeline).mockResolvedValue({ cik: '1', current: 'test', judgments: [] });
 });
 
 it('shows progress and completion even when the result is unchanged', async () => {
@@ -74,6 +75,30 @@ it('records a judgment decision and shows the confirmed state', async () => {
   await waitFor(() => expect(screen.getByRole('button', { name: /companyResearch.judgment.adopt$/ })).toHaveAttribute('aria-pressed', 'true'));
 });
 
+it('shows how each reviewed judgment fared across versions', async () => {
+  vi.mocked(getResearchDelivery).mockResolvedValue({
+    ...delivery,
+    judgments: { items: [{ id: 'J9', kind: 'new', statement: 'New idea.', sources: [] }], base_judgments: [], decisions: {}, confirmed: [] },
+  });
+  vi.mocked(getJudgmentTimeline).mockResolvedValue({
+    cik: '1', current: 'test',
+    judgments: [
+      { id: 'J1', statement: 'Slower growth.', counts: { weaken: 1 }, events: [
+        { thread_id: 'a', as_of: '2024-09-28', version: 1, kind: 'proposed', decision: 'adopted', statement: 'Fast growth.' },
+        { thread_id: 'test', as_of: '2024-12-28', version: 2, kind: 'review', decision: 'adopted', verdict: 'weaken', reason: 'Slowed.' },
+      ] },
+      { id: 'J9', statement: 'New idea.', counts: {}, events: [{ thread_id: 'test', as_of: '2024-12-28', version: 2, kind: 'proposed', decision: null }] },
+    ],
+  });
+  renderCard();
+  fireEvent.click(await screen.findByRole('tab', { name: 'companyResearch.tab.judgments' }));
+  const history = await screen.findByRole('region', { name: 'companyResearch.judgment.history' });
+  expect(history).toHaveTextContent('Slower growth.');
+  expect(history).toHaveTextContent('companyResearch.verdict.weaken');
+  // A judgment never reviewed yet has no history line.
+  expect(history).not.toHaveTextContent('New idea.');
+});
+
 it('checks for new filings and offers a review at the suggested cutoff', async () => {
   vi.mocked(getResearchDelivery).mockResolvedValue({ ...delivery, files: ['report.html'] });
   vi.mocked(getResearchUpdates).mockResolvedValue({
@@ -128,6 +153,11 @@ it('shows how the text was checked in the quality tab', async () => {
       uncovered: {},
       unchecked: [],
     },
+    run: {
+      duration_s: 312.4, agents: 14, calls: 78, cost_usd: 0.206, cache_rate: 0.81,
+      phases: [{ phase: 'analysis', seconds: 280, agents: 12, calls: 70, cost_usd: 0.19 }],
+      slowest: [],
+    },
   });
   renderCard();
   fireEvent.click(await screen.findByRole('tab', { name: 'companyResearch.tab.quality' }));
@@ -135,6 +165,10 @@ it('shows how the text was checked in the quality tab', async () => {
   expect(panel).toHaveTextContent('40/40');
   expect(panel).toHaveTextContent('96%');
   expect(panel).toHaveTextContent('A weak sentence');
+  // The run ledger sits beside the quality numbers.
+  const ledger = screen.getByRole('region', { name: 'companyResearch.run.title' });
+  expect(ledger).toHaveTextContent('analysis：280 s');
+  expect(ledger).toHaveTextContent('$0.19');
 });
 
 it('continues a failed run from where it stopped, once per run', async () => {

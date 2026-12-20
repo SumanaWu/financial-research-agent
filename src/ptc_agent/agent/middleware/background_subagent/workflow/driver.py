@@ -116,6 +116,59 @@ class _Terminal:
     error: str | None = None
 
 
+def usage_summary(records: list[dict[str, Any]]) -> dict[str, Any]:
+    """One child's model calls, tokens by kind and cost, from its call records."""
+    summary = {"calls": len(records), "input_tokens": 0, "cached_tokens": 0, "output_tokens": 0, "cost_usd": None}
+    for record in records:
+        usage = record.get("usage") or {}
+        for key in ("input_tokens", "cached_tokens", "output_tokens"):
+            value = usage.get(key)
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                summary[key] += int(value)
+    if records:
+        try:
+            from src.utils.tracking.core import calculate_cost_from_per_call_records
+
+            cost = calculate_cost_from_per_call_records(records).get("total_cost")
+            summary["cost_usd"] = round(float(cost), 6) if cost is not None else None
+        except Exception:  # noqa: BLE001 - an unpriced model leaves the cost unknown
+            summary["cost_usd"] = None
+    return summary
+
+
+def run_ledger(children: list[dict[str, Any]], *, run_id: str, workflow: str, status: str, duration_s: float | None) -> dict[str, Any]:
+    """The run ledger: totals, by agent type and by phase, and every child."""
+
+    def add(into: dict[str, Any], row: dict[str, Any]) -> None:
+        into["children"] = into.get("children", 0) + 1
+        into["seconds"] = round(into.get("seconds", 0) + (row.get("duration_s") or 0), 1)
+        for key in ("calls", "input_tokens", "cached_tokens", "output_tokens"):
+            into[key] = into.get(key, 0) + (row.get(key) or 0)
+        if row.get("cost_usd") is not None:
+            into["cost_usd"] = round((into.get("cost_usd") or 0) + row["cost_usd"], 6)
+        else:
+            into.setdefault("cost_usd", None)
+
+    totals: dict[str, Any] = {"children": 0, "seconds": 0, "calls": 0, "input_tokens": 0, "cached_tokens": 0, "output_tokens": 0, "cost_usd": None}
+    by_agent: dict[str, dict[str, Any]] = {}
+    by_phase: dict[str, dict[str, Any]] = {}
+    for row in children:
+        add(totals, row)
+        add(by_agent.setdefault(str(row.get("agent_type")), {}), row)
+        add(by_phase.setdefault(str(row.get("phase") or "—"), {}), row)
+    totals["cache_rate"] = round(totals["cached_tokens"] / totals["input_tokens"], 4) if totals["input_tokens"] else None
+    return {
+        "run_id": run_id,
+        "workflow": workflow,
+        "status": status,
+        "duration_s": duration_s,
+        "totals": totals,
+        "by_agent": by_agent,
+        "by_phase": by_phase,
+        "children": sorted(children, key=lambda r: r.get("seq") or 0),
+    }
+
+
 @dataclass(kw_only=True)
 class _ChildRun:
     """One dispatched child, from admission to record.
@@ -220,6 +273,10 @@ class WorkflowDriver:
         self._tokens_spent = 0
         # Per-child usage already folded into the total, keyed by child task id.
         self._accrued: dict[str, int] = {}
+        # Per-child calls, tokens by kind and cost (the run ledger), by task id.
+        self._usage: dict[str, dict[str, Any]] = {}
+        # One row per finished child, written as the run ledger at the end.
+        self._ledger: list[dict[str, Any]] = []
         self._started_at: float | None = None
         # Children that have announced themselves but not yet reported a
         # terminal frame, keyed by seq. A stop unwinds their coroutines only
@@ -584,6 +641,8 @@ class WorkflowDriver:
                     "task": run.task,
                     "phase": phase,
                     "started_at": run.started_at,
+                    "label": run.label,
+                    "subagent_type": run.subagent_type,
                 }
                 await self._await_child(run, rec.get("timeout"))
                 # Read-only accrual at child completion: the turn collector
@@ -612,6 +671,11 @@ class WorkflowDriver:
                 run.content, self.spec.caps.max_result_bytes
             )
         self._inflight.pop(seq, None)
+        usage = self._usage.get(run.task.task_id, {}) if run.task else {}
+        self._ledger.append({
+            "seq": seq, "label": run.label, "agent_type": run.subagent_type, "phase": phase,
+            "status": run.status, "duration_s": run.duration_s, **usage,
+        })
         await self._emitter.emit(
             "child_done",
             seq=seq,
@@ -622,6 +686,8 @@ class WorkflowDriver:
             error=run.error,
             tokens_used=run.tokens_used,
             tokens_spent=self._tokens_spent,
+            calls=usage.get("calls"),
+            cost_usd=usage.get("cost_usd"),
         )
         await self._write_json(f"children/{seq:03d}.json", run.to_record())
         return run
@@ -736,6 +802,7 @@ class WorkflowDriver:
                 child_total += int(total)
         self._accrued[task.task_id] = child_total
         self._tokens_spent += child_total
+        self._usage[task.task_id] = usage_summary(task.per_call_records or [])
         return child_total
 
     async def _emit_child_cancelled(self, seq: int) -> None:
@@ -744,17 +811,26 @@ class WorkflowDriver:
         if rec is None:
             return
         task = rec["task"]
+        tokens_used = self._accrue_tokens(task)
+        usage = self._usage.get(task.task_id, {})
+        duration = round(time.time() - rec["started_at"], 1)
+        self._ledger.append({
+            "seq": seq, "label": rec.get("label"), "agent_type": rec.get("subagent_type"), "phase": rec["phase"],
+            "status": "cancelled", "duration_s": duration, **usage,
+        })
         await self._emitter.emit(
             "child_done",
             terminal=True,
             seq=seq,
             status="cancelled",
-            duration_s=round(time.time() - rec["started_at"], 1),
+            duration_s=duration,
             workflow_phase=rec["phase"],
             child_task_id=task.task_id,
             error=None,
-            tokens_used=self._accrue_tokens(task),
+            tokens_used=tokens_used,
             tokens_spent=self._tokens_spent,
+            calls=usage.get("calls"),
+            cost_usd=usage.get("cost_usd"),
         )
 
     async def _cancel_children(self, *, reason: str) -> int:
@@ -792,6 +868,8 @@ class WorkflowDriver:
         down while the (slow) sandbox status write is in flight, and a late
         emit against a cleared registry is a silent no-op.
         """
+        duration = round(time.time() - self._started_at, 1) if self._started_at is not None else None
+        ledger = run_ledger(self._ledger, run_id=self.wf_task_id, workflow=self.spec.meta.name, status=status, duration_s=duration)
         await self._emitter.emit(
             "run_completed",
             terminal=True,
@@ -800,12 +878,12 @@ class WorkflowDriver:
             result_preview=result_preview,
             children_total=self._child_seq,
             tokens_spent=self._tokens_spent,
-            duration_s=(
-                round(time.time() - self._started_at, 1)
-                if self._started_at is not None
-                else None
-            ),
+            duration_s=duration,
+            calls_total=ledger["totals"]["calls"],
+            cost_usd=ledger["totals"]["cost_usd"],
         )
+        await self._write_json("ledger.json", ledger)
+        await self._write_research_ledger(ledger)
         progress = getattr(self, "_progress", None)
         if progress is not None:
             await progress.ended(status, error)
@@ -819,6 +897,25 @@ class WorkflowDriver:
         }
         await self._write_json("status.json", payload)
         await self._emitter.persist_snapshot()
+
+    async def _write_research_ledger(self, ledger: dict[str, Any]) -> None:
+        """A shipped research run's ledger also lands in its research folder:
+        ledger/<workflow>-<run>.json, and run_ledger.json for the research itself.
+        Not sealed: it describes how the delivery was made, not what it says."""
+        if self.spec.research_scope is None or self.spec.source != "builtin":
+            return
+        from ptc_agent.agent.middleware.background_subagent.workflow.research_host import research_root
+
+        root = research_root(self.spec.thread_id)
+        text = json.dumps(ledger, ensure_ascii=False, default=str)
+        paths = [f"{root}/ledger/{self.spec.meta.name}-{self.wf_task_id}.json"]
+        if self.spec.meta.name == "company-research":
+            paths.append(f"{root}/run_ledger.json")
+        for path in paths:
+            try:
+                await self.spec.backend.awrite_text(path, text)
+            except Exception:
+                logger.debug("Failed to write the research run ledger", path=path, exc_info=True)
 
     async def _write_json(self, path: str, value: Any) -> bool:
         """Write one run artifact; False if it did not land.

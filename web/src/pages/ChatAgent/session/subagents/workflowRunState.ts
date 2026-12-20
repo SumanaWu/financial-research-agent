@@ -64,7 +64,11 @@ export interface WorkflowLifecycleFrame {
   status?: unknown;
   error?: unknown;
   tokens_spent?: unknown;
+  /** child_done: the child's model calls and cost; run_completed: the run's */
+  calls?: unknown;
+  cost_usd?: unknown;
   /** run_completed */
+  calls_total?: unknown;
   children_total?: unknown;
   result_preview?: unknown;
   [key: string]: unknown;
@@ -80,6 +84,10 @@ export interface WorkflowChild {
   durationS: number | null;
   error: string | null;
   tokensUsed: number | null;
+  /** Model calls this child made (run ledger); null until it settles. */
+  calls: number | null;
+  /** This child's cost in USD; null when unknown or unpriced. */
+  costUsd: number | null;
 }
 
 export interface WorkflowRunState {
@@ -96,6 +104,10 @@ export interface WorkflowRunState {
   childrenTotal: number | null;
   durationS: number | null;
   resultPreview: string | null;
+  /** Model calls across the whole run (run ledger). */
+  callsTotal: number | null;
+  /** The run's cost in USD; null when unknown or unpriced. */
+  costUsd: number | null;
 }
 
 const MAX_LOGS = 50;
@@ -259,6 +271,8 @@ export function createWorkflowRunState(
     childrenTotal: null,
     durationS: null,
     resultPreview: null,
+    callsTotal: null,
+    costUsd: null,
   };
 }
 
@@ -287,6 +301,8 @@ function upsertChild(
       durationS: null,
       error: null,
       tokensUsed: null,
+      calls: null,
+      costUsd: null,
       ...patch,
     };
     return [...children, created].sort((a, b) => a.seq - b.seq);
@@ -363,6 +379,8 @@ export function applyWorkflowLifecycle(
           childTaskId: asString(evt.child_task_id),
           error: asString(evt.error),
           tokensUsed: asNumber(evt.tokens_used),
+          calls: asNumber(evt.calls),
+          costUsd: asNumber(evt.cost_usd),
         }),
         tokensSpent: asNumber(evt.tokens_spent) ?? state.tokensSpent,
       };
@@ -389,6 +407,8 @@ export function applyWorkflowLifecycle(
         childrenTotal: asNumber(evt.children_total) ?? state.childrenTotal,
         tokensSpent: asNumber(evt.tokens_spent) ?? state.tokensSpent,
         durationS: asNumber(evt.duration_s) ?? state.durationS,
+        callsTotal: asNumber(evt.calls_total) ?? state.callsTotal,
+        costUsd: asNumber(evt.cost_usd) ?? state.costUsd,
       };
     }
     default:

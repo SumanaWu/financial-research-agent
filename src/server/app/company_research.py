@@ -44,6 +44,14 @@ async def versions(thread_id: UUID, user_id: CurrentUserId):
     return await research_versions(str(thread_id), user_id)
 
 
+@router.get("/threads/{thread_id}/company-research/judgments/timeline")
+async def timeline(thread_id: UUID, user_id: CurrentUserId):
+    """Every judgment of this company's research versions, from proposal through each review."""
+    from src.server.services.company_research import judgment_timeline
+
+    return await judgment_timeline(str(thread_id), user_id)
+
+
 class JudgmentDecisions(BaseModel):
     decisions: dict[str, str | None] = Field(min_length=1, max_length=40)
 

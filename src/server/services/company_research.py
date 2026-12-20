@@ -274,6 +274,12 @@ async def research_result(thread_id, user_id, *, acquire=False, fresh=False):
             await read("metrics.json"),
             await read("manifest.json"),
         )
+        # The run ledger lands after the seal, so it is read on every load and
+        # never baked into the cached deep check.
+        try:
+            run = _ledger_view(await read_json("run_ledger.json"))
+        except (ValueError, TypeError):
+            run = None
         cache_key = None
         if acquire and progress and progress["status"] in ("completed", "failed", "interrupted") and manifest:
             cache_key = _result_key(thread_id, manifest if isinstance(manifest, bytes) else str(manifest).encode(), metadata)
@@ -282,7 +288,7 @@ async def research_result(thread_id, user_id, *, acquire=False, fresh=False):
                 try:
                     cached = await client.get(cache_key)
                     if cached:
-                        return {**json.loads(cached), "cached": True}
+                        return {**json.loads(cached), "run": run, "cached": True}
                 except Exception:  # noqa: BLE001 - a cache error means a full check
                     pass
         if not observations or not metrics or not manifest:
@@ -386,7 +392,7 @@ async def research_result(thread_id, user_id, *, acquire=False, fresh=False):
                     await client.set(cache_key, json.dumps(result, default=str), ex=_RESULT_TTL_S)
             except Exception:  # noqa: BLE001
                 pass
-    return result
+    return {**result, "run": run}
 
 
 async def research_versions(thread_id, user_id):
@@ -452,6 +458,32 @@ async def _version_status(reader, root):
     if await reader.files.read(root + "/manifest.json") is None:
         return "pending"
     return "delivered"
+
+
+def _ledger_view(ledger):
+    """The run ledger beside the quality numbers: time, model calls and cost,
+    in total and by workflow phase, and the slowest agents."""
+    if not isinstance(ledger, dict) or not isinstance(ledger.get("totals"), dict):
+        return None
+    totals = ledger["totals"]
+    phases = ledger.get("by_phase") if isinstance(ledger.get("by_phase"), dict) else {}
+    children = [c for c in ledger.get("children") or [] if isinstance(c, dict)]
+    slowest = sorted(children, key=lambda c: c.get("duration_s") or 0, reverse=True)[:5]
+    return {
+        "duration_s": ledger.get("duration_s"),
+        "agents": totals.get("children"),
+        "calls": totals.get("calls"),
+        "cost_usd": totals.get("cost_usd"),
+        "cache_rate": totals.get("cache_rate"),
+        "phases": [
+            {"phase": name, "seconds": row.get("seconds"), "agents": row.get("children"), "calls": row.get("calls"), "cost_usd": row.get("cost_usd")}
+            for name, row in phases.items() if isinstance(row, dict)
+        ],
+        "slowest": [
+            {"label": c.get("label"), "agent_type": c.get("agent_type"), "seconds": c.get("duration_s"), "calls": c.get("calls"), "cost_usd": c.get("cost_usd")}
+            for c in slowest
+        ],
+    }
 
 
 def _quality_view(quality):
@@ -598,3 +630,78 @@ async def decide_judgments(thread_id, user_id, decisions):
     }
     await set_thread_metadata_key(str(thread_id), "company_research_judgments", updated)
     return {"items": items, **updated}
+
+
+def build_timeline(versions):
+    """Each judgment's line across versions: proposed, decided, then every review.
+
+    ``versions`` is [{thread_id, as_of, version, judgments (judgments.json or None),
+    decisions}] oldest first. A review names its base judgment's id, so the line
+    follows that id from the version that proposed it.
+    """
+    lines = {}
+    for v in versions:
+        items = (v.get("judgments") or {}).get("items") or []
+        decisions = v.get("decisions") or {}
+        for item in items:
+            event = {
+                "thread_id": v["thread_id"],
+                "as_of": v.get("as_of"),
+                "version": v.get("version"),
+                "decision": decisions.get(item.get("id")),
+            }
+            if item.get("kind") == "new":
+                line = lines.setdefault(item["id"], {"id": item["id"], "statement": item.get("statement"), "events": [], "counts": {}})
+                line["events"].append({**event, "kind": "proposed", "statement": item.get("statement")})
+            elif item.get("kind") == "review" and item.get("base_id"):
+                line = lines.setdefault(item["base_id"], {"id": item["base_id"], "statement": item.get("statement"), "events": [], "counts": {}})
+                verdict = item.get("verdict")
+                line["events"].append({**event, "kind": "review", "verdict": verdict, "reason": item.get("reason"), "proposed_statement": item.get("proposed_statement")})
+                line["counts"][verdict] = line["counts"].get(verdict, 0) + 1
+                if event["decision"] == "adopted" and item.get("proposed_statement"):
+                    line["statement"] = item["proposed_statement"]
+    return sorted(lines.values(), key=lambda line: (len(line["id"]), line["id"]))
+
+
+async def judgment_timeline(thread_id, user_id):
+    """The judgment timeline of this thread's company in its workspace."""
+    from src.server.database.conversation.threads_read import (
+        get_research_versions,
+        get_thread_auth_meta,
+        get_thread_by_id,
+    )
+    from src.server.database.workspace import get_workspace
+    from src.server.services.artifacts.reader import ReadMode, snapshot_reader
+
+    owner = await get_thread_auth_meta(str(thread_id))
+    if not owner or owner["user_id"] != user_id:
+        raise HTTPException(404, "Thread not found")
+    spec = (((await get_thread_by_id(str(thread_id))) or {}).get("metadata") or {}).get("company_research")
+    if not spec:
+        raise HTTPException(404, "Not a company research thread")
+    workspace = await get_workspace(str(owner["workspace_id"]))
+    require_workspace_owner(workspace, user_id=user_id)
+    rows = await get_research_versions(str(owner["workspace_id"]), spec["cik"])
+    rows.sort(key=lambda r: (((r.get("metadata") or {}).get("company_research") or {}).get("as_of") or "", r.get("created_at") or ""))
+
+    async def read(reader, tid):
+        try:
+            raw = await reader.files.read(f"research/{tid}/judgments.json")
+            return json.loads(raw) if raw else None
+        except (ValueError, TypeError):
+            return None
+
+    async with snapshot_reader(workspace, user_id, ReadMode.WARM_OR_STORED) as reader:
+        ids = [str(r["conversation_thread_id"]) for r in rows]
+        files = await asyncio.gather(*(read(reader, tid) for tid in ids))
+    versions = []
+    for row, judgments in zip(rows, files):
+        metadata = row.get("metadata") or {}
+        versions.append({
+            "thread_id": str(row["conversation_thread_id"]),
+            "as_of": (metadata.get("company_research") or {}).get("as_of"),
+            "version": int(metadata.get("company_research_version") or 1),
+            "judgments": judgments,
+            "decisions": (metadata.get("company_research_judgments") or {}).get("decisions") or {},
+        })
+    return {"cik": spec["cik"], "current": str(thread_id), "judgments": build_timeline(versions)}

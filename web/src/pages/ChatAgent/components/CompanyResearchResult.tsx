@@ -16,7 +16,9 @@ import {
   dismissResearchAlert,
   getResearchUpdates,
   getResearchVersions,
+  getJudgmentTimeline,
   type Decision,
+  type JudgmentLine,
   type ResearchUpdates,
   type JudgmentItem,
   type ResearchComparison,
@@ -24,6 +26,7 @@ import {
   type ResearchJudgments,
   type ResearchPeerRow,
   type ResearchQuality,
+  type ResearchRunLedger,
   type ResearchValuation,
   type ResearchState,
   type ResearchStepName,
@@ -314,7 +317,41 @@ function Judgments({ threadId, judgments }: { threadId: string; judgments: Resea
         ))}
       </ul>
       {mutation.isError && <p role="alert" className="text-xs text-(--color-loss)">{t('companyResearch.judgment.saveError')}</p>}
+      <JudgmentHistory threadId={threadId} />
     </div>
+  );
+}
+
+/** How each judgment fared across this company's versions: proposed, then every review's verdict. */
+function JudgmentHistory({ threadId }: { threadId: string }) {
+  const { t } = useTranslation();
+  const timeline = useQuery({ queryKey: queryKeys.companyResearch.timeline(threadId), queryFn: () => getJudgmentTimeline(threadId), staleTime: 60_000, retry: false });
+  // Only judgments that have been reviewed at least once have a history worth showing.
+  const lines = (timeline.data?.judgments ?? []).filter((line: JudgmentLine) => line.events.some(e => e.kind === 'review'));
+  if (!lines.length) return null;
+  return (
+    <section aria-label={t('companyResearch.judgment.history')} className="space-y-2 border-t border-(--color-border-subtle) pt-3">
+      <h4 className="text-xs font-medium text-(--color-text-secondary)">{t('companyResearch.judgment.history')}</h4>
+      <ul className="space-y-2">
+        {lines.map(line => (
+          <li key={line.id} className="rounded-md border border-(--color-border-subtle) p-2 text-xs">
+            <p className="text-(--color-text-primary)">{line.statement}</p>
+            <ol className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              {line.events.map((event, i) => (
+                <li key={`${event.thread_id}-${i}`} className="flex items-center gap-1">
+                  {i > 0 && <span aria-hidden className="text-(--color-text-quaternary)">→</span>}
+                  <span className="text-(--color-text-tertiary)">{event.as_of ?? ''}</span>
+                  {event.kind === 'proposed'
+                    ? <span className="rounded-full border px-1.5 py-0.5">{t('companyResearch.judgment.proposed')}</span>
+                    : event.verdict && <span className={cn('rounded-full border px-1.5 py-0.5', VERDICT_TONE[event.verdict])} title={event.reason ?? undefined}>{t(`companyResearch.verdict.${event.verdict}`)}</span>}
+                  {event.decision && <span className="text-(--color-text-tertiary)">({t(`companyResearch.judgment.decided.${event.decision}`)})</span>}
+                </li>
+              ))}
+            </ol>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -364,7 +401,7 @@ function VersionMenu({ threadId, current }: { threadId: string; current?: number
   );
 }
 
-function Quality({ quality }: { quality: ResearchQuality }) {
+function Quality({ quality, run }: { quality: ResearchQuality; run?: ResearchRunLedger | null }) {
   const { t } = useTranslation();
   const rate = (value?: number | null) => (value === null || value === undefined ? '—' : `${Math.round(value * 1000) / 10}%`);
   const section = (key: string) => t(`companyResearch.quality.part.${key.replace(/\d+$/, '').replace(' (revised)', '')}`, { defaultValue: key });
@@ -403,7 +440,31 @@ function Quality({ quality }: { quality: ResearchQuality }) {
           ))}
         </ul>
       )}
+      {run && <RunLedger run={run} />}
     </div>
+  );
+}
+
+/** The same run's time, model calls and cost, beside its quality numbers. */
+function RunLedger({ run }: { run: ResearchRunLedger }) {
+  const { t } = useTranslation();
+  const money = (usd: number | null) => (usd === null ? '—' : `$${usd >= 0.01 ? usd.toFixed(2) : usd.toPrecision(2)}`);
+  const secs = (s: number | null) => (s === null ? '—' : `${Math.round(s)} s`);
+  return (
+    <section aria-label={t('companyResearch.run.title')} className="space-y-1.5 border-t border-(--color-border-subtle) pt-3">
+      <h4 className="text-xs font-medium text-(--color-text-secondary)">{t('companyResearch.run.title')}</h4>
+      <p className="text-(--color-text-secondary)">
+        {t('companyResearch.run.summary', { seconds: secs(run.duration_s), agents: run.agents ?? 0, calls: run.calls ?? 0, cost: money(run.cost_usd) })}
+        {run.cache_rate !== null && <span className="text-(--color-text-tertiary)">{' '}{t('companyResearch.run.cache', { rate: `${Math.round(run.cache_rate * 100)}%` })}</span>}
+      </p>
+      {run.phases.length > 0 && (
+        <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-(--color-text-tertiary)">
+          {run.phases.map(row => (
+            <li key={row.phase}>{row.phase}：{secs(row.seconds)} · {t('companyResearch.run.calls', { count: row.calls ?? 0 })} · {money(row.cost_usd)}</li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -576,7 +637,7 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
         )}
         <div role="tabpanel">
           {activeTab === 'overview' && delivered && data.valuation?.price_date && <div className="mb-3"><Valuation valuation={data.valuation} /></div>}
-          {activeTab === 'quality' && data.quality && <Quality quality={data.quality} />}
+          {activeTab === 'quality' && data.quality && <Quality quality={data.quality} run={data.run} />}
           {activeTab === 'peers' && data.peers && <Peers rows={data.peers.companies} />}
           {activeTab === 'overview' && (delivered ? <Issues data={data} /> : data.state === 'running' || data.state === 'pending'
             ? <p className="flex items-center gap-2 text-sm text-(--color-text-secondary)"><Loader2 className="size-4 animate-spin" aria-hidden />{t('companyResearch.runningHint')}</p>

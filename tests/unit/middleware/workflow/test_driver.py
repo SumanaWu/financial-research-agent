@@ -724,7 +724,7 @@ async def test_script_error_fails_run_with_js_message() -> None:
 
 @pytest.mark.asyncio
 async def test_lifecycle_event_sequence_and_phase_propagation() -> None:
-    driver, registry, _, _ = await _make_driver(
+    driver, registry, _, backend = await _make_driver(
         _script(
             "phase('Gather'); log('starting'); "
             "return await agent('work', { label: 'Worker' });"
@@ -750,6 +750,11 @@ async def test_lifecycle_event_sequence_and_phase_propagation() -> None:
     assert terminal["children_total"] == 1
     assert isinstance(terminal["duration_s"], float)
     assert "tokens_spent" in terminal
+    # The run ledger: run_completed carries the call total, the run dir holds ledger.json.
+    assert "calls_total" in terminal
+    ledger = json.loads(backend.writes[f"{driver.base_rel}/ledger.json"])
+    assert ledger["totals"]["children"] == 1
+    assert ledger["children"][0]["phase"] == "Gather"
 
 
 @pytest.mark.asyncio

@@ -225,3 +225,30 @@ def test_a_clean_finished_check_is_reused_until_a_fresh_one(tmp_path, monkeypatc
     assert fresh["errors"] == [f"file_changed:raw/{ACC}.html"]
     later = asyncio.run(service.research_result(THREAD, "u", acquire=True))
     assert "cached" not in later and later["errors"] == [f"file_changed:raw/{ACC}.html"]
+
+
+def test_the_run_ledger_rides_beside_the_result_and_the_cached_check(tmp_path, monkeypatch):
+    from ptc_agent.agent.middleware.background_subagent.workflow.driver import run_ledger
+
+    _sealed(tmp_path)
+    write(tmp_path / "progress.json", {"status": "completed", "steps": {}})
+    service = _install_fakes(monkeypatch, tmp_path)
+    redis = _FakeRedis()
+
+    async def client():
+        return redis
+
+    monkeypatch.setattr(service, "_cache_client", client)
+    first = asyncio.run(service.research_result(THREAD, "u", acquire=True))
+    assert first["run"] is None
+    # The ledger is written after the seal, outside the manifest.
+    children = [
+        {"seq": 1, "label": "valuation", "agent_type": "equity-analyst", "phase": "analysis", "status": "ok",
+         "duration_s": 40.0, "calls": 6, "input_tokens": 100, "cached_tokens": 50, "output_tokens": 10, "cost_usd": 0.02},
+    ]
+    write(tmp_path / "run_ledger.json", run_ledger(children, run_id="wf", workflow="company-research", status="completed", duration_s=50.0))
+    again = asyncio.run(service.research_result(THREAD, "u", acquire=True))
+    assert again["cached"] is True and again["errors"] == []
+    assert again["run"]["calls"] == 6 and again["run"]["cost_usd"] == 0.02
+    assert again["run"]["phases"][0] == {"phase": "analysis", "seconds": 40.0, "agents": 1, "calls": 6, "cost_usd": 0.02}
+    assert again["run"]["slowest"][0]["label"] == "valuation"

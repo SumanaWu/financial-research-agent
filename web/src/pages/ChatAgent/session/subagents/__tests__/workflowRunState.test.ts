@@ -63,6 +63,19 @@ describe('applyWorkflowLifecycle', () => {
     ]);
   });
 
+  it('carries the run ledger: per-child calls and cost, run totals', () => {
+    const state = fold([
+      { phase: 'child_started', seq: 0, label: 'valuation', subagent_type: 'equity-analyst' },
+      { phase: 'child_done', seq: 0, status: 'ok', calls: 7, cost_usd: 0.0123 },
+      { phase: 'run_completed', status: 'completed', calls_total: 7, cost_usd: 0.0123 },
+    ]);
+    expect(state.children[0]).toEqual(expect.objectContaining({ calls: 7, costUsd: 0.0123 }));
+    expect(state.callsTotal).toBe(7);
+    expect(state.costUsd).toBe(0.0123);
+    const unpriced = fold([{ phase: 'child_done', seq: 1, status: 'ok' }]);
+    expect(unpriced.children[0]).toEqual(expect.objectContaining({ calls: null, costUsd: null }));
+  });
+
   it('maps an unknown terminal child status to error and unknown run status to failed', () => {
     const child = fold([{ phase: 'child_done', seq: 0, status: 'exploded' }]);
     expect(child.children[0].status).toBe('error');

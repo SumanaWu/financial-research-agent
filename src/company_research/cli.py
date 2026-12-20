@@ -54,7 +54,7 @@ _last_request = [0.0]
 _shared_pace = [None]
 # Subdirectories whose files are sealed into the manifest alongside top-level files.
 SEALED_DIRS = ("raw", "evidence", "analysis", "briefs", "memo")
-UNSEALED = {"manifest.json", "scope.json", "progress.json"}
+UNSEALED = {"manifest.json", "scope.json", "progress.json", "run_ledger.json"}
 
 
 def _check_identity(identity):

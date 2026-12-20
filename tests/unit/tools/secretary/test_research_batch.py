@@ -68,7 +68,13 @@ async def test_the_table_comes_from_each_research_and_a_summary_is_held_to_it(mo
             "judgments": {"items": [{"statement": "服务是增长引擎"}]},
         }
 
-    monkeypatch.setattr("src.server.services.company_research.research_result", research_result)
+    # Patch the module summary_table imports from (sys.modules), not the package
+    # attribute, which another test may have left pointing at an older copy.
+    import importlib
+    import sys
+
+    importlib.import_module("src.server.services.company_research")
+    monkeypatch.setattr(sys.modules["src.server.services.company_research"], "research_result", research_result)
     batch = _batch(2)
     batch["rows"][0].update(thread_id="t1", state="partial")
     batch["rows"][1].update(state="dispatch_failed", error="busy")

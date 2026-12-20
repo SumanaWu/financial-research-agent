@@ -28,6 +28,11 @@ import { isNoOpCancellation } from '../utils/cancelOutcome';
 import { parseResultPreview } from '../utils/structuredResult';
 import type { AgentInfo, SubagentInfo } from './chatView/types';
 
+/** A run-ledger cost: cents for a cent or more, else two significant figures. */
+function formatCost(usd: number): string {
+  return usd >= 0.01 ? usd.toFixed(2) : usd.toPrecision(2);
+}
+
 interface WorkflowRunDetailProps {
   agent: AgentInfo;
   onOpenChild?: (info: SubagentInfo) => void;
@@ -204,6 +209,8 @@ function PhaseGroup({
           const meta = [
             toolCalls > 0 ? t('chat.workflowRun.toolCalls', { count: toolCalls }) : null,
             tokens > 0 ? t('chat.workflowRun.tokensShort', { value: compactNumber(tokens, locale) }) : null,
+            child.calls != null && child.calls > 0 ? t('chat.workflowRun.modelCalls', { count: child.calls }) : null,
+            child.costUsd != null ? t('chat.workflowRun.costShort', { value: formatCost(child.costUsd) }) : null,
           ].filter(Boolean).join(' · ');
           const showError =
             child.status !== 'running' && child.status !== 'ok' && !!child.error;
@@ -375,6 +382,12 @@ function WorkflowRunDetail({
           {duration && <Stat label={t('chat.workflowRun.statDuration')} value={duration} />}
           {run.tokensSpent != null && (
             <Stat label={t('chat.workflowRun.statTokens')} value={compactNumber(run.tokensSpent, locale)} />
+          )}
+          {run.callsTotal != null && run.callsTotal > 0 && (
+            <Stat label={t('chat.workflowRun.statCalls')} value={String(run.callsTotal)} />
+          )}
+          {run.costUsd != null && (
+            <Stat label={t('chat.workflowRun.statCost')} value={`$${formatCost(run.costUsd)}`} />
           )}
         </div>
       )}

@@ -51,6 +51,9 @@ WORKFLOW_FRAME_FIELDS: tuple[str, ...] = (
     "children_total",
     "tokens_used",
     "tokens_spent",
+    "calls",
+    "calls_total",
+    "cost_usd",
 )
 
 # Membership is the per-field read on the emit path; the tuple stays authority.

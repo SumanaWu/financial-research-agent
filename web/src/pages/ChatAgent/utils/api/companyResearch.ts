@@ -106,9 +106,21 @@ export interface ResearchDelivery {
   peers?: { companies: ResearchPeerRow[] } | null;
   valuation?: ResearchValuation | null;
   quality?: ResearchQuality | null;
+  /** The run ledger: how long the research took, how many model calls, what it cost. */
+  run?: ResearchRunLedger | null;
   version?: number;
   base_thread_id?: string | null;
   deep_checked?: boolean;
+}
+
+export interface ResearchRunLedger {
+  duration_s: number | null;
+  agents: number | null;
+  calls: number | null;
+  cost_usd: number | null;
+  cache_rate: number | null;
+  phases: { phase: string; seconds: number | null; agents: number | null; calls: number | null; cost_usd: number | null }[];
+  slowest: { label: string | null; agent_type: string | null; seconds: number | null; calls: number | null; cost_usd: number | null }[];
 }
 
 export interface ResearchQualityNote {
@@ -178,6 +190,33 @@ export async function getResearchUpdates(threadId: string): Promise<ResearchUpda
 
 export async function decideJudgments(threadId: string, decisions: Record<string, Decision | null>) {
   const { data } = await api.post<ResearchJudgments>(`/api/v1/threads/${threadId}/company-research/judgments`, { decisions });
+  return data;
+}
+
+export interface JudgmentEvent {
+  thread_id: string;
+  as_of: string | null;
+  version: number | null;
+  kind: 'proposed' | 'review';
+  decision: Decision | null;
+  verdict?: Verdict | null;
+  reason?: string | null;
+  statement?: string | null;
+  proposed_statement?: string | null;
+}
+
+export interface JudgmentLine {
+  id: string;
+  statement: string | null;
+  events: JudgmentEvent[];
+  counts: Partial<Record<Verdict, number>>;
+}
+
+export interface JudgmentTimeline { cik: string; current: string; judgments: JudgmentLine[] }
+
+/** Each judgment of this company across research versions, proposal first, then every review. */
+export async function getJudgmentTimeline(threadId: string) {
+  const { data } = await api.get<JudgmentTimeline>(`/api/v1/threads/${threadId}/company-research/judgments/timeline`);
   return data;
 }
 
