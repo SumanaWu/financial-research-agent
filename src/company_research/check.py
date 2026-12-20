@@ -150,7 +150,146 @@ DERIVED_KEYS = (
     "revenue_growth", "net_margin", "free_cashflow", "cash_conversion", "debt_ratio",
     "gross_profit", "gross_margin", "operating_margin", "ebitda", "net_debt", "roe",
     "shareholder_return", "payout_of_fcf", "sbc_ratio",
+    "efficiency_ratio", "loan_to_deposit", "provision_ratio", "roa", "loss_ratio",
 )
+
+
+# --- short IDs and number placeholders (Phase 6 step 5) ----------------------
+#
+# Briefs show each table figure under a short ID that names what it is:
+#   fact:revenue:FY2024           the fiscal year's reported value
+#   fact:revenue:FY2025Q3         the single quarter (reported or derived)
+#   fact:revenue:FY2025YTD-Q3     the year to date the 10-Q itself reports
+#   calc:revenue:FY2025Q1-Q3:sum  single quarters added up by the program
+#   calc:net_margin:FY2024        a measure the program calculated for the year
+# A writer may cite a short ID, or write it in braces in the sentence
+# ({fact:revenue:FY2025Q3}) and let the program put in the number. The program
+# check turns both into the filing IDs behind them before anything else reads
+# the claim, so reports, receipts and finalize only ever see filing IDs.
+
+_PLACEHOLDER = re.compile(r"\{((?:fact|calc):[A-Za-z_]+:FY[0-9A-Za-z\-]+(?::sum)?)\}")
+_RATIO_KEYS = {
+    "revenue_growth", "net_margin", "cash_conversion", "debt_ratio", "gross_margin", "operating_margin", "roe",
+    "payout_of_fcf", "sbc_ratio", "efficiency_ratio", "loan_to_deposit", "provision_ratio", "roa", "loss_ratio",
+}
+
+
+def _fy_label(start: str | None, end: str) -> str:
+    from datetime import date, timedelta
+
+    try:
+        return f"FY{(date.fromisoformat(start) + timedelta(days=364)).year}" if start else f"FY{end[:4]}"
+    except ValueError:
+        return f"FY{end[:4]}"
+
+
+def fact_aliases(observations, metrics, quarters) -> dict[str, dict]:
+    """Short ID -> {"value", "sources", "metric", "ratio"} for one research.
+
+    A short ID that would name two different values (two filings' versions
+    of one period, say) is left out rather than guessed.
+    """
+    out: dict[str, dict] = {}
+    clash: set[str] = set()
+
+    def put(alias, value, sources, metric, ratio=False):
+        if value is None or not sources:
+            return
+        entry = {"value": float(value), "sources": list(dict.fromkeys(sources)), "metric": metric, "ratio": ratio}
+        if alias in out and out[alias]["value"] != entry["value"]:
+            clash.add(alias)
+        out.setdefault(alias, entry)
+
+    starts = {}
+    for o in observations or []:
+        if o.get("start"):
+            starts.setdefault(o["end"], o["start"])
+    for o in observations or []:
+        put(f"fact:{o['metric']}:{_fy_label(o.get('start') or starts.get(o['end']), o['end'])}", o["value"], [o["source_id"]], o["metric"])
+    by_period = {}
+    for o in observations or []:
+        by_period.setdefault(o["end"], []).append(o["source_id"])
+    for row in metrics or []:
+        label = _fy_label(starts.get(row["period"]), row["period"])
+        for key in DERIVED_KEYS:
+            if row.get(key) is not None:
+                put(f"calc:{key}:{label}", row[key], by_period.get(row["period"], []), key, key in _RATIO_KEYS)
+    singles: dict[tuple[str, str], dict[int, dict]] = {}
+    for quarter in quarters or []:
+        label = str(quarter.get("label") or "")
+        match = re.match(r"FY(\d{4}) Q(\d)$", label)
+        if not match:
+            continue
+        year, number = match.group(1), int(match.group(2))
+        for metric, value in (quarter.get("values") or {}).items():
+            put(f"fact:{metric}:FY{year}Q{number}", value.get("value"), value.get("sources") or [], metric)
+            singles.setdefault((metric, year), {})[number] = value
+            for part in value.get("parts") or []:
+                if (isinstance(part, dict) and part.get("start") and part.get("end") == quarter.get("end")
+                        and part["start"] == quarter.get("fiscal_year_start") and _days(part["end"], part["start"]) > 120):
+                    put(f"fact:{metric}:FY{year}YTD-Q{number}", part.get("value"), [part["source_id"]], metric)
+    for (metric, year), by_number in singles.items():
+        for last in range(2, 5):
+            if all(n in by_number for n in range(1, last + 1)):
+                values = [by_number[n].get("value") for n in range(1, last + 1)]
+                if all(isinstance(v, (int, float)) for v in values):
+                    sources = [s for n in range(1, last + 1) for s in by_number[n].get("sources") or []]
+                    put(f"calc:{metric}:FY{year}Q1-Q{last}:sum", sum(values), sources, metric)
+    return {k: v for k, v in out.items() if k not in clash}
+
+
+def format_figure(entry) -> str:
+    """How a placeholder reads in the sentence: 亿美元 or a percentage."""
+    value = entry["value"]
+    if entry.get("ratio"):
+        return f"{value * 100:.1f}%"
+    return f"{value / 1e8:,.2f} 亿美元"
+
+
+def expand_claims(refs: "References", claims) -> tuple[list, list[dict]]:
+    """Claims with short IDs replaced by filing IDs and placeholders by their
+    figures; one fix per changed claim: {"claim", "sources", "text"?, "field"?, "expanded"}."""
+    out, fixes = [], []
+    for index, claim in enumerate(claims or []):
+        if not isinstance(claim, dict):
+            out.append(claim)
+            continue
+        changed, expanded = dict(claim), []
+        sources = [s for s in claim.get("sources") or [] if isinstance(s, str)]
+        resolved = []
+        for ref in sources:
+            alias = refs.aliases.get(ref)
+            if alias:
+                resolved += alias["sources"]
+                expanded.append(ref)
+            else:
+                resolved.append(ref)
+        for field in ("text", "statement", "reason", "proposed_statement"):
+            text = claim.get(field)
+            if not isinstance(text, str) or "{" not in text:
+                continue
+
+            def figure(match):
+                alias = refs.aliases.get(match.group(1))
+                if not alias:
+                    return match.group(0)
+                resolved.extend(alias["sources"])
+                expanded.append(match.group(1))
+                return format_figure(alias)
+
+            new = _PLACEHOLDER.sub(figure, text)
+            if new != text:
+                changed[field] = new
+        resolved = list(dict.fromkeys(resolved))
+        if expanded:
+            changed["sources"] = resolved
+            fix = {"claim": index, "sources": resolved, "expanded": sorted(set(expanded))}
+            for field in ("text", "statement", "reason", "proposed_statement"):
+                if changed.get(field) != claim.get(field):
+                    fix[field] = changed[field]
+            fixes.append(fix)
+        out.append(changed)
+    return out, fixes
 
 
 class References:
@@ -172,6 +311,7 @@ class References:
         self.paragraphs: dict[str, str] = {}
         self.paragraph_dates: dict[str, str] = {}
         self.table_scale: dict[str, float] = {}
+        self.aliases = fact_aliases(self.observations, self.metrics, self.quarters)
 
         for o in self.observations:
             self._add(o["source_id"], o["value"], o["metric"], "annual")
@@ -243,6 +383,8 @@ class References:
     def closest(self, ref: str) -> str | None:
         """The real ID nearest an unknown one: same accession and tag at the
         nearest period, the same paragraph number elsewhere, or the filing."""
+        if ref.startswith(("fact:", "calc:")):
+            return None  # a short ID the brief did not show: never guessed
         if "#" in ref:
             accession = ref.split("#", 1)[0]
             return accession if self.exists(accession) else None
@@ -398,6 +540,11 @@ COVERAGE = {
         ("margin", "利润率（净利润与收入）"),
         ("operating_cashflow", "经营现金流"),
         ("capex", "资本开支或自由现金流"),
+        ("net_interest_income", "净利息收入"),
+        ("credit", "信贷损失拨备"),
+        ("deposits_loans", "存款与贷款规模"),
+        ("premiums", "已赚保费"),
+        ("claims", "赔付"),
         ("balance", "资产负债结构"),
         ("quarters", "区间内最近几个季度"),
     ],
@@ -406,32 +553,100 @@ COVERAGE = {
     "peers": [("each_peer", "每一家同业公司")],
     "changes": [("each_new_filing", "每一份新申报")],
 }
+# Checklist items that only one kind of company has, and the line items each needs.
+KIND_ITEMS = {
+    "net_interest_income": (("bank", "lender", "broker"), ("net_interest_income",)),
+    "credit": (("bank", "lender"), ("provision",)),
+    "deposits_loans": (("bank",), ("deposits", "loans")),
+    "premiums": (("insurance",), ("premiums",)),
+    "claims": (("insurance",), ("claims",)),
+}
+# Items a kind does not measure (operating cash flow says little about a bank).
+KIND_EXEMPT = {
+    "bank": ("operating_cashflow", "capex"),
+    "lender": ("operating_cashflow", "capex"),
+    "broker": ("capex",),
+    "insurance": ("capex",),
+}
+RISK_PARAGRAPHS = 3
+# The figures each common trends item needs (any one group suffices).
+METRIC_ITEMS = {
+    "revenue": (("revenue",),),
+    "margin": (("net_income", "revenue"),),
+    "operating_cashflow": (("operating_cashflow",),),
+    "capex": (("capex",),),
+    "balance": (("assets",), ("liabilities",), ("equity",)),
+}
 
 
-def coverage_items(refs: References, section: str, *, new_filings=(), financial=False) -> list[dict]:
-    """The checklist of one section, each item applicable or not."""
+def _kind(kind=None, financial=False):
+    return kind or ("bank" if financial else "general")
+
+
+def risk_needed(refs: "References") -> int:
+    """Distinct risk paragraphs the risks section must cite: three, or every
+    one collected when the filings hold fewer (asking for more than exists
+    could only be met by dropping the item)."""
+    available = sum(1 for k in refs.kind_of.values() if k == "paragraph:risk")
+    return min(RISK_PARAGRAPHS, available)
+
+
+def coverage_items(refs: References, section: str, *, new_filings=(), financial=False, kind=None) -> list[dict]:
+    """The checklist of one section, each item applicable or not, with the
+    reason when it is not. Applicability is decided from everything collected,
+    the same rule the final check uses."""
+    kind = _kind(kind, financial)
+    metrics = set(refs.metric_of.values())
     items = []
     for key, label in COVERAGE.get(section, []):
-        applicable = True
+        applicable, reason = True, None
         if key == "quarters":
             applicable = bool(refs.quarters)
-        elif key == "capex" and financial:
-            applicable = False
+            reason = None if applicable else "研究区间内没有季度数据"
+        elif key in KIND_EXEMPT.get(kind, ()):
+            applicable, reason = False, "该行业不适用"
+        elif key in METRIC_ITEMS:
+            # Asked for only when the filings carry the figures: a company
+            # that never tags capex cannot be asked to cite it.
+            applicable = any(all(m in metrics for m in group) for group in METRIC_ITEMS[key])
+            reason = None if applicable else "公司没有披露对应的结构化数据"
+        elif False:
+            applicable, reason = False, "该行业不适用"
+        elif key in KIND_ITEMS:
+            kinds, needs = KIND_ITEMS[key]
+            if kind not in kinds:
+                continue
+            applicable = all(m in metrics for m in needs)
+            reason = None if applicable else "公司没有披露对应的结构化数据"
         elif key in ("valuation_as_of", "valuation_history"):
             rows = refs.valuation.get("rows") or []
             applicable = bool(rows) if key == "valuation_as_of" else len(rows) > 1
+            reason = None if applicable else "没有可用的估值时点"
         elif key == "each_peer":
             applicable = any(not c.get("primary") and not c.get("missing") for c in refs.peers.get("companies") or [])
+            reason = None if applicable else "没有取到同业数据"
         elif key == "each_new_filing":
             applicable = bool(new_filings)
+            reason = None if applicable else "没有新申报"
         elif key == "business_filing":
             applicable = any(k == "paragraph:business" for k in refs.kind_of.values())
+            reason = None if applicable else "没有采集到年报业务段落"
         elif key == "risk_paragraphs":
-            applicable = any(k == "paragraph:risk" for k in refs.kind_of.values())
-        items.append({"key": key, "label": label, "applicable": applicable})
+            needed = risk_needed(refs)
+            applicable = needed > 0
+            reason = None if applicable else "没有采集到风险段落"
+            if applicable and needed < RISK_PARAGRAPHS:
+                label = f"申报里的风险因素（采集到的 {needed} 处风险段落都要写到）"
+        item = {"key": key, "label": label, "applicable": applicable}
+        if reason and not applicable:
+            item["reason"] = reason
+        items.append(item)
     if section == "trends":
         for anomaly in refs.anomalies:
             label = METRIC_NAMES.get(anomaly["metric"], anomaly["metric"])
+            if anomaly["metric"] in KIND_EXEMPT.get(kind, ()) or (
+                kind in ("bank", "lender") and anomaly["metric"] in ("free_cashflow", "operating_income")):
+                continue
             items.append(
                 {
                     "key": f"anomaly:{anomaly['metric']}:{anomaly['period']}",
@@ -453,14 +668,16 @@ def _covered(key, cited: set[str], refs: References, *, new_filings=()) -> bool 
         return "operating_cashflow" in metrics
     if key == "capex":
         return "capex" in metrics
+    if key in KIND_ITEMS:
+        return all(m in metrics for m in KIND_ITEMS[key][1])
     if key == "balance":
-        return bool(metrics & {"assets", "liabilities", "equity"})
+        return bool(metrics & {"assets", "liabilities", "equity", "deposits", "loans"})
     if key == "quarters":
         return "quarter" in kinds
     if key == "business_filing":
         return kinds.count("paragraph:business") >= 1
     if key == "risk_paragraphs":
-        return len({r for r in cited if refs.kind_of.get(r) == "paragraph:risk"}) >= 3
+        return len({r for r in cited if refs.kind_of.get(r) == "paragraph:risk"}) >= max(1, risk_needed(refs))
     if key == "valuation_as_of":
         return "valuation:as_of" in cited
     if key == "valuation_history":
@@ -559,13 +776,25 @@ def repair_citations(refs: References, claims) -> list[dict]:
 
 
 def check_and_repair(refs: References, section, claims) -> tuple[list[dict], list[dict], list]:
-    """(issues, fixes, claims): the check of the claims after the program's own repairs."""
-    fixes = repair_citations(refs, claims)
-    if fixes:
+    """(issues, fixes, claims): the check of the claims after the program's own
+    repairs: short IDs and placeholders first, then citations of the wrong period."""
+    claims, expansions = expand_claims(refs, claims)
+    repairs = repair_citations(refs, claims)
+    if repairs:
         claims = list(claims)
-        for fix in fixes:
+        for fix in repairs:
             claims[fix["claim"]] = {**claims[fix["claim"]], "sources": fix["sources"]}
-    return check_claims(refs, section, claims), fixes, claims
+    fixes = {f["claim"]: dict(f) for f in expansions}
+    for fix in repairs:
+        fixes[fix["claim"]] = {**fixes.get(fix["claim"], {}), **fix}
+    issues = check_claims(refs, section, claims)
+    for index, claim in enumerate(claims):
+        for _field, text in _fields(claim) if isinstance(claim, dict) else ():
+            left = _PLACEHOLDER.findall(text) + re.findall(r"\{[a-z]+:[^}]*\}", text)
+            if left:
+                issues.append({"claim": index, "problem": f"占位符 {left[0]} 不在简报的短 ID 里", "fix": "改用简报表格里的短 ID 或直接写数字"})
+                break
+    return issues, [fixes[k] for k in sorted(fixes)], claims
 
 
 def _check_text(refs: References, index, text, sources):
@@ -613,10 +842,10 @@ def _check_text(refs: References, index, text, sources):
     return issues
 
 
-def coverage(refs: References, section: str, claims: list, *, new_filings=(), financial=False) -> dict:
+def coverage(refs: References, section: str, claims: list, *, new_filings=(), financial=False, kind=None) -> dict:
     cited = {s for c in claims or [] if isinstance(c, dict) for s in c.get("sources") or [] if isinstance(s, str)}
     result = {"items": [], "missing": []}
-    for item in coverage_items(refs, section, new_filings=new_filings, financial=financial):
+    for item in coverage_items(refs, section, new_filings=new_filings, financial=financial, kind=kind):
         if not item["applicable"]:
             result["items"].append({**item, "covered": None})
             continue
@@ -636,16 +865,16 @@ def run_check(root: Path, draft_payload=None) -> dict:
     comparison = _load(root, "comparison.json") or {}
     new_filings = [f.get("accession") or f.get("id") for f in comparison.get("new_filings") or [] if isinstance(f, dict)]
     snapshot = _load(root, "snapshot.json", {}) or {}
-    from .core import is_financial
+    from .core import research_industry
 
-    financial = is_financial(snapshot.get("sic"))
+    kind = research_industry(root)
     report = {"sections": {}, "judgments": {}, "numbers": {"checked": 0, "matched": 0}}
     for section in ANALYSIS_SECTIONS + OPTIONAL_SECTIONS:
         draft = ({"claims": draft_payload.get("analysis", {}).get(section)} if draft_payload is not None else _load(root, f"analysis/{section}.json"))
         if not isinstance(draft, dict) or not isinstance(draft.get("claims"), list):
             continue
         issues, fixes, claims = check_and_repair(refs, section, draft["claims"])
-        cover = coverage(refs, section, claims, new_filings=new_filings, financial=financial)
+        cover = coverage(refs, section, claims, new_filings=new_filings, kind=kind)
         for missing in cover["missing"]:
             issues.append({"claim": None, "problem": f"没有覆盖：{missing}", "fix": "补写一条带引用的分析"})
         report["sections"][section] = {"claims": len(claims), "issues": issues, "fixes": fixes, "coverage": cover["items"]}

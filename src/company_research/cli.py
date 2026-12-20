@@ -32,6 +32,8 @@ from .core import (
     peer_reference_ids,
     reader_text,
     filer_kind,
+    industry_kind,
+    research_industry,
     valuation_reference_ids,
     quarter_source_ids,
     quarterly_series,
@@ -629,6 +631,53 @@ def quarter_sheet(wb, series):
     return ws
 
 
+# The Industry sheet: line items (inputs, B-G) and ratios (formulas, H-L) for
+# banks, lenders, brokers and insurers; columns a kind does not use stay blank.
+INDUSTRY_COLUMNS = ("net_interest_income", "noninterest_income", "noninterest_expense", "provision", "deposits", "loans", "premiums", "claims")
+
+
+def industry_sheet(wb, root, rows, observations):
+    from openpyxl.comments import Comment
+
+    from .core import INDUSTRY_METRICS
+
+    kind = research_industry(root)
+    if kind == "general" or not rows:
+        return None
+    wanted = [k for k in INDUSTRY_COLUMNS if k in INDUSTRY_METRICS[kind]]
+    ws = wb.create_sheet("Industry")
+    names = {"net_interest_income": "Net interest income", "noninterest_income": "Noninterest income",
+             "noninterest_expense": "Noninterest expense", "provision": "Provision for credit losses",
+             "deposits": "Deposits (year end)", "loans": "Loans before allowance (year end)",
+             "premiums": "Premiums earned", "claims": "Claims and benefits"}
+    ratios = {
+        "Efficiency ratio": ("noninterest_expense", "revenue"),
+        "Loan-to-deposit": ("loans", "deposits"),
+        "Provision / loans": ("provision", "loans"),
+        "ROA": ("net_income", "assets"),
+        "Loss ratio": ("claims", "premiums"),
+    }
+    ws.append(["Period", "Revenue", "Net income", "Total assets", *(names[k] for k in wanted),
+               *(r for r, (a, b) in ratios.items() if all(x in ("revenue", "net_income", "assets", *wanted) for x in (a, b)))])
+    column = {"revenue": "B", "net_income": "C", "assets": "D"}
+    for j, key in enumerate(wanted):
+        column[key] = chr(ord("E") + j)
+    shown = [(r, a, b) for r, (a, b) in ratios.items() if a in column and b in column]
+    for i, row in enumerate(rows, 2):
+        values = [row.get("revenue"), row.get("net_income"), row.get("assets"), *(row.get(k) for k in wanted)]
+        formulas = [f'=IF(OR({column[a]}{i}="",{column[b]}{i}="",{column[b]}{i}=0),"",{column[a]}{i}/{column[b]}{i})' for _, a, b in shown]
+        ws.append([row["period"], *values, *formulas])
+        for j, key in enumerate(["revenue", "net_income", "assets", *wanted], 2):
+            refs = [o["source_id"] for o in observations if o["end"] == row["period"] and o["metric"] == key]
+            if refs:
+                ws.cell(i, j).comment = Comment("\n".join(refs), "Source")
+    first_ratio = 5 + len(wanted)
+    for row in ws.iter_rows(min_row=2, min_col=first_ratio):
+        for cell in row:
+            cell.number_format = "0.00%"
+    return ws
+
+
 def build(root, *, preserve_workbook=False):
     from openpyxl import Workbook
     from openpyxl.comments import Comment
@@ -783,6 +832,7 @@ def build(root, *, preserve_workbook=False):
                     financials.cell(i, j).comment = Comment(
                         "\n".join(refs) or "Missing", "Source"
                     )
+        industry_sheet(wb, root, all_rows, observations)
         ws = wb.create_sheet("Sources")
         ws.append(["Accession", "URL", "Published"])
         for s in sources:
@@ -1105,6 +1155,7 @@ def prepare(root, *, xlsx_scripts=None, base_root=None):
             p.name: file_sha256(p) for p in sorted((root / "briefs").glob("*.md"))
         }, file_sha256(root / "sources.json")]),
         "company": json.loads(snapshot.read_text()).get("company") if snapshot.exists() else None,
+        "industry": research_industry(root),
         "as_of": request.get("as_of"),
         "start": request.get("start"),
         "focus": request.get("focus") or "",
@@ -1227,8 +1278,11 @@ def write_quality(root):
             if list(dict.fromkeys(row[-1])) != refs:
                 return False
             if review:
+                unchanged = review["proposed_statement"] == review["statement"]
                 return row[0] == review["base_id"] and reader_text(row[1]) == text and (
-                    review["verdict"] not in ("mixed", "weaken") or reader_text(row[2]) == review["proposed_statement"])
+                    review["verdict"] not in ("mixed", "weaken")
+                    or (unchanged and row[2] in (None, "", review["statement"]))
+                    or (row[2] is not None and reader_text(row[2]) == review["proposed_statement"]))
             return reader_text(row[0]) == text
         checked = any(same(row) for row in verified.get(section, []))
         status = "failed" if index in bad else "supported" if checked else "unchecked"
@@ -1253,10 +1307,18 @@ def write_quality(root):
     # text (it is listed under removed). A removed review keeps its judgment
     # as it was, and a removed summary or focus answer leaves the reader's
     # question open: those still wait for a check.
+    # Only while it is still missing: a summary, focus answer or review the
+    # same run filled in afterwards (Phase 6 fill-in round) is delivered.
+    reviewed = {j.get("base_id") for j in judgments if j.get("kind") == "review" and j.get("sources")}
     for row in inputs.get("removed") or []:
         key = row.get("base_id") or (row.get("section") if row.get("section") in ("summary", "focus") else None)
-        if key and key not in pending:
-            pending.append(key)
+        if not key or key in pending:
+            continue
+        if key in ("summary", "focus") and analysis.get(key):
+            continue
+        if row.get("base_id") and key in reviewed:
+            continue
+        pending.append(key)
     verdicts = {}
     for row in judgments:
         if row["kind"] == "review":
@@ -1287,10 +1349,13 @@ def write_quality(root):
         "uncovered": inputs.get("uncovered") or {},
         "open_questions": inputs.get("open_questions") or {},
         "editor": editor,
+        "fill_in": inputs.get("fill_in") or None,
         "contradictions": sum(r.get("kind") == "conflict" for r in editor.get("drop") or []),
         "judgment_conflicts": len(editor.get("judgment_conflicts") or []),
         "support_rate": round(supported / len(receipts), 4) if receipts and verified else None,
     }
+    if inputs.get("timeline"):
+        quality["timeline"] = inputs["timeline"]
     write(root / "quality.json", quality)
     return {k: quality[k] for k in ("pending", "verdicts", "claims", "number_rate", "coverage_rate", "support_rate", "first_issues", "contradictions", "judgment_conflicts")} | {"removed": len(quality["removed"])}
 

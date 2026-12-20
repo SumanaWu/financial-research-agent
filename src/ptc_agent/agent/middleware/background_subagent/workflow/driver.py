@@ -65,6 +65,11 @@ _CANCEL_SETTLE_TIMEOUT = 5.0
 BUILTIN_RESERVE = 4
 
 
+# The configurable key a closed-book dispatch carries; read by
+# ``ptc_agent.agent.middleware.closed_book.ClosedBookMiddleware``.
+from ptc_agent.agent.middleware.closed_book import CLOSED_BOOK_KEY  # noqa: E402
+
+
 def run_dir(short_thread_id: str, run_task_id: str) -> str:
     """A run's artifact directory — the launch-time snapshot and the driver's
     own writes have to land in the same place."""
@@ -160,6 +165,7 @@ def run_ledger(children: list[dict[str, Any]], *, run_id: str, workflow: str, st
         add(by_agent.setdefault(str(row.get("agent_type")), {}), row)
         add(by_phase.setdefault(str(row.get("phase") or "—"), {}), row)
     totals["cache_rate"] = round(totals["cached_tokens"] / totals["input_tokens"], 4) if totals["input_tokens"] else None
+    totals["tools"] = sum(int(row.get("tools") or 0) for row in children)
     return {
         "run_id": run_id,
         "workflow": workflow,
@@ -169,6 +175,41 @@ def run_ledger(children: list[dict[str, Any]], *, run_id: str, workflow: str, st
         "by_agent": by_agent,
         "by_phase": by_phase,
         "children": sorted(children, key=lambda r: r.get("seq") or 0),
+        "critical_path": critical_path(children),
+    }
+
+
+def critical_path(children: list[dict[str, Any]], *, slack: float = 0.5) -> dict[str, Any]:
+    """The chain of dispatches that set the run's length, read from the timeline.
+
+    The script's dependencies are not declared to the host, so the chain is
+    rebuilt the usual way: from the child that ended last, step back to the
+    child that ended latest before it was asked for (within ``slack`` seconds),
+    and so on. Gaps between links are program work (checks, briefs) or waiting.
+    """
+    rows = [r for r in children if isinstance(r.get("started_at"), (int, float)) and isinstance(r.get("ended_at"), (int, float))]
+    if not rows:
+        return {"links": [], "layers": 0, "model_s": 0.0, "queued_s": 0.0, "span_s": 0.0}
+    current = max(rows, key=lambda r: r["ended_at"])
+    chain = [current]
+    while True:
+        before = [r for r in rows if r is not current and r["ended_at"] <= current["started_at"] + slack and r["ended_at"] < current["ended_at"]]
+        if not before:
+            break
+        current = max(before, key=lambda r: r["ended_at"])
+        chain.append(current)
+    chain.reverse()
+    links = [{
+        "seq": r.get("seq"), "label": r.get("label"), "agent_type": r.get("agent_type"),
+        "queued_s": r.get("queued_s") or 0.0, "duration_s": r.get("duration_s") or 0.0,
+        "calls": r.get("calls"), "tools": r.get("tools"),
+    } for r in chain]
+    return {
+        "links": links,
+        "layers": len(links),
+        "model_s": round(sum((r.get("duration_s") or 0) - (r.get("queued_s") or 0) for r in chain), 1),
+        "queued_s": round(sum(r.get("queued_s") or 0 for r in chain), 1),
+        "span_s": round(chain[-1]["ended_at"] - chain[0]["started_at"], 1),
     }
 
 
@@ -197,6 +238,7 @@ class _ChildRun:
     schema_valid: bool | None = None
     truncated: bool = False
     tokens_used: int = 0
+    began_at: float = 0.0
 
     @property
     def duration_s(self) -> float:
@@ -499,6 +541,18 @@ class WorkflowDriver:
         }
         await progress.save()
 
+    def timeline(self) -> dict[str, Any]:
+        """Compact per-dispatch timing for the quality record."""
+        origin = self._started_at or 0.0
+        rows = [{
+            "seq": r.get("seq"), "label": r.get("label"), "agent_type": r.get("agent_type"), "status": r.get("status"),
+            "start_s": round((r.get("started_at") or origin) - origin, 1), "queued_s": r.get("queued_s") or 0.0,
+            "duration_s": r.get("duration_s"), "calls": r.get("calls"), "tools": r.get("tools"),
+            "input_tokens": r.get("input_tokens"), "cached_tokens": r.get("cached_tokens"), "output_tokens": r.get("output_tokens"),
+            "cost_usd": r.get("cost_usd"),
+        } for r in sorted(self._ledger, key=lambda r: r.get("seq") or 0)]
+        return {"children": rows, "critical_path": critical_path(self._ledger)}
+
     async def research(self, action: str, opts: dict[str, Any]) -> Any:
         """Run one fixed company-research program step in the sandbox."""
         from ptc_agent.agent.middleware.background_subagent.workflow.research_host import (
@@ -512,6 +566,10 @@ class WorkflowDriver:
         # Only the steps the result card shows move its progress; check and
         # brief run inside the analysis step.
         progress = self._research_progress() if action in TRACKED_ACTIONS else None
+        if action == "finalize" and isinstance(opts.get("quality"), dict):
+            # The dispatch timeline so far: what each child waited and took,
+            # and the chain that set the analysis time (Phase 6 step 0).
+            opts = {**opts, "quality": {**opts["quality"], "timeline": self.timeline()}}
         self._emitter.log(f"[research] {action} started")
         if progress is not None:
             await progress.started(action)
@@ -575,6 +633,10 @@ class WorkflowDriver:
             # A shorter clock per child is for the shipped workflows, whose
             # steps have known sizes; other scripts keep the run's default.
             raise WorkflowUsageError("opts.timeout is only available to shipped workflows")
+        if rec.get("closed") and self.spec.source != "builtin":
+            # Closed-book children see no tools at all; the shipped research
+            # workflows hand them every piece of evidence in the prompt.
+            raise WorkflowUsageError("opts.closed is only available to shipped workflows")
 
         self._dispatched += 1
         seq = self._next_seq()
@@ -664,6 +726,9 @@ class WorkflowDriver:
         )
 
         async with sem:
+            # Time spent waiting for a concurrency slot, kept apart from the
+            # child's own work so the critical path shows queueing.
+            run.began_at = time.time()
             try:
                 # Children carry the LAUNCHING turn's run stamp — the same
                 # stamp a Task-tool subagent of that turn would get — so the
@@ -674,7 +739,7 @@ class WorkflowDriver:
                     prompt=prompt,
                     run_id=self.spec.run_task.spawned_run_id,
                     owner_task_id=self.wf_task_id,
-                    base_configurable=self.spec.base_configurable,
+                    base_configurable=self._child_configurable(rec, schema),
                     time_limit=self._child_time_limit(rec.get("timeout")),
                 )
                 await self._emitter.emit(
@@ -724,6 +789,8 @@ class WorkflowDriver:
         self._ledger.append({
             "seq": seq, "label": run.label, "agent_type": run.subagent_type, "phase": phase,
             "status": run.status, "duration_s": run.duration_s, **usage,
+            "queued_s": round(max(0.0, (run.began_at or run.started_at) - run.started_at), 1),
+            "tools": int(getattr(run.task, "total_tool_calls", 0) or 0) if run.task else 0,
             "started_at": run.started_at, "ended_at": run.ended_at,
         })
         await self._research_activity()
@@ -742,6 +809,14 @@ class WorkflowDriver:
         )
         await self._write_json(f"children/{seq:03d}.json", run.to_record())
         return run
+
+    def _child_configurable(self, rec: dict[str, Any], schema: dict[str, Any] | None) -> dict[str, Any]:
+        """The run's configurable, plus the closed-book marker for a child
+        that must answer from its prompt alone (``ClosedBookMiddleware``)."""
+        base = dict(self.spec.base_configurable or {})
+        if rec.get("closed"):
+            base[CLOSED_BOOK_KEY] = {"json": schema is not None}
+        return base
 
     def _child_time_limit(self, timeout: float | None = None) -> float:
         """The clock a child starts on: its own cap, or what is left of the

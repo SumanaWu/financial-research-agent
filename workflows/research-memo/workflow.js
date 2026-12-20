@@ -16,10 +16,10 @@ const MEMO = {
 const VERDICT = {
   type: 'object',
   properties: {
-    pass: { type: 'boolean' },
-    issues: { type: 'array', maxItems: 30, items: { type: 'object', required: ['claim', 'problem'] } },
+    results: { type: 'array', maxItems: 30, items: { type: 'object', required: ['claim', 'ok'] } },
+    issues: { type: 'array', maxItems: 10, items: { type: 'object', required: ['problem'] } },
   },
-  required: ['pass', 'issues'],
+  required: ['results'],
 }
 const TIMEOUT = { write: 420, verify: 240 }
 const SECTIONS = [
@@ -30,7 +30,7 @@ const SECTIONS = [
   ['risks', '主要风险', '最可能让结论出错的 2–4 个风险'],
   ['watch', '接下来跟踪什么', '下一次申报要看的指标或事件'],
 ]
-const RULES = 'Write in Simplified Chinese for an investment committee: plain sentences, figures in 亿美元 or %, never an ID, file name or JSON field name inside the text (IDs go only in sources). Every sentence is one claim with its section key and the IDs that support it; cite only IDs in the brief or that you saw yourself in a file of the research folder. Every number must come from a cited source. Use only the research folder: no web search, no new data, no figures after the research cutoff. Do not repeat sentences the brief lists as removed. Keep the whole memo to 2–3 pages (about 1,500 to 4,500 characters).'
+const RULES = 'Write in Simplified Chinese for an investment committee: plain sentences, figures in 亿美元 or %, never an ID, file name or JSON field name inside the text (IDs go only in sources). Every sentence is one claim with its section key and the IDs that support it; cite only IDs in the brief above. You have no tools and cannot open files: everything you may use is in this message. Every number must come from a cited source. Use only the research folder: no web search, no new data, no figures after the research cutoff. Do not repeat sentences the brief lists as removed. Keep the whole memo to 2–3 pages (about 1,500 to 4,500 characters).'
 
 const format = String((typeof args !== 'undefined' && args && args.format) || '')
 if (format !== 'docx' && format !== 'pdf') throw new Error('research-memo 需要参数 format：docx 或 pdf')
@@ -41,20 +41,38 @@ if (format !== 'docx' && format !== 'pdf') throw new Error('research-memo 需要
 // as a missing section has claim null), revisions that return only their
 // changes, and citations the program corrects itself.
 const FALLBACK = { 'equity-analyst': ['sec-analyst'], verifier: ['research-editor'] }
-const roleOf = (agentType, opts) => ({ agentType, fallback: FALLBACK[agentType] || [], ...opts })
+const roleOf = (agentType, opts) => ({ agentType, fallback: FALLBACK[agentType] || [], closed: true, ...opts })
 // A remark the verifier itself marks as not failing the sentence is not an issue.
 const remarkOnly = (x) => x.blocking === false || /不影响(通过|结论|核对)|non-blocking/i.test(String(x.problem))
+// One verdict per sentence sent. Small shape errors are read leniently; a
+// sentence the verifier left out is not passed (it counts as an issue).
 const receiptOf = (reply, count) => {
-  if (!reply || !Array.isArray(reply.issues)) return null
-  const listed = reply.issues.filter(x => x && typeof x === 'object' && String(x.problem || '').trim())
-  const issues = listed.filter(x => !remarkOnly(x))
-    .map(x => ({ ...x, claim: Number.isInteger(x.claim) && x.claim >= 0 && x.claim < count ? x.claim : null }))
-  if (reply.pass === false && !listed.length) return null
+  if (!reply || !Array.isArray(reply.results)) return null
+  const verdicts = new Map()
+  for (const row of reply.results) {
+    if (!row || typeof row !== 'object') continue
+    const claim = Number(row.claim)
+    if (!Number.isInteger(claim) || claim < 0 || claim >= count) continue
+    const ok = row.ok === true || String(row.ok) === 'true' || (row.ok === false && remarkOnly(row))
+    const problem = String(row.problem || '').trim() || '核验员判定这句没有被证据支撑'
+    const before = verdicts.get(claim)
+    if (before && before.ok !== ok) verdicts.set(claim, { ok: false, problem: before.ok ? problem : before.problem })
+    else if (!before) verdicts.set(claim, { ok, problem })
+  }
+  const issues = []
+  for (let i = 0; i < count; i++) {
+    const v = verdicts.get(i)
+    if (!v) issues.push({ claim: i, problem: '核验员没有给出结论' })
+    else if (!v.ok) issues.push({ claim: i, problem: v.problem })
+  }
+  for (const x of Array.isArray(reply.issues) ? reply.issues : []) {
+    if (x && typeof x === 'object' && String(x.problem || '').trim() && !remarkOnly(x)) issues.push({ claim: null, problem: String(x.problem) })
+  }
   return { pass: issues.length === 0, issues }
 }
 const FIXES = { type: 'object', properties: { title: { type: 'string' }, fixes: { type: 'array', maxItems: 40, items: { type: 'object' } } }, required: ['fixes'] }
 const FIELDS = '"section", "text", "sources"'
-const REVISE = `## 修改任务（以此为准：只交回改动，不要重交整稿）\nFix exactly what the problems above name (correct the number or citation, narrow the sentence, add a missing section, shorten, or delete), under the same rules. Return {"fixes": [...]} (and "title" only if it must change), one entry per change:\n- {"index": n, ${FIELDS}} replaces sentence n with its corrected version;\n- {"index": n, "drop": true} deletes sentence n;\n- {"index": null, ${FIELDS}} adds what a problem without a sentence number says is missing.\nSentences you do not list stay exactly as they are.\nWork from the briefs above; open a file only for a cited ID they do not show, and no more than a few. When the evidence for a fix is not there, drop the claim or leave the missing item out: do not search the folder for it.`
+const REVISE = `## 修改任务（以此为准：只交回改动，不要重交整稿）\nFix exactly what the problems above name (correct the number or citation, narrow the sentence, add a missing section, shorten, or delete), under the same rules. Return {"fixes": [...]} (and "title" only if it must change), one entry per change:\n- {"index": n, ${FIELDS}} replaces sentence n with its corrected version;\n- {"index": n, "drop": true} deletes sentence n;\n- {"index": null, ${FIELDS}} adds what a problem without a sentence number says is missing.\nSentences you do not list stay exactly as they are.\nWork only from the material in this message. When the evidence for a fix is not there, drop the sentence or leave the missing item out.`
 const applyFixes = (claims, reply) => {
   if (!reply || !Array.isArray(reply.fixes)) return null
   const items = claims.slice(), dropped = new Set(), added = []
@@ -87,7 +105,7 @@ if (!prepared.claims) throw new Error('这份研究还没有交付报告，不�
 const brief = (await research('memo_text', {})).text
 const twice = async (run) => { const first = await run(); return first || run() }
 const outline = SECTIONS.map(([key, title, ask]) => `- ${key}（${title}）：${ask}`).join('\n')
-const task = `${brief}\n## 任务单\n- 目标：根据上面的研究写一份 2–3 页的投资备忘录\n- 输入：研究简报、已交付报告的内容和核心判断（研究文件夹 research/）\n- 范围：只用研究文件夹，不联网，不改文件\n- 章节（section 键）：\n${outline}\n- 交付：{"status", "title", "claims": [{"section", "text", "sources"}], "stance", "key_points", "uncertain"}；后三项是给核对员的交接单：你的总体看法、最关键的论据、你自己没把握的地方\n- 验收：thesis、business、financials、risks 四节必须有；每个数字和判断都有引用；结论和已交付报告一致\n${RULES}\nReturn {"status": "done", "title": "...", "claims": [{"section": "thesis", "text": "...", "sources": ["..."]}], "stance": "...", "key_points": [], "uncertain": []}.`
+const task = `${brief}\n## 任务单\n- 目标：根据上面的研究写一份 2–3 页的投资备忘录\n- 输入：研究简报、已交付报告的内容和核心判断（研究文件夹 research/）\n- 范围：只用本消息里的材料（没有工具，不能打开文件），不联网\n- 章节（section 键）：\n${outline}\n- 交付：{"status", "title", "claims": [{"section", "text", "sources"}], "stance", "key_points", "uncertain"}；后三项是给核对员的交接单：你的总体看法、最关键的论据、你自己没把握的地方\n- 验收：thesis、business、financials、risks 四节必须有；每个数字和判断都有引用；结论和已交付报告一致\n${RULES}\nReturn {"status": "done", "title": "...", "claims": [{"section": "thesis", "text": "...", "sources": ["..."]}], "stance": "...", "key_points": [], "uncertain": []}.`
 
 phase('Write memo')
 const draft = await twice(() => agent(task, roleOf('equity-analyst', { label: 'Memo draft', schema: MEMO, timeout: TIMEOUT.write })).catch(() => null))
@@ -98,7 +116,7 @@ const handoff = { stance: draft.stance || '', key_points: draft.key_points || []
 await research('save', { key: 'memo-handoff', data: handoff })
 const numbered = (items) => items.map((c, i) => `${i}. ${JSON.stringify(c)}`).join('\n')
 const verify = (items, issues, round) => twice(() => agent(
-  `${brief}\n## 任务单\n- 目标：逐句核对下面这份投资备忘录：引用的段落或数值是否真的支撑这句话；数字是否与简报一致；有没有超出证据的推断；结论是否和已交付报告、核心判断一致。程序已经找到的问题列在下面，确认或补充。\n- 交付：{"pass", "issues": [{"claim": <序号或 null>, "problem", "fix"}]}\n- 验收：只核事实、引用和一致性，每个问题写出依据\n## 分析员的交接单\n${JSON.stringify(handoff)}\n## 备忘录（第 ${round} 稿${round > 1 ? '，只列改过的句子' : ''}）\n${numbered(items)}\n## 程序发现的问题\n${JSON.stringify(issues)}\nReturn {"pass": true|false, "issues": [{"claim": 0, "problem": "...", "fix": "..."}]}. List only problems that make a sentence wrong; leave remarks that do not fail it out of issues.`,
+  `${brief}\n## 任务单\n- 目标：逐句核对下面这份投资备忘录：引用的段落或数值是否真的支撑这句话；数字是否与简报一致；有没有超出证据的推断；结论是否和已交付报告、核心判断一致。程序已经找到的问题列在下面，确认或补充。\n- 交付：{"results": [{"claim": <序号>, "ok", "problem"}], "issues": [{"problem"}]}\n- 验收：每句恰好一个结论；只核事实、引用和一致性，不通过的写出依据\n## 分析员的交接单\n${JSON.stringify(handoff)}\n## 备忘录（第 ${round} 稿${round > 1 ? '，只列改过的句子' : ''}）\n${numbered(items)}\n## 程序发现的问题\n${JSON.stringify(issues)}\nReturn {"results": [{"claim": 0, "ok": true, "problem": ""}, ...], "issues": []}: one result for every sentence above, in order; "issues" holds only problems of the whole (a missing section, length, a conclusion at odds with the report). List as not ok only problems that make a sentence wrong.`,
   roleOf('verifier', { label: `Verify memo${round > 1 ? ' (revised)' : ''}`, schema: VERDICT, timeout: TIMEOUT.verify, essential: true }),
 ).then(reply => receiptOf(reply, items.length)).catch(() => null))
 

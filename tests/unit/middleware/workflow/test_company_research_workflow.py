@@ -25,6 +25,22 @@ SCRIPT = (
 WRITERS = {"sec-analyst", "valuation-analyst"}
 
 
+def drafted(prompt: str) -> int:
+    """How many claims a verify prompt sends (its numbered draft lines)."""
+    draft = prompt.split("## 草稿", 1)[1].split("## 程序发现的问题", 1)[0]
+    return sum(1 for line in draft.splitlines()[1:] if line[:1].isdigit())
+
+
+def receipt(prompt: str, issues: list) -> dict:
+    """One verdict per claim sent; issues name claims as the verifier sees them."""
+    bad = {x["claim"]: x for x in issues if x.get("claim") is not None}
+    return {
+        "results": [{"claim": k, "ok": k not in bad, **({k2: v for k2, v in bad[k].items() if k2 != "claim"} if k in bad else {})}
+                    for k in range(drafted(prompt))],
+        "issues": [x for x in issues if x.get("claim") is None],
+    }
+
+
 class Host:
     """Writers return one claim per part; verifier, check and editor are configurable."""
 
@@ -61,8 +77,7 @@ class Host:
         if kind == "verifier":
             name = label.removeprefix("Verify ").removesuffix(" (revised)")
             table = self.second_issues if label.endswith("(revised)") else self.verifier_issues
-            issues = table.get(name, [])
-            return {"pass": not issues, "issues": issues}
+            return receipt(prompt, table.get(name, []))
         if kind == "research-editor":
             return self.editor
         revising = label.startswith("Revise ")
@@ -159,7 +174,7 @@ async def test_problems_go_back_to_the_writer_and_what_still_fails_is_removed() 
         new(),
         program_issues={"trends": [{"claim": 1, "problem": "数字「5%」与所引用的数值对不上", "fix": "改正"}]},
         verifier_issues={"Risks": [{"claim": 0, "problem": "段落不支撑"}]},
-        second_issues={"Risks": [{"claim": 1, "problem": "仍然不支撑"}]},
+        second_issues={"Risks": [{"claim": 0, "problem": "仍然不支撑"}]},
         editor={"summary": [], "drop": [], "judgment_conflicts": []},
     )
     await _run(host)
@@ -167,8 +182,9 @@ async def test_problems_go_back_to_the_writer_and_what_still_fails_is_removed() 
     assert "Revise Business" not in host.labels
     assert "数字「5%」" in host.prompts["Revise Financial trends"]
     result = final(host)
-    assert result["analysis"]["trends"][0]["text"] == "Financial trends revised"
-    assert [c["text"] for c in result["analysis"]["risks"]] == ["Risks revised"]
+    # Claims that passed are frozen: the writer's rewrite of them is ignored.
+    assert [c["text"] for c in result["analysis"]["trends"]] == ["Financial trends"]
+    assert [c["text"] for c in result["analysis"]["risks"]] == ["Risks two"]
     quality = result["quality"]
     assert quality["first_issues"] == 2 and quality["program_issues"] == 1 and quality["verifier_issues"] == 1
     assert sorted(quality["revised"]) == ["risks", "trends"]
@@ -176,7 +192,7 @@ async def test_problems_go_back_to_the_writer_and_what_still_fails_is_removed() 
     # without another check; the risks claim failed the second check.
     assert quality["removed"] == [
         {"section": "trends", "text": "Financial trends two", "reason": "修改稿没有改正这句"},
-        {"section": "risks", "text": "Risks two", "reason": "仍然不支撑"},
+        {"section": "risks", "text": "Risks revised", "reason": "仍然不支撑"},
     ]
 
 
@@ -342,14 +358,17 @@ async def test_a_writer_that_names_what_it_lacks_gets_it_and_writes_again() -> N
     await _run(host)
     asked = [opts for action, opts in host.calls if action == "supplement"]
     assert asked == [{"task": "trends", "needs": ["2023 segment revenue"]}]
-    prompt = host.prompts["Financial trends (supplemented)"]
+    # No separate rewrite: the supplement goes into the one revision round.
+    assert not any("supplemented" in label for label in host.labels)
+    prompt = host.prompts["Revise Financial trends"]
     assert "<supplement trends>" in prompt and "2023 segment revenue" in prompt
-    # The verifier sees the supplement too, since the writer cited from it.
-    assert "<supplement trends>" in host.prompts["Verify Financial trends"]
+    # The verifier sees the supplement too, since the writer cites from it.
+    assert "<supplement trends>" in host.prompts["Verify Financial trends (revised)"]
     result = final(host)
-    assert result["analysis"]["trends"][0]["text"] == "Financial trends (supplemented)"
+    assert [c["text"] for c in result["analysis"]["trends"]][0] == "half"
+    assert len(result["analysis"]["trends"]) == 2
     assert result["quality"]["supplemented"] == [
-        {"section": "trends", "needs": ["2023 segment revenue"], "paragraphs": 2, "rewritten": True}
+        {"section": "trends", "needs": ["2023 segment revenue"], "paragraphs": 2, "used": True}
     ]
 
 
@@ -463,7 +482,7 @@ async def test_independent_review_checks_use_local_indexes():
                  verifier_issues={"Review J1 J2 J3": issue}, second_issues={"Review J1 J2 J3": [{"claim": 0, "problem": "wrong number"}]})
     await _run(host)
     result = final(host)
-    prompt = host.prompts["Verify Review J1 J2 J3 (revised)"]
+    prompt = host.prompts["Verify Review J1 J2 J3 (revised)"].split("## 草稿", 1)[1]
     assert "J3 slowed (revised)." in prompt and "J1 slowed." not in prompt
     assert result["quality"]["pending_reviews"] == ["J3"]
     assert next(r for r in result["judgments"]["reviews"] if r["base_id"] == "J5")["verdict"] == "weaken"
@@ -563,6 +582,8 @@ async def test_verbatim_summary_reuses_receipt_but_focus_and_new_sources_require
               "drop": [], "judgment_conflicts": []}
     host = Host(new(focus="Growth"), editor=editor, verifier_issues={
         "Summary and corrections": [{"claim": 0, "problem": "wrong evidence"}, {"claim": 1, "problem": "off topic"}],
+        # The fill-in round asks once more for the focus answer; rejected here too.
+        "Fill-in summary": [{"claim": 0, "problem": "off topic"}],
     })
     await _run(host)
     result = final(host)
@@ -571,6 +592,7 @@ async def test_verbatim_summary_reuses_receipt_but_focus_and_new_sources_require
     quality = result["quality"]
     assert quality["editor"]["checked_indexes"] == [1, 2]
     assert [r["section"] for r in quality["removed"]] == ["summary", "focus"]
+    assert "Fill in summary" in host.labels and "focus" in quality["unchecked"]
 
 
 @pytest.mark.asyncio
@@ -619,9 +641,12 @@ async def test_receipt_shape_errors_are_corrected_without_another_dispatch():
         async def agent(self, prompt, opts):
             reply = await super().agent(prompt, opts)
             if opts["label"] == "Verify Business":
-                return {"pass": True, "issues": [{"claim": 1, "problem": "段落不支撑"}]}  # pass disagrees
+                # A claim number as a string, a fail without a reason.
+                return {"results": [{"claim": "0", "ok": True}, {"claim": 1, "ok": False}]}
             if opts["label"] == "Verify Risks":
-                return {"pass": False, "issues": [{"claim": 9, "problem": "整段缺少现金流"}, {"claim": 0, "problem": ""}]}
+                # An index past the draft, a whole-part issue, one claim named twice.
+                return {"results": [{"claim": 0, "ok": True}, {"claim": 1, "ok": True}, {"claim": 1, "ok": False, "problem": "不支撑"},
+                                    {"claim": 9, "ok": False}], "issues": [{"problem": "整段缺少现金流"}]}
             return reply
 
     host = Sloppy(new(), editor={"summary": [], "drop": [], "judgment_conflicts": []})
@@ -629,6 +654,35 @@ async def test_receipt_shape_errors_are_corrected_without_another_dispatch():
     assert host.labels.count("Verify Business") == 1 and host.labels.count("Verify Risks") == 1
     assert "Revise Business" in host.labels and "Revise Risks" in host.labels
     assert "整段缺少现金流" in host.prompts["Revise Risks"]
+    assert '"claim":1' in host.prompts["Revise Risks"].replace(" ", "")
+
+
+@pytest.mark.asyncio
+async def test_a_receipt_without_verdicts_is_asked_again_and_a_left_out_claim_once_more():
+    class Partial(Host):
+        async def agent(self, prompt, opts):
+            reply = await super().agent(prompt, opts)
+            if opts["label"] == "Verify Business":
+                # First: the old pass/issues shape (no verdicts) -> asked again.
+                if self.labels.count("Verify Business") == 1:
+                    return {"pass": True, "issues": []}
+                return {"results": [{"claim": 0, "ok": True}]}  # claim 1 left out
+            if opts["label"] == "Verify Risks":
+                if self.labels.count("Verify Risks") == 1:
+                    return {"results": [{"claim": 0, "ok": True}]}  # claim 1 left out
+                return reply  # asked again for claim 1 only
+            return reply
+
+    host = Partial(new(), editor={"summary": [], "drop": [], "judgment_conflicts": []})
+    await _run(host)
+    # Risks: the second ask carries only the claim left out.
+    assert host.labels.count("Verify Risks") == 2
+    result = final(host)
+    assert [c["text"] for c in result["analysis"]["risks"]] == ["Risks", "Risks two"]
+    # Business: two dispatches used up; claim 1 never got a verdict, so it is
+    # checked once more in the second round rather than passed.
+    assert host.labels.count("Verify Business") == 2 and "Verify Business (revised)" in host.labels
+    assert [c["text"] for c in result["analysis"]["business"]] == ["Business", "Business two"]
 
 
 @pytest.mark.asyncio
@@ -670,8 +724,10 @@ async def test_a_revision_returns_only_its_changes():
     assert result["quality"]["withdrawn"] == [{"section": "risks", "text": "Risks two"}]
     assert result["quality"]["removed"] == []
     # Only the added and the changed claims are checked again; "Risks" passed and did not change.
-    revised = host.prompts["Verify Risks (revised)"]
+    revised = host.prompts["Verify Risks (revised)"].split("## 草稿", 1)[1]
     assert '"text":"Risks",' not in revised and "现金流风险" in revised
+    # The passed claim comes along as context for contradictions.
+    assert '"text":"Risks",' in host.prompts["Verify Risks (revised)"].split("## 草稿", 1)[0]
 
 
 @pytest.mark.asyncio
@@ -694,7 +750,7 @@ async def test_remarks_the_verifier_marks_as_not_failing_are_not_issues():
     await _run(host)
     assert "Revise Business" not in host.labels
     assert [c["text"] for c in final(host)["analysis"]["business"]] == ["Business", "Business two"]
-    assert "leave remarks that do not fail it out of issues" in host.prompts["Verify Business"]
+    assert "List as not ok only problems that make a sentence wrong" in host.prompts["Verify Business"]
 
 
 @pytest.mark.asyncio

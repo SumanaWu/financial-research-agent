@@ -1,0 +1,145 @@
+"""Phase 6: evidence ready before writing (industry measures, fiscal calendar,
+a checklist that follows the collected evidence)."""
+
+from datetime import UTC, datetime
+from types import SimpleNamespace
+
+from src.company_research.briefs import annual_table, fiscal_years
+from src.company_research.check import coverage_items, risk_needed
+from src.company_research.core import calculate, industry_kind, select_facts
+
+FILING = {"accessionNumber": "k", "form": "10-K", "acceptanceDateTime": "2025-02-20T16:00:00.000Z", "reportDate": "2024-12-31"}
+
+
+def facts(**tags):
+    return {"facts": {"us-gaap": {tag: {"units": {"USD": rows}} for tag, rows in tags.items()}}}
+
+
+def flow(value, start="2024-01-01", end="2024-12-31"):
+    return {"accn": "k", "start": start, "end": end, "val": value}
+
+
+def instant(value, end="2024-12-31"):
+    return {"accn": "k", "end": end, "val": value}
+
+
+def test_industry_kind_sorts_by_sic() -> None:
+    assert [industry_kind(s) for s in (6021, "6022", 6199, 6211, 6331, 7372, None)] == [
+        "bank", "bank", "lender", "broker", "insurance", "general", "general"]
+
+
+def test_bank_line_items_and_measures() -> None:
+    data = facts(
+        RevenuesNetOfInterestExpense=[flow(100)], NetIncomeLoss=[flow(30)],
+        InterestIncomeExpenseNet=[flow(60)], NoninterestIncome=[flow(40)], NoninterestExpense=[flow(55)],
+        ProvisionForLoanLeaseAndOtherLosses=[flow(5)], Assets=[instant(3000)], Deposits=[instant(2000)],
+        FinancingReceivableExcludingAccruedInterestBeforeAllowanceForCreditLoss=[instant(1000)],
+    )
+    observations = select_facts(data, [FILING], datetime(2025, 6, 30, tzinfo=UTC))
+    metrics = {o["metric"] for o in observations}
+    assert {"net_interest_income", "noninterest_expense", "provision", "deposits", "loans"} <= metrics
+    row = calculate(observations)[-1]
+    assert row["efficiency_ratio"] == 0.55 and row["loan_to_deposit"] == 0.5 and row["roa"] == 0.01
+    assert row["provision_ratio"] == 0.005
+    lines, ids = annual_table([row], observations, "bank")
+    text = "\n".join(lines)
+    assert "净利息收入" in text and "效率比" in text and "贷存比" in text
+    assert "经营现金流" not in text and "毛利率" not in text
+    assert "FY2024" in text and "2024-01-01~2024-12-31" in text
+    # The same row for an industrial company shows no bank items.
+    assert "净利息收入" not in "\n".join(annual_table([row], observations, "general")[0])
+
+
+def test_fiscal_year_follows_the_quarter_rule() -> None:
+    observations = [{"metric": "revenue", "start": "2023-07-01", "end": "2024-06-30", "value": 1, "source_id": "a"}]
+    assert fiscal_years([{"period": "2024-06-30"}], observations) == {"2024-06-30": ("FY2024", "2023-07-01")}
+
+
+def _refs(kinds=(), metrics=(), quarters=()):
+    return SimpleNamespace(
+        kind_of={f"p{i}": k for i, k in enumerate(kinds)},
+        metric_of={f"m{i}": m for i, m in enumerate(metrics)},
+        quarters=list(quarters), valuation={}, peers={}, anomalies=[],
+    )
+
+
+def test_bank_checklist_asks_for_bank_items_not_cash_flow() -> None:
+    refs = _refs(metrics=("revenue", "net_income", "net_interest_income", "provision", "deposits", "loans", "operating_cashflow", "assets"))
+    items = {i["key"]: i for i in coverage_items(refs, "trends", kind="bank")}
+    assert items["operating_cashflow"]["applicable"] is False and items["operating_cashflow"]["reason"] == "该行业不适用"
+    assert items["capex"]["applicable"] is False
+    assert items["net_interest_income"]["applicable"] and items["credit"]["applicable"] and items["deposits_loans"]["applicable"]
+    assert "premiums" not in items
+    # A broker without deposits is not asked about them.
+    broker = {i["key"]: i for i in coverage_items(refs, "trends", kind="broker")}
+    assert "deposits_loans" not in broker and broker["operating_cashflow"]["applicable"]
+    general = {i["key"] for i in coverage_items(refs, "trends")}
+    assert "net_interest_income" not in general
+
+
+def test_any_company_is_asked_only_for_figures_it_discloses() -> None:
+    # A company that never tags capex or cash flow (any industry, any SIC).
+    refs = _refs(metrics=("revenue", "net_income", "assets"))
+    items = {i["key"]: i for i in coverage_items(refs, "trends")}
+    assert items["revenue"]["applicable"] and items["margin"]["applicable"] and items["balance"]["applicable"]
+    assert items["capex"]["applicable"] is False and items["capex"]["reason"]
+    assert items["operating_cashflow"]["applicable"] is False
+    assert items["quarters"]["applicable"] is False
+
+
+def test_disclosure_corrects_the_sic_kind() -> None:
+    from src.company_research.core import industry_from
+
+    assert industry_from(6712, {"deposits", "net_interest_income", "revenue"}) == "bank"
+    assert industry_from(9999, {"premiums", "claims"}) == "insurance"
+    assert industry_from(7372, {"revenue", "net_income"}) == "general"
+    assert industry_from(6211, {"deposits", "net_interest_income"}) == "broker"
+
+
+def test_risk_threshold_follows_the_collected_paragraphs() -> None:
+    one = _refs(kinds=("paragraph:risk",))
+    assert risk_needed(one) == 1
+    item = coverage_items(one, "risks")[0]
+    assert item["applicable"] and "1 处" in item["label"]
+    assert risk_needed(_refs(kinds=("paragraph:risk",) * 5)) == 3
+    none = coverage_items(_refs(), "risks")[0]
+    assert none["applicable"] is False and none["reason"]
+
+
+def _quarters():
+    def q(label, start, end, value, sources, parts=()):
+        return {"label": label, "start": start, "end": end, "fiscal_year_start": "2024-10-01",
+                "values": {"revenue": {"value": value, "sources": sources, "parts": list(parts)}}}
+    return [
+        q("FY2025 Q1", "2024-10-01", "2024-12-31", 100.0, ["a:Revenues:2024-12-31"]),
+        q("FY2025 Q2", "2025-01-01", "2025-03-31", 90.0, ["b:Revenues:2025-03-31"]),
+        q("FY2025 Q3", "2025-04-01", "2025-06-30", 80.0, ["c:Revenues:2025-06-30"],
+          parts=[{"source_id": "c:Revenues:2025-06-30", "value": 270.5, "start": "2024-10-01", "end": "2025-06-30"}]),
+    ]
+
+
+def test_short_ids_name_single_quarters_year_to_date_and_sums_apart() -> None:
+    from src.company_research.check import fact_aliases
+
+    aliases = fact_aliases([], [], _quarters())
+    assert aliases["fact:revenue:FY2025Q3"]["value"] == 80.0
+    assert aliases["fact:revenue:FY2025YTD-Q3"]["value"] == 270.5
+    assert aliases["calc:revenue:FY2025Q1-Q3:sum"]["value"] == 270.0
+    assert aliases["calc:revenue:FY2025Q1-Q3:sum"]["sources"] == ["a:Revenues:2024-12-31", "b:Revenues:2025-03-31", "c:Revenues:2025-06-30"]
+
+
+def test_placeholders_and_short_ids_become_figures_and_filing_ids() -> None:
+    from src.company_research.check import expand_claims, fact_aliases
+
+    refs = SimpleNamespace(aliases=fact_aliases([], [], _quarters()))
+    claims = [
+        {"text": "第三季度收入 {fact:revenue:FY2025Q3}。", "sources": []},
+        {"text": "前三季度收入 2.7 亿美元。", "sources": ["fact:revenue:FY2025YTD-Q3"]},
+        {"text": "没有占位符。", "sources": ["x"]},
+    ]
+    out, fixes = expand_claims(refs, claims)
+    assert out[0]["text"] == "第三季度收入 0.00 亿美元。" or "亿美元" in out[0]["text"]
+    assert out[0]["sources"] == ["c:Revenues:2025-06-30"]
+    assert out[1]["sources"] == ["c:Revenues:2025-06-30"]
+    assert [f["claim"] for f in fixes] == [0, 1] and fixes[0]["text"] == out[0]["text"]
+    assert out[2] == claims[2]

@@ -106,6 +106,9 @@ def validate_dispatch(
                 f"opts.timeout must be a number of seconds between 10 and child_timeout ({caps.child_timeout})"
             )
         timeout = float(timeout)
+    closed = opts.get("closed")
+    if closed is not None and not isinstance(closed, bool):
+        raise DispatchValidationError("opts.closed must be true or false")
 
     effective_prompt = compose_child_prompt(prompt, schema)
     check_prompt_cap(effective_prompt, caps)
@@ -117,6 +120,7 @@ def validate_dispatch(
         "phase": normalized_phase,
         "schema": schema,
         "timeout": timeout,
+        "closed": bool(closed),
     }
 
 

@@ -57,7 +57,7 @@ def question_brief(root: Path, qid: str) -> dict:
         label = "表格" if p.get("rows") else ""
         out.append(f"[{p['id']}] {p.get('form')} {p.get('report_date') or ''} {label}{heading}{p['text']}")
     if left:
-        out += ["", f"（另有 {len(left)} 个相关段落因篇幅未收录，需要时打开 evidence/ 里的文件读取。）"]
+        out += ["", f"（另有 {len(left)} 个相关段落因篇幅未收录。）"]
     text = "\n".join(out) + "\n"
     (folder / "brief.md").write_text(text, encoding="utf-8")
     return {"qid": qid, "paragraphs": len(kept), "chars": len(text)}

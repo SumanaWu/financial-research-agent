@@ -39,8 +39,25 @@ METRIC_NAMES = {
     "payout_of_fcf": "股东回报占自由现金流",
     "sbc": "股权激励",
     "sbc_ratio": "股权激励占收入",
+    "net_interest_income": "净利息收入",
+    "noninterest_income": "非利息收入",
+    "noninterest_expense": "非利息支出",
+    "provision": "信贷损失拨备",
+    "deposits": "存款（期末）",
+    "loans": "贷款（期末，扣除拨备前）",
+    "efficiency_ratio": "效率比（非利息支出 / 净收入）",
+    "loan_to_deposit": "贷存比（期末）",
+    "provision_ratio": "拨备占期末贷款",
+    "roa": "ROA（净利润 / 期末总资产）",
+    "premiums": "已赚保费",
+    "claims": "赔付及给付",
+    "loss_ratio": "赔付率（赔付 / 已赚保费）",
 }
-RATIOS = {"net_margin", "revenue_growth", "debt_ratio", "cash_conversion", "gross_margin", "operating_margin", "roe", "payout_of_fcf", "sbc_ratio"}
+RATIOS = {"net_margin", "revenue_growth", "debt_ratio", "cash_conversion", "gross_margin", "operating_margin", "roe", "payout_of_fcf", "sbc_ratio",
+          "efficiency_ratio", "loan_to_deposit", "provision_ratio", "roa", "loss_ratio"}
+# Rows only one kind of company shows (core.INDUSTRY_METRICS / INDUSTRY_MEASURES).
+INDUSTRY_ROWS = {"net_interest_income", "noninterest_income", "noninterest_expense", "provision", "deposits", "loans",
+                 "efficiency_ratio", "loan_to_deposit", "provision_ratio", "roa", "premiums", "claims", "loss_ratio"}
 ANNUAL_FIELDS = list(METRIC_NAMES)
 # Inputs of each calculated row, for its source dots.
 DERIVED_INPUTS = {
@@ -58,6 +75,11 @@ DERIVED_INPUTS = {
     "shareholder_return": ("buybacks", "dividends"),
     "payout_of_fcf": ("buybacks", "dividends", "operating_cashflow", "capex"),
     "sbc_ratio": ("sbc", "revenue"),
+    "efficiency_ratio": ("noninterest_expense", "revenue"),
+    "loan_to_deposit": ("loans", "deposits"),
+    "provision_ratio": ("provision", "loans"),
+    "roa": ("net_income", "assets"),
+    "loss_ratio": ("claims", "premiums"),
 }
 QUARTER_FIELDS = ["revenue", "net_income", "operating_cashflow", "capex", "assets", "liabilities", "equity"]
 EVIDENCE_SECTIONS = {"business": "业务概览", "risk": "风险因素", "mdna": "管理层讨论与分析", "press": "业绩新闻稿", "table": "表格"}
@@ -355,10 +377,15 @@ def render_judgments(judgments, sources):
     return _section("核心判断", "judgments", out + "</ul>")
 
 
-def render_annual(rows, observations, sources, *, financial=False, anomalies=()):
+def render_annual(rows, observations, sources, *, financial=False, anomalies=(), kind=None):
     if not rows:
         return _section("年度财务数据", "annual", '<p class="note">截止日前没有可核实的年度数据。</p>')
-    from .core import NOT_FOR_FINANCIALS
+    from .core import INDUSTRY_MEASURES, INDUSTRY_METRICS, INDUSTRY_NOT_APPLICABLE, NOT_FOR_FINANCIALS
+
+    kind = kind or ("bank" if financial else "general")
+    financial = kind != "general"
+    shown_industry = set(INDUSTRY_METRICS.get(kind, ())) | set(INDUSTRY_MEASURES.get(kind, ()))
+    not_for_kind = set(INDUSTRY_NOT_APPLICABLE.get(kind, ())) or set(NOT_FOR_FINANCIALS if financial else ())
 
     refs = {}
     for o in observations:
@@ -373,7 +400,9 @@ def render_annual(rows, observations, sources, *, financial=False, anomalies=())
         ) + "</ol></figure>"
     out = trend + '<p class="note">金额单位：亿美元；比率为百分比。数字旁的小圆点可查看来源申报。毛利润在公司没有直接披露时为收入减营业成本；现金在公司没有披露“现金及短期投资”合计时只含现金及等价物。</p><div class="table-wrap"><table><thead><tr><th>指标</th>' + "".join(f"<th>{esc(r['period'])}</th>" for r in rows) + "</tr></thead><tbody>"
     for key in ANNUAL_FIELDS:
-        not_applicable = financial and key in NOT_FOR_FINANCIALS
+        if key in INDUSTRY_ROWS and key not in shown_industry:
+            continue
+        not_applicable = key in not_for_kind
         if not not_applicable and all(r.get(key) is None for r in rows) and key not in BASE_ROWS:
             continue  # an extra measure the company never reports
         out += f"<tr><th>{METRIC_NAMES[key]}</th>"
@@ -697,7 +726,7 @@ def render(root, *, spec, company, rows, observations, sources_list, checks, ana
             body += _section(title, "valuation", (render_claims(claims, sources) if claims else "") + render_valuation_table(valuation, sources))
         else:
             body += _section(title, key, render_claims(claims or [], sources))
-    from .core import is_financial
+    from .core import industry_kind, is_financial, research_industry
 
     snapshot = _load_json(root / "snapshot.json") if root is not None else None
     body += '<div class="periods"><a href="#annual">年度</a><a href="#quarters">季度</a></div>'
@@ -706,6 +735,7 @@ def render(root, *, spec, company, rows, observations, sources_list, checks, ana
         observations,
         sources,
         financial=is_financial((snapshot or {}).get("sic")),
+        kind=research_industry(root) if root is not None else industry_kind((snapshot or {}).get("sic")),
         anomalies=(_load_json(root / "anomalies.json") if root is not None else None) or [],
     )
     body += render_quarters(quarters, sources)

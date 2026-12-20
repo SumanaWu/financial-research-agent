@@ -15,6 +15,23 @@ from ptc_agent.agent.middleware.background_subagent.workflow.engine import (
 SCRIPT = (Path(__file__).resolve().parents[4] / "workflows/research-question/workflow.js").read_text()
 
 
+def receipt(prompt: str, issues) -> dict:
+    """The verifier's reply in the per-sentence shape: one verdict per numbered
+    sentence of the draft, sentence issues on their claim, the rest whole-part."""
+    import re as _re
+
+    draft = prompt.split("## 程序发现的问题", 1)[0]
+    draft = draft[max(draft.rfind("## 回答（"), draft.rfind("## 备忘录（")):]
+    count = len(_re.findall(r"^\d+\. ", draft, _re.M))
+    issues = list(issues or [])
+    bad = {x["claim"]: x for x in issues if isinstance(x.get("claim"), int) and 0 <= x["claim"] < count}
+    return {
+        "results": [{"claim": k, "ok": k not in bad, **({"problem": bad[k].get("problem", "")} if k in bad else {}),
+                     **({"blocking": bad[k]["blocking"]} if k in bad and "blocking" in bad[k] else {})} for k in range(count)],
+        "issues": [x for x in issues if not (isinstance(x.get("claim"), int) and 0 <= x["claim"] < count)],
+    }
+
+
 class Host:
     def __init__(self, *, first_issues=(), verifier=(), second_issues=(), second_verifier=(), fixes=None):
         self.first_issues, self.verifier, self.second_issues = list(first_issues), list(verifier), list(second_issues)
@@ -32,8 +49,8 @@ class Host:
         self.opts[opts["label"]] = opts
         if opts["agentType"] == "verifier":
             if "revised" in opts["label"]:
-                return self.second_verifier if isinstance(self.second_verifier, dict) or self.second_verifier is None else {"pass": not self.second_verifier, "issues": list(self.second_verifier)}
-            return {"pass": not self.verifier, "issues": self.verifier}
+                return self.second_verifier if isinstance(self.second_verifier, dict) or self.second_verifier is None else receipt(prompt, self.second_verifier)
+            return receipt(prompt, self.verifier)
         if opts["label"] == "Revise answer":
             if self.fixes is not None:
                 return {"fixes": self.fixes}

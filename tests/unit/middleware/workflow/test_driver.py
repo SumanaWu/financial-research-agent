@@ -1545,3 +1545,31 @@ async def test_shipped_workflows_retry_in_the_script_not_in_the_driver():
     await driver.run()
     assert len(dispatcher.calls) == 1
 
+
+
+@pytest.mark.asyncio
+async def test_a_shipped_workflow_can_send_a_child_closed_book() -> None:
+    driver, _, dispatcher, backend = await _make_driver(
+        _script("return [await agent('a', { closed: true, schema: { type: 'object' } }), await agent('b')];"),
+        behaviors=[Immediate({"success": True, "result": "{}"}), Immediate({"success": True, "result": "B"})],
+        source="builtin",
+    )
+    await driver.run()
+    from ptc_agent.agent.middleware.closed_book import CLOSED_BOOK_KEY
+
+    assert dispatcher.calls[0]["base_configurable"][CLOSED_BOOK_KEY] == {"json": True}
+    assert CLOSED_BOOK_KEY not in (dispatcher.calls[1]["base_configurable"] or {})
+    ledger = json.loads(backend.writes[f"{driver.base_rel}/ledger.json"])
+    assert "critical_path" in ledger and ledger["totals"]["tools"] == 0
+    assert all("queued_s" in row and "tools" in row for row in ledger["children"])
+
+
+@pytest.mark.asyncio
+async def test_other_scripts_may_not_send_a_child_closed_book() -> None:
+    driver, _, dispatcher, _ = await _make_driver(
+        _script("return await agent('a', { closed: true });"),
+        behaviors=[Immediate({"success": True, "result": "A"})],
+    )
+    with pytest.raises(Exception, match="only available to shipped workflows"):
+        await driver.run()
+    assert dispatcher.calls == []

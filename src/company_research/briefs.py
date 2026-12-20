@@ -61,6 +61,26 @@ DERIVED = (
 RATIOS = {
     "revenue_growth", "net_margin", "cash_conversion", "debt_ratio", "fcf_yield",
     "gross_margin", "operating_margin", "roe", "payout_of_fcf", "sbc_ratio",
+    "efficiency_ratio", "loan_to_deposit", "provision_ratio", "roa", "loss_ratio",
+}
+# Line items and measures shown only for the kind of company they fit
+# (core.INDUSTRY_METRICS and INDUSTRY_MEASURES pick which).
+INDUSTRY_LINE_ITEMS = {
+    "net_interest_income": "净利息收入",
+    "noninterest_income": "非利息收入",
+    "noninterest_expense": "非利息支出",
+    "provision": "信贷损失拨备",
+    "deposits": "存款（期末）",
+    "loans": "贷款（期末，扣除拨备前）",
+    "premiums": "已赚保费",
+    "claims": "赔付及给付",
+}
+INDUSTRY_DERIVED = {
+    "efficiency_ratio": ("效率比", ("noninterest_expense", "revenue"), "非利息支出 / 净收入"),
+    "loan_to_deposit": ("贷存比", ("loans", "deposits"), "期末贷款 / 期末存款"),
+    "provision_ratio": ("拨备占贷款", ("provision", "loans"), "信贷损失拨备 / 期末贷款"),
+    "roa": ("ROA", ("net_income", "assets"), "净利润 / 期末总资产"),
+    "loss_ratio": ("赔付率", ("claims", "premiums"), "赔付及给付 / 已赚保费"),
 }
 
 # Paragraphs in the MD&A that describe segments, products and markets.
@@ -178,24 +198,65 @@ def _source_ids(observations, metric, end):
     return [o["source_id"] for o in observations if o["metric"] == metric and o["end"] == end]
 
 
-def annual_table(metrics, observations) -> tuple[list[str], set[str]]:
+def fiscal_years(metrics, observations) -> dict[str, tuple[str, str | None]]:
+    """period end -> (FY label, start date). The fiscal year is named by the
+    calendar year it ends in after its first day plus 364 days, the rule the
+    quarter table uses, so a June year ending 2024-06-30 is FY2024 in both."""
+    from datetime import date, timedelta
+
+    out = {}
+    for row in metrics or []:
+        end = row["period"]
+        starts = sorted({o["start"] for o in observations if o["end"] == end and o.get("start")
+                         and o["metric"] in ("revenue", "net_income", "operating_cashflow")})
+        start = starts[0] if starts else None
+        try:
+            year = (date.fromisoformat(start) + timedelta(days=364)).year if start else date.fromisoformat(end).year
+        except ValueError:
+            year = end[:4]
+        out[end] = (f"FY{year}", start)
+    return out
+
+
+def annual_table(metrics, observations, kind: str = "general") -> tuple[list[str], set[str]]:
+    from .core import INDUSTRY_MEASURES, INDUSTRY_METRICS, INDUSTRY_NOT_APPLICABLE
+
     lines, ids = [], set()
     if not metrics:
         return ["（研究区间内没有年度数据）"], ids
-    lines.append("| 财年截止 | 指标 | 数值 | 引用 ID |")
-    lines.append("| --- | --- | --- | --- |")
+    skip = set(INDUSTRY_NOT_APPLICABLE.get(kind, ()))
+    extra_items = [(k, INDUSTRY_LINE_ITEMS[k]) for k in INDUSTRY_METRICS.get(kind, ())]
+    extra_derived = [(k, *INDUSTRY_DERIVED[k]) for k in INDUSTRY_MEASURES.get(kind, ()) if k in INDUSTRY_DERIVED]
+    years = fiscal_years(metrics, observations)
+    from .check import fact_aliases
+
+    aliases = fact_aliases(observations, metrics, [])
+
+    def cite(alias, refs):
+        # The short ID when it stands for exactly these filing IDs; else the IDs.
+        if alias in aliases and set(aliases[alias]["sources"]) == set(refs):
+            ids.add(alias)
+            return alias
+        return ", ".join(refs) or "—"
+
+    lines.append("| 财年 | 期间 | 指标 | 数值 | 引用 ID |")
+    lines.append("| --- | --- | --- | --- | --- |")
     periods = [row["period"] for row in metrics]
     for index, row in enumerate(metrics):
         period = row["period"]
-        for key, label in BASE_METRICS:
+        label_fy, start = years.get(period, (period[:4], None))
+        span = f"{start or '?'}~{period}"
+        for key, label in [*BASE_METRICS, *extra_items]:
+            if key in skip:
+                continue
             refs = _source_ids(observations, key, period)
             if row.get(key) is None and not refs:
                 continue
             ids.update(refs)
-            lines.append(f"| {period} | {label} | {number(key, row.get(key))} | {', '.join(refs) or '—'} |")
-        for key, label, inputs, formula in DERIVED:
+            lines.append(f"| {label_fy} | {span} | {label} | {number(key, row.get(key))} | {cite(f'fact:{key}:{label_fy}', refs)} |")
+        for key, label, inputs, formula in [*DERIVED, *extra_derived]:
             value = row.get(key)
-            if value is None:
+            if value is None or key in skip:
                 continue
             refs = [r for m in inputs for r in _source_ids(observations, m, period)]
             if key == "revenue_growth" and index > 0:
@@ -205,32 +266,59 @@ def annual_table(metrics, observations) -> tuple[list[str], set[str]]:
                 if earlier:
                     refs += _source_ids(observations, "revenue", earlier[-1])
             ids.update(refs)
-            lines.append(f"| {period} | {label}（{formula}） | {number(key, value)} | {', '.join(refs) or '—'} |")
+            short = f"calc:{key}:{label_fy}"
+            if short in aliases:
+                ids.add(short)
+                shown = f"{short}（或 {', '.join(refs)}）" if refs else short
+            else:
+                shown = ", ".join(refs) or "—"
+            lines.append(f"| {label_fy} | {span} | {label}（{formula}） | {number(key, value)} | {shown} |")
     return lines, ids
 
 
 QUARTER_METRICS = BASE_METRICS[:4]
 
 
-def quarter_table(series) -> tuple[list[str], set[str]]:
+def quarter_table(series, kind: str = "general") -> tuple[list[str], set[str]]:
+    from .core import INDUSTRY_NOT_APPLICABLE
+
+    skip = set(INDUSTRY_NOT_APPLICABLE.get(kind, ()))
     quarters = (series or {}).get("quarters") or []
     lines, ids = [], set()
     if not quarters:
         return ["（研究区间内没有季度数据）"], ids
+    from .check import fact_aliases
+
+    aliases = fact_aliases([], [], quarters)
     lines.append("| 财季 | 期间 | 指标 | 单季数值 | 口径 | 引用 ID |")
     lines.append("| --- | --- | --- | --- | --- | --- |")
     for quarter in quarters:
         for key, label in BASE_METRICS:
             value = (quarter.get("values") or {}).get(key)
-            if not value:
+            if not value or key in skip:
                 continue
             refs = list(value.get("sources") or [])
             ids.update(refs)
             basis = {"reported": "直接披露", "derived": "由累计值相减"}.get(value.get("basis"), value.get("basis") or "")
+            short = f"fact:{key}:{str(quarter.get('label') or '').replace(' ', '')}"
+            cite = short if short in aliases else ", ".join(refs)
+            if short in aliases:
+                ids.add(short)
+            ytd = f"fact:{key}:{str(quarter.get('label') or '').replace(' Q', 'YTD-Q')}"
+            if ytd in aliases:
+                ids.add(ytd)
+                basis += f"；累计至本季 {money(aliases[ytd]['value'])} 引用 {ytd}"
             lines.append(
                 f"| {quarter.get('label')} | {quarter.get('start') or ''}~{quarter.get('end')} | {label} | "
-                f"{money(value.get('value'))} | {basis} | {', '.join(refs)} |"
+                f"{money(value.get('value'))} | {basis} | {cite} |"
             )
+    sums = sorted(k for k in aliases if k.endswith(":sum") and k.split(":")[1] not in skip)
+    if sums:
+        lines.append("")
+        lines.append("单季相加（程序按原始精度相加，只在写“前几个季度合计”时用；有申报累计值时优先引用累计值）：")
+        for key in sums:
+            ids.add(key)
+            lines.append(f"- {key}：{money(aliases[key]['value'])}")
     for note in (series or {}).get("notes") or []:
         lines.append(f"\n说明：{note}")
     return lines, ids
@@ -315,16 +403,30 @@ def common_brief(root: Path, spec: dict, company: str | None) -> tuple[str, set[
     if spec.get("focus"):
         out.append(f"- 研究重点：{spec['focus']}")
     out.append("- 数字单位：金额一律为亿美元（1 亿 = 1e8），比率为百分比。引用时写表格最后一列的 ID。")
+    out.append("- 短 ID（如 fact:revenue:FY2024、fact:revenue:FY2025Q3、fact:revenue:FY2025YTD-Q3）可直接作为引用；"
+               "也可以在句子里写 {fact:revenue:FY2025Q3}，程序会换成准确的数字和单位。单季、申报累计和单季相加是不同的 ID，不要混用。")
     out += ["", "## 年度数据（metrics.json、observations.json）", ""]
     snapshot = _load(root, "snapshot.json", {}) or {}
-    from .core import is_financial
+    from .core import INDUSTRY_LABELS, research_industry
 
-    lines, found = annual_table(metrics, observations)
+    kind = research_industry(root)
+    lines, found = annual_table(metrics, observations, kind)
     out += lines
     ids |= found
-    if is_financial(snapshot.get("sic")):
+    out.append("")
+    out.append("财年按“开始日加 364 天所在的年份”命名，与季度表一致；“期间”列是该财年的起止日。")
+    if kind in ("bank", "lender", "broker"):
         out.append("")
-        out.append("这是一家金融公司：毛利润、毛利率、营业利润率和 EBITDA 对它不适用，不要写，也不算缺口。")
+        out.append(
+            f"这是一家{INDUSTRY_LABELS[kind]}：毛利润、毛利率、营业利润率、EBITDA、"
+            + ("经营现金流、自由现金流、资本开支、" if kind != "broker" else "自由现金流、资本开支、")
+            + "净债务对它不适用，不要写，也不算缺口。用净利息收入、非利息收入、效率比、拨备、存贷款、ROE 和 ROA 说明经营。"
+            "净息差、资本充足率（如一级资本充足率）等以平均余额或监管口径计算的比率，只引用申报原文给出的数值，不要用表中的期末数自己算。"
+        )
+    elif kind == "insurance":
+        out.append("")
+        out.append("这是一家保险公司：毛利润、毛利率、EBITDA、资本开支和净债务对它不适用，不要写，也不算缺口。"
+                   "用已赚保费、赔付及给付、赔付率说明承保；综合成本率只引用申报原文给出的数值。")
     found_anomalies = _load(root, "anomalies.json", []) or []
     if found_anomalies:
         out += ["", "## 需要解释的异常变动（程序按同比变动超过 50% 且金额超过收入 2% 标出）", ""]
@@ -337,7 +439,7 @@ def common_brief(root: Path, spec: dict, company: str | None) -> tuple[str, set[
                 "原文给出一次性金额时，写“剔除后约为 X”并引用原文，不要自己估算。"
             )
     out += ["", "## 季度数据（quarters.json，单季值）", ""]
-    lines, found = quarter_table(series)
+    lines, found = quarter_table(series, kind)
     out += lines
     ids |= found
     out += ["", "## 估值（valuation.json）", ""]
@@ -534,6 +636,10 @@ def task_brief(task, title, paragraphs, left, common_ids, checklist=()):
     if applicable:
         out.append("本段必须覆盖（程序会逐项检查）：" + "；".join(applicable) + "。")
         out.append("")
+    exempt = [f"{item['label']}（{item['reason']}）" for item in checklist if not item["applicable"] and item.get("reason")]
+    if exempt:
+        out.append("本段不要求：" + "；".join(exempt) + "。")
+        out.append("")
     if not paragraphs:
         out.append("本段没有单独的申报段落，依据上面共用简报里的表格写作。")
     current = None
@@ -549,12 +655,12 @@ def task_brief(task, title, paragraphs, left, common_ids, checklist=()):
         else:
             out.append(f"[{p['id']}] {heading}{p['text']}")
     if left:
-        out += ["", "## 未收录（篇幅所限；需要时可打开对应文件读取）", ""] + _omitted_summary(left)
+        out += ["", "## 未收录（篇幅所限；需要其中内容时写进 needs，程序会补给你）", ""] + _omitted_summary(left)
     ids = sorted({p["id"] for p in paragraphs})
     out += ["", "## 本段可引用的段落 ID", ""]
     out.append(", ".join(ids) if ids else "（无，引用共用简报表格里的 ID）")
     out.append("")
-    out.append("共用简报表格里的数字 ID 和申报 accession 同样可以引用。不要引用两份简报里都没有出现的 ID，除非你打开文件亲眼看到。")
+    out.append("共用简报表格里的数字 ID（含短 ID）和申报 accession 同样可以引用。不要引用两份简报里都没有出现的 ID。")
     return "\n".join(out) + "\n", set(ids) | common_ids
 
 
@@ -584,14 +690,14 @@ def build_briefs(root: Path, *, sections=(), base_judgments=()) -> dict:
         )
     summary = {"common_chars": len(common), "tasks": {}, "truncated": []}
     from .check import References, coverage_items
-    from .core import is_financial
+    from .core import research_industry
 
     refs = References(root)
-    financial = is_financial(snapshot.get("sic"))
+    kind = research_industry(root)
     for task, title, extra in tasks:
         candidates = select_paragraphs(filings, task, terms=terms, new_accessions=new_accessions, cited=extra.get("cited", ()))
         kept, left = fit(candidates)
-        checklist = coverage_items(refs, task, new_filings=sorted(new_accessions), financial=financial)
+        checklist = coverage_items(refs, task, new_filings=sorted(new_accessions), kind=kind)
         text, ids = task_brief(task, title, kept, left, common_ids, checklist)
         if task.startswith("review-"):
             judgment = next(j for j in base_judgments if f"review-{j['id']}" == task)

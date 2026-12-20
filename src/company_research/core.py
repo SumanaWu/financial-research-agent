@@ -150,8 +150,28 @@ EXTRA_TAGS = {
     "cash": ["CashCashEquivalentsAndShortTermInvestments", "CashAndCashEquivalentsAtCarryingValue"],
     # Total debt where tagged; otherwise long-term debt.
     "debt": ["DebtLongtermAndShorttermCombinedAmount", "LongTermDebt", "LongTermDebtNoncurrent"],
+    # Banks and lenders (shown only for them; see INDUSTRY_METRICS).
+    "net_interest_income": ["InterestIncomeExpenseNet"],
+    "noninterest_income": ["NoninterestIncome"],
+    "noninterest_expense": ["NoninterestExpense"],
+    "provision": [
+        "ProvisionForLoanLeaseAndOtherLosses",
+        "ProvisionForCreditLossExpenseReversal",
+        "CreditLossExpenseReversal",
+        "ProvisionForLoanAndLeaseLosses",
+    ],
+    "deposits": ["Deposits"],
+    # Loans before the allowance, so the loan-to-deposit ratio uses gross loans.
+    "loans": [
+        "FinancingReceivableExcludingAccruedInterestBeforeAllowanceForCreditLoss",
+        "LoansAndLeasesReceivableNetOfDeferredIncome",
+        "LoansAndLeasesReceivableNetReportedAmount",
+    ],
+    # Insurers.
+    "premiums": ["PremiumsEarnedNet", "PremiumsEarnedNetPropertyAndCasualty", "SupplementaryInsuranceInformationPremiumRevenue"],
+    "claims": ["PolicyholderBenefitsAndClaimsIncurredNet", "IncurredClaimsPropertyCasualtyAndLiability"],
 }
-EXTRA_INSTANT = ("cash", "debt")
+EXTRA_INSTANT = ("cash", "debt", "deposits", "loans")
 # Measures that mean nothing for a bank or insurer, shown as "not applicable".
 NOT_FOR_FINANCIALS = ("gross_profit", "gross_margin", "operating_margin", "ebitda", "cost_of_revenue")
 _SELECT_TAGS = {**TAGS, **EXTRA_TAGS, "_lse": [LSE_TAG], "noncontrolling_interest": [NCI_TAG]}
@@ -336,6 +356,15 @@ def _extra_measures(row, values):
     row["shareholder_return"] = returned
     row["payout_of_fcf"] = returned / fcf if returned is not None and fcf and fcf > 0 else None
     row["sbc_ratio"] = _ratio(values.get("sbc"), revenue)
+    # Bank, lender and insurer measures. Year-end balances, not averages: the
+    # filings' own averaged ratios (net interest margin, capital ratios) are
+    # cited from their text, never rebuilt from period-end figures.
+    row["efficiency_ratio"] = _ratio(values.get("noninterest_expense"), revenue) if values.get("noninterest_expense") is not None else None
+    row["loan_to_deposit"] = _ratio(values.get("loans"), values.get("deposits"))
+    row["provision_ratio"] = _ratio(values.get("provision"), values.get("loans"))
+    assets = values.get("assets")
+    row["roa"] = _ratio(values.get("net_income"), assets) if assets and assets > 0 else None
+    row["loss_ratio"] = _ratio(values.get("claims"), values.get("premiums"))
 
 
 # Year-over-year swings the analysis has to explain.
@@ -551,6 +580,85 @@ def filer_kind(submissions):
     if forms & set(FOREIGN_FORMS) and not forms & {"10-K", "10-K/A", "10-KT"}:
         return "foreign"
     return "domestic"
+
+
+def industry_kind(sic):
+    """Which set of measures applies, from the SIC code: 'bank' (deposit-taking
+    institutions, 6000-6099), 'lender' (credit institutions, 6100-6199),
+    'broker' (6200-6299), 'insurance' (6300-6411) or 'general'. A first sort
+    only: the measures shown still depend on what the company discloses."""
+    try:
+        code = int(sic)
+    except (TypeError, ValueError):
+        return "general"
+    if 6000 <= code <= 6099:
+        return "bank"
+    if 6100 <= code <= 6199:
+        return "lender"
+    if 6200 <= code <= 6299:
+        return "broker"
+    if 6300 <= code <= 6411:
+        return "insurance"
+    return "general"
+
+
+def industry_from(sic, present=()):
+    """The kind from the SIC code, corrected by what the company discloses: a
+    holding company or a company under an unusual SIC that reports deposits
+    and net interest income is measured as a bank, one that reports earned
+    premiums and claims as an insurer. ``present`` is the set of metric names
+    found in its filings."""
+    kind = industry_kind(sic)
+    present = set(present or ())
+    if kind == "general":
+        if {"deposits", "net_interest_income"} <= present:
+            return "bank"
+        if {"premiums", "claims"} <= present:
+            return "insurance"
+    return kind
+
+
+def research_industry(root):
+    """The kind of one research folder (snapshot SIC plus its observations)."""
+    import json as _json
+
+    def load(name, default):
+        path = root / name
+        try:
+            return _json.loads(path.read_text(encoding="utf-8")) if path.is_file() else default
+        except (OSError, ValueError):
+            return default
+
+    snapshot = load("snapshot.json", {}) or {}
+    observations = load("observations.json", []) or []
+    return industry_from(snapshot.get("sic"), {o.get("metric") for o in observations if isinstance(o, dict)})
+
+
+# Line items and measures shown for each kind besides the common ones. A
+# measure whose inputs the company does not tag is left out, not guessed.
+INDUSTRY_METRICS = {
+    "bank": ("net_interest_income", "noninterest_income", "noninterest_expense", "provision", "deposits", "loans"),
+    "lender": ("net_interest_income", "noninterest_income", "noninterest_expense", "provision", "loans"),
+    "broker": ("net_interest_income", "noninterest_income", "noninterest_expense"),
+    "insurance": ("premiums", "claims"),
+    "general": (),
+}
+INDUSTRY_MEASURES = {
+    "bank": ("efficiency_ratio", "loan_to_deposit", "provision_ratio", "roe", "roa"),
+    "lender": ("efficiency_ratio", "provision_ratio", "roe", "roa"),
+    "broker": ("efficiency_ratio", "roe", "roa"),
+    "insurance": ("loss_ratio", "roe", "roa"),
+    "general": (),
+}
+INDUSTRY_LABELS = {"bank": "银行", "lender": "贷款机构", "broker": "券商", "insurance": "保险公司", "general": "一般企业"}
+# What a kind does not measure: not written, not a gap, not on the checklist.
+INDUSTRY_NOT_APPLICABLE = {
+    "bank": ("gross_profit", "gross_margin", "operating_margin", "ebitda", "cost_of_revenue", "operating_cashflow", "capex", "free_cashflow", "cash_conversion", "fcf_yield", "net_debt"),
+    "lender": ("gross_profit", "gross_margin", "operating_margin", "ebitda", "cost_of_revenue", "operating_cashflow", "capex", "free_cashflow", "cash_conversion", "fcf_yield", "net_debt"),
+    "broker": ("gross_profit", "gross_margin", "operating_margin", "ebitda", "cost_of_revenue", "capex", "free_cashflow", "cash_conversion", "fcf_yield", "net_debt"),
+    "insurance": ("gross_profit", "gross_margin", "ebitda", "cost_of_revenue", "capex", "net_debt"),
+    "general": (),
+}
 
 
 def is_financial(sic):
@@ -986,7 +1094,11 @@ def confirmed_judgments(items, decisions, base_judgments=()):
             confirmed.append({"id": item["id"], "statement": item["statement"], "sources": item["sources"]})
         elif item["kind"] == "review" and (decision in ("adopted", "rejected") or not item.get("sources")):
             previous = base.get(item["base_id"]) or {}
-            adopted = decision == "adopted" and item["verdict"] != "insufficient" and bool(item.get("sources"))
+            # A weakened or mixed verdict without new wording records the
+            # verdict only: the old judgment keeps its own wording and evidence,
+            # never the evidence that weakens it.
+            reworded = item["verdict"] == "support" or item.get("proposed_statement") != item.get("statement")
+            adopted = decision == "adopted" and item["verdict"] != "insufficient" and bool(item.get("sources")) and reworded
             confirmed.append(
                 {
                     "id": item["base_id"],

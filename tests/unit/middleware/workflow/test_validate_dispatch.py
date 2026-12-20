@@ -39,6 +39,7 @@ def test_defaults_and_unknown_options_are_ignored() -> None:
         "phase": None,
         "schema": None,
         "timeout": None,
+        "closed": False,
     }
 
 
@@ -241,3 +242,13 @@ def test_timeout_is_a_bounded_number_of_seconds() -> None:
     for bad in (5, True, "300", 10**9):
         with pytest.raises(DispatchValidationError):
             _validate(opts={"timeout": bad})
+
+
+def test_closed_must_be_a_boolean() -> None:
+    assert _validate(opts={"closed": True})["closed"] is True
+    import pytest as _pytest
+
+    from ptc_agent.agent.middleware.background_subagent.workflow.validation import DispatchValidationError
+
+    with _pytest.raises(DispatchValidationError):
+        _validate(opts={"closed": "yes"})
