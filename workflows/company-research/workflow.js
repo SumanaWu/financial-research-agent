@@ -357,4 +357,5 @@ return {
   comparison: prepared.comparison,
   peers: prepared.peers,
   timings_s: { collect: collected.wall_s, prepare: prepared.wall_s, finalize: sealed.wall_s, analysts: agentSeconds },
+  next: 'Report to the user from this result alone, then end the turn. Do not open, re-check or extend the research files: the result card check is the verification.',
 }

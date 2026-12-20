@@ -46,3 +46,12 @@ def test_compare_flags_only_changes_for_the_worse_beyond_tolerance():
 def test_table_marks_regressions():
     text = bench.table([{"label": "aapl", "analysis_s": 200, "claims": 20}], {"aapl": {"analysis_s": 100, "claims": 20}})
     assert "⚠(基线 100)" in text and "分析秒" in text
+
+
+def test_dropped_counts_claims_the_check_loop_removed():
+    files = {
+        "analysis.json": {"business": [{}], "dropped": 1},
+        "quality.json": {"removed": [{"section": "risks"}, {"section": "valuation"}]},
+    }
+    assert bench.folder_metrics(files)["dropped"] == 3
+    assert bench.folder_metrics({"analysis.json": {}})["dropped"] is None

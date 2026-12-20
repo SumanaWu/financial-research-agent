@@ -192,6 +192,7 @@ class References:
             self.kind_of[row["id"]] = "valuation"
         for price in self.valuation.get("prices") or []:
             self._add(price["id"], price.get("close"), "price", "price")
+            self.kind_of[price["id"]] = "price"
         for company in self.peers.get("companies") or []:
             values = [v for v in (company.get("values") or {}).values() if isinstance(v, (int, float))]
             market = company.get("valuation") or {}
@@ -241,15 +242,30 @@ class References:
         return None
 
     def cited_values(self, refs: list[str]) -> list[float]:
-        values = []
+        """Every distinct value the cited IDs carry, each ID's own value first.
+
+        A fact's own value leads, then the year's derived ratios and the
+        numbers a paragraph states, so the pairs ``candidates`` forms from the
+        first values are the cited facts themselves. Nothing is cut here: a
+        claim citing many facts still matches each one directly.
+        """
+        primary, rest = [], []
         for ref in refs:
-            values.extend(self.values.get(ref, []))
+            own = list(self.values.get(ref, []))
+            if own:
+                primary.append(own[0])
+                rest.extend(own[1:])
             if ref in self.paragraphs:
                 if self.kind_of.get(ref) == "paragraph:table":
-                    values.extend(table_numbers(self.paragraphs[ref], self.table_scale.get(ref, 1e6)))
+                    rest.extend(table_numbers(self.paragraphs[ref], self.table_scale.get(ref, 1e6)))
                 else:
-                    values.extend(paragraph_numbers(self.paragraphs[ref]))
-        return values[:MAX_VALUES * 4]
+                    rest.extend(paragraph_numbers(self.paragraphs[ref]))
+        seen, values = set(), []
+        for value in primary + rest:
+            if isinstance(value, (int, float)) and value not in seen:
+                seen.add(value)
+                values.append(value)
+        return values
 
 
 def _days(a: str, b: str) -> int:
@@ -263,9 +279,10 @@ def _days(a: str, b: str) -> int:
 
 def candidates(values: list[float]) -> list[float]:
     """Values a sentence may state from its citations: each value, and the
-    ratio, change and difference of any two."""
-    base = [v for v in values if isinstance(v, (int, float))][:MAX_VALUES]
-    out = list(base)
+    ratio, change and difference of any two of the first ``MAX_VALUES``."""
+    every = [v for v in values if isinstance(v, (int, float))]
+    base = every[:MAX_VALUES]
+    out = list(every)
     for a, b in permutations(base, 2):
         if b:
             out.append(a / b)

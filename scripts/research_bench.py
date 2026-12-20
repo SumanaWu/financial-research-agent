@@ -45,6 +45,13 @@ COLUMNS = {
 }
 
 
+def removed_count(analysis, quality):
+    dropped, removed = analysis.get("dropped"), quality.get("removed")
+    if dropped is None and removed is None:
+        return None
+    return (dropped or 0) + (len(removed) if isinstance(removed, list) else 0)
+
+
 def usage_totals(rows):
     """Sum conversation_usages.token_usage payloads: calls, tokens and cost,
     split into the main agent ("ptc") and subagents ("task")."""
@@ -94,7 +101,9 @@ def folder_metrics(files):
         "gaps": len(validation.get("gaps") or []),
         "claims": claims,
         "judgments": len(judgments.get("items") or []),
-        "dropped": analysis.get("dropped"),
+        # Claims the finalize filter dropped plus those the check-and-revise
+        # loop removed (quality.json); either alone understates the loss.
+        "dropped": removed_count(analysis, quality),
         "support_rate": quality.get("support_rate"),
         "number_rate": quality.get("number_rate"),
         "coverage_rate": quality.get("coverage_rate"),

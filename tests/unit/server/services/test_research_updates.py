@@ -24,3 +24,12 @@ def test_only_periodic_filings_after_the_cutoff_count() -> None:
     found = filings_after(submissions, datetime(2024, 12, 31, 23, 59, tzinfo=UTC))
     assert [f["accession"] for f in found] == ["a", "d"]
     assert found[-1]["accepted_date"] == "2025-05-02"
+
+
+def test_a_cancelled_run_reads_as_interrupted_so_it_can_continue():
+    from src.server.services.company_research import run_progress
+
+    cancelled = {"status": "cancelled", "error": "Workflow cancelled", "started_at": 1}
+    assert run_progress(cancelled)["status"] == "interrupted"
+    assert run_progress(cancelled)["error"] == "Workflow cancelled"
+    assert run_progress({"status": "completed", "started_at": 1})["status"] == "completed"

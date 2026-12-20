@@ -54,3 +54,38 @@ async def test_the_middleware_answers_without_calling_the_model():
     assert await middleware.awrap_model_call(
         _Request([HumanMessage("a"), AIMessage("b"), HumanMessage("c")]), handler
     ) == "model"
+
+
+def _launched(user="请对 AAPL 运行 company-research", result="Workflow run started: **Task-x**"):
+    call = launch_call([HumanMessage(user)], resume=False)
+    return [HumanMessage(user), AIMessage("", tool_calls=[call]), ToolMessage(result, tool_call_id=call["id"])]
+
+
+@pytest.mark.asyncio
+async def test_a_started_launch_ends_the_turn_without_the_model():
+    called = []
+
+    async def handler(request):
+        called.append(request)
+        return "model"
+
+    middleware = ResearchLaunchMiddleware()
+    response = await middleware.awrap_model_call(_Request(_launched()), handler)
+    assert called == []
+    reply = response.result[0]
+    assert not reply.tool_calls and "后台" in reply.content
+    english = await middleware.awrap_model_call(_Request(_launched(user="Research AAPL")), handler)
+    assert "background" in english.result[0].content
+
+
+@pytest.mark.asyncio
+async def test_a_refused_launch_is_left_to_the_model():
+    async def handler(request):
+        return "model"
+
+    middleware = ResearchLaunchMiddleware()
+    refused = _launched(result="Error: the workflow could not start")
+    assert await middleware.awrap_model_call(_Request(refused), handler) == "model"
+    # After the fixed line, a report-back or a later question goes to the model.
+    done = [*_launched(), AIMessage("研究已在后台运行"), HumanMessage("结果呢？")]
+    assert await middleware.awrap_model_call(_Request(done), handler) == "model"

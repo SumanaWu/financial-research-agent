@@ -131,9 +131,15 @@ _STALE_RUN_S = 6 * 3600
 
 
 def run_progress(progress):
-    """Normalize progress.json; a run "running" for hours was interrupted."""
+    """Normalize progress.json; a run "running" for hours was interrupted.
+
+    A cancelled run (a server restart stops the workflow mid-run) is
+    interrupted too, so the card offers to continue it from where it stopped.
+    """
     if not isinstance(progress, dict) or "status" not in progress:
         return None
+    if progress["status"] == "cancelled":
+        return {**progress, "status": "interrupted", "error": progress.get("error") or "cancelled"}
     started = progress.get("started_at") or 0
     if progress["status"] == "running" and time.time() - started > _STALE_RUN_S:
         progress = {**progress, "status": "interrupted", "error": progress.get("current") or "interrupted"}

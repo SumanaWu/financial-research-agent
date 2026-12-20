@@ -147,3 +147,28 @@ def test_supplement_says_so_when_nothing_matches(tmp_path):
     prepared(tmp_path)
     result = supplement(tmp_path, "risks", ["zzzz unobtainium"])
     assert result["paragraphs"] == 0 and "找不到" in result["text"]
+
+
+def test_price_ids_exist_and_every_cited_fact_is_matched(tmp_path):
+    """Price IDs are citable, and a claim citing many facts matches each one,
+    not only the first few (AAPL smoke run: 969.95 亿 flagged against its own fact)."""
+    ends = ["2022-09-24", "2023-09-30", "2024-09-28"]
+    observations = [
+        {"source_id": f"{ACC}:{tag}:{end}", "metric": tag, "end": end, "value": value}
+        for end, base in zip(ends, (1.0, 1.1, 1.2))
+        for tag, value in (("revenue", 3943e8 * base), ("net_income", 998e8 * base), ("liabilities", 3020e8 * base),
+                           ("assets", 3527e8 * base), ("equity", 506e8 * base), ("operating_cashflow", 1221e8 * base))
+    ]
+    metrics = [{"period": end, "revenue_growth": 0.01 * i, "net_margin": 0.25, "free_cashflow": 1e11 + i,
+                "cash_conversion": 1.2, "debt_ratio": 0.8} for i, end in enumerate(ends)]
+    write(tmp_path / "observations.json", observations)
+    write(tmp_path / "metrics.json", metrics)
+    write(tmp_path / "valuation.json", {"rows": [{"id": "valuation:as_of", "price": 250.42, "market_cap": 3.785e12, "pe": 40.38}],
+                                        "prices": [{"id": "price:AAPL:2024-12-31", "close": 250.42}]})
+    refs = References(tmp_path)
+    last = observations[-2]  # the last year's equity: far past the first values
+    text = f"截止日收盘价 250.42 美元，P/E 40.38 倍；股东权益 {last['value'] / 1e8:.2f} 亿美元。"
+    issues = check_claims(refs, "valuation", [
+        {"text": text, "sources": ["valuation:as_of", "price:AAPL:2024-12-31", *[o["source_id"] for o in observations]]},
+    ])
+    assert issues == []
