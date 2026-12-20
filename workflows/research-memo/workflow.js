@@ -37,6 +37,7 @@ if (format !== 'docx' && format !== 'pdf') throw new Error('research-memo 需要
 
 phase('Gather')
 const prepared = await research('memo_brief', {})
+if (prepared.reusable && !args.rewrite) return await research('convert_memo', { format })
 if (!prepared.claims) throw new Error('这份研究还没有交付报告，不能写备忘录')
 const brief = (await research('memo_text', {})).text
 const twice = async (run) => { const first = await run(); return first || run() }
@@ -54,13 +55,17 @@ const numbered = () => claims.map((c, i) => `${i}. ${JSON.stringify(c)}`).join('
 const verify = (issues, round) => twice(() => agent(
   `${brief}\n## 任务单\n- 目标：逐句核对下面这份投资备忘录：引用的段落或数值是否真的支撑这句话；数字是否与简报一致；有没有超出证据的推断；结论是否和已交付报告、核心判断一致。程序已经找到的问题列在下面，确认或补充。\n- 交付：{"pass", "issues": [{"claim": <序号或 null>, "problem", "fix"}]}\n- 验收：只核事实、引用和一致性，每个问题写出依据\n## 分析员的交接单\n${JSON.stringify(handoff)}\n## 备忘录（第 ${round} 稿）\n${numbered()}\n## 程序发现的问题\n${JSON.stringify(issues)}\nReturn {"pass": true|false, "issues": [{"claim": 0, "problem": "...", "fix": "..."}]}.`,
   { agentType: 'verifier', label: `Verify memo${round > 1 ? ' (revised)' : ''}`, schema: VERDICT, timeout: TIMEOUT.verify },
-))
+ ).then(receipt => {
+  if (!receipt || !Array.isArray(receipt.issues) || receipt.pass !== (receipt.issues.length === 0)) return null
+  return receipt.issues.every(x => Number.isInteger(x.claim) && x.claim >= 0 && x.claim < claims.length && String(x.problem || '').trim()) ? receipt : null
+}).catch(() => null))
 
 phase('Check')
 const first = await research('check_memo', { title, claims })
 const verdict = await verify(first.issues, 1)
+if (!verdict) throw new Error('核验回执无效，未交付未经核验的草稿')
 const issues = first.issues.concat(((verdict && verdict.issues) || []).map((v) => ({ claim: v.claim, problem: v.problem, fix: v.fix || '', by: 'verifier' })))
-let checked = Boolean(verdict)
+const checked = true
 const unverified = []
 if (issues.length) {
   phase('Revise')
@@ -74,7 +79,7 @@ if (issues.length) {
   }
   const second = await research('check_memo', { title, claims })
   const again = await verify(second.issues, 2)
-  checked = checked && Boolean(again)
+  if (!again) throw new Error('修改稿核验失败，未交付未经核验的草稿')
   const failing = second.issues.concat((again && again.issues) || [])
   const drop = new Set(failing.map((x) => x.claim).filter((c) => Number.isInteger(c)))
   claims.forEach((c, i) => { if (drop.has(i)) unverified.push(String(c.text || '').slice(0, 300)) })

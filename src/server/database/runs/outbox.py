@@ -1860,6 +1860,21 @@ async def requeue_job_with_key(
             return row["status"] if row else None
 
 
+async def retry_empty_report(job_id: str, attempts: int, run_id: str) -> bool:
+    """Rotate the request key only for a fenced, settled, empty notification."""
+    async with pool.get_db_connection() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                """
+                UPDATE hook_outbox
+                SET payload = (payload - 'dispatched_run_id') || jsonb_build_object('retry_after_run', %s::text)
+                WHERE hook_outbox_id = %s AND status = 'claimed' AND attempts = %s
+                  AND payload->>'dispatched_run_id' = %s AND NOT (payload ? 'retry_after_run')
+                """, (run_id, job_id, attempts, run_id),
+            )
+            return cur.rowcount == 1
+
+
 async def merge_job_payload(
     job_id: str, patch: Dict[str, Any], *, remove: Optional[List[str]] = None, conn=None
 ) -> bool:

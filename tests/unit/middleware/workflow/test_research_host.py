@@ -391,3 +391,44 @@ async def test_scope_names_the_peers_without_a_sandbox_command() -> None:
     scope = {**SCOPE, "spec": {**SCOPE["spec"], "peers": ["789019"]}}
     assert await _run(backend, "scope", scope=scope) == {"peers": ["0000789019"]}
     assert backend.commands == []
+
+
+@pytest.mark.parametrize("count", [12, 13, 17, 25])
+def test_research_sources_survive_cleaning(count):
+    from ptc_agent.agent.middleware.background_subagent.workflow.research_host import _clean_judgments
+    refs = [f"evidence-{i}" for i in range(count)]
+    assert _clean_judgments([{"reason": "test", "sources": refs}])[0]["sources"] == refs
+
+
+@pytest.mark.asyncio
+async def test_isolated_review_check_preserves_every_citation(tmp_path):
+    from src.company_research.check import run_check
+    ids = [f"source-{i}" for i in range(17)]
+    refs = [dict(source_id=k, metric="net_income", value=(i + 1) * 1e8, end="2024-12-31") for i,k in enumerate(ids)]
+    (tmp_path / "observations.json").write_text(json.dumps(refs))
+    backend = ExecBackend()
+    await _run(backend, "check", opts={"unit": "reviews2", "judgments": {"reviews": [
+        {"base_id": "J5", "verdict": "mixed", "reason": "净利润17亿美元", "proposed_statement": "净利润999亿美元", "sources": ids}
+    ]}})
+    assert list(backend.writes) == ["research/t-1/analysis/stages/check-reviews2.json"]
+    report = run_check(tmp_path, json.loads(next(iter(backend.writes.values()))))
+    assert [r["field"] for r in report["judgments"]["reviews"]["issues"]] == ["proposed_statement"]
+    assert report["numbers"] == {"checked": 2, "matched": 1}
+
+
+@pytest.mark.asyncio
+async def test_repair_only_imports_a_sealed_stage():
+    import hashlib
+
+    path = "research/base/analysis/stages/done-business.json"
+    stage = json.dumps({"items": [{"sources": ["a"]}], "q": {"removed": []}})
+    receipt = json.dumps({"stage_hashes": {"done-business": hashlib.sha256(stage.encode()).hexdigest()}})
+    backend = ReadBackend({
+        path: stage,
+        "research/base/quality.json": receipt,
+        "research/base/manifest.json": json.dumps({"quality.json": hashlib.sha256(receipt.encode()).hexdigest()}),
+    })
+    args = {"scope": {**SCOPE, "repair_thread_id": "base"}, "opts": {"key": "done-business"}}
+    assert (await _run(backend, "stage", **args))["data"] == json.loads(stage)
+    backend.files[path] = stage.replace('"a"', '"b"')
+    assert (await _run(backend, "stage", **args))["data"] is None

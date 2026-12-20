@@ -57,6 +57,9 @@ def memo_brief(root: Path) -> dict:
     analysis = _load(root / "analysis.json")
     if not isinstance(analysis, dict):
         raise ValueError("This research has no delivered report yet")
+    validation = _load(root / "validation.json") or {}
+    if validation.get("state") in ("invalid", "blocked") or validation.get("errors"):
+        raise ValueError("Research validation failed")
     out = []
     common = root / "briefs" / "common.md"
     if common.is_file():
@@ -64,7 +67,7 @@ def memo_brief(root: Path) -> dict:
     out += ["# 已交付报告的内容（已通过程序和核对员检查）", ""]
     count = 0
     for section, claims in analysis.items():
-        if not isinstance(claims, list) or not claims:
+        if section in ("dropped", "missing_sections") or not isinstance(claims, list) or not claims:
             continue
         out.append(f"## {SECTION_NAMES.get(section, section)}")
         for claim in claims:
@@ -76,6 +79,8 @@ def memo_brief(root: Path) -> dict:
     if judgments:
         out += ["## 核心判断", ""]
         for item in judgments:
+            if not item.get("sources"):
+                continue
             statement = item.get("proposed_statement") or item.get("statement")
             verdict = f"（复核：{item['verdict']}）" if item.get("verdict") else ""
             out.append(f"- {item.get('id')}：{statement}{verdict}  〔来源：{', '.join(item.get('sources') or [])}〕")
@@ -87,7 +92,34 @@ def memo_brief(root: Path) -> dict:
         out.append("")
     text = "\n".join(out)[:BRIEF_CHARS] + "\n"
     (memo_dir(root) / "brief.md").write_text(text, encoding="utf-8")
-    return {"claims": count, "judgments": len(judgments), "chars": len(text)}
+    existing = folder_meta(root)
+    return {"claims": count, "judgments": len(judgments), "chars": len(text), "reusable": bool(existing and existing.get("checked"))}
+
+
+def folder_meta(root):
+    path = root / "memo" / "memo.json"
+    entries = _load(root / "manifest.json", {}) or {}
+    if not path.is_file() or entries.get("memo/memo.json") != hashlib.sha256(path.read_bytes()).hexdigest():
+        return None
+    meta = _load(path)
+    if not entries.get("analysis.json") or meta.get("analysis_sha256") != entries["analysis.json"]:
+        return None
+    if hashlib.sha256((root / "analysis.json").read_bytes()).hexdigest() != entries["analysis.json"]:
+        raise ValueError("Research changed after sealing")
+    return meta
+
+
+def convert_memo(root, fmt):
+    meta = folder_meta(root)
+    if fmt not in FORMATS or not meta or not meta.get("checked"):
+        raise ValueError("No verified memo to convert")
+    target = root / "memo" / f"memo.{fmt}"
+    if not target.exists():
+        (write_docx if fmt == "docx" else write_pdf)(meta, target)
+        seal_memo(root)
+    elif hashlib.sha256(target.read_bytes()).hexdigest() != _load(root / "manifest.json").get(f"memo/memo.{fmt}"):
+        raise ValueError("Memo changed after sealing")
+    return {"file": f"memo/memo.{fmt}", "title": meta["title"], "checked": True, "converted": True}
 
 
 def _draft(root: Path) -> dict:
@@ -155,10 +187,13 @@ def render_memo(root: Path, fmt: str) -> dict:
             else "核对员没能完成核对，本备忘录只经过程序检查，请谨慎使用。"
         ),
     ]
+    pending = (_load(root / "quality.json") or {}).get("pending")
+    if pending:
+        check_note.insert(0, "部分交付，待核实：" + "、".join(pending))
     if notes.get("first_issues"):
         check_note.append(f"初稿发现 {notes['first_issues']} 处问题，修改后复核。")
     if unverified:
-        check_note.append(f"有 {len(unverified)} 句修改后仍未通过核对，已从正文删去：" + "；".join(unverified))
+        check_note.append(f"有 {len(unverified)} 句修改后仍未通过核对，已从正文删去。")
     meta = {
         "title": title,
         "company": company,
@@ -172,6 +207,7 @@ def render_memo(root: Path, fmt: str) -> dict:
         "unverified": unverified,
         "numbers": {"matched": matched, "checked": total},
         "format": fmt,
+        "analysis_sha256": (_load(root / "manifest.json") or {}).get("analysis.json"),
     }
     (folder / "memo.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
     md = [f"# {title}", "", f"研究截止日 {meta['as_of']} · 生成于 {meta['date']}", ""]
@@ -182,9 +218,9 @@ def render_memo(root: Path, fmt: str) -> dict:
     target = folder / f"memo.{fmt}"
     (write_docx if fmt == "docx" else write_pdf)(meta, target)
     for other in FORMATS:
-        # One memo at a time: an older memo in the other format would not match this text.
-        if other != fmt and (folder / f"memo.{other}").exists():
-            (folder / f"memo.{other}").unlink()
+        alternative = folder / f"memo.{other}"
+        if other != fmt and alternative.exists():
+            (write_docx if other == "docx" else write_pdf)(meta, alternative)
     sealed = seal_memo(root)
     return {
         "file": f"memo/memo.{fmt}",

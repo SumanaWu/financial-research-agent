@@ -37,6 +37,7 @@ export async function createThreadWithTitle(opts: {
   companyResearchIdentity?: string;
   /** A prior research thread this one reviews as its base version. */
   companyResearchBase?: string;
+  companyResearchRepair?: string;
   /** The thread's title, in place of one generated from `firstQuery`. */
   title?: string;
   platform?: string | null;
@@ -58,6 +59,7 @@ export async function createThreadWithTitle(opts: {
   const body: Record<string, unknown> = { first_query: firstQuery };
   if (opts.companyResearch) body.company_research = opts.companyResearch;
   if (opts.companyResearchIdentity) body.company_research_identity = opts.companyResearchIdentity;
+  if (opts.companyResearchRepair) body.company_research_repair = opts.companyResearchRepair;
   if (opts.companyResearchBase) body.company_research_base = opts.companyResearchBase;
   if (title) body.title = title;
   if (workspaceId) body.workspace_id = workspaceId;

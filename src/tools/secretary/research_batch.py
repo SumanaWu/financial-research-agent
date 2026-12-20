@@ -6,8 +6,7 @@ table, the user approves the batch once on the hand-off card (or has approved
 hand-offs in advance), and each company becomes its own research thread in the
 workspace named for it (or the batch's default workspace), started through
 the ordinary hand-off. At most ``MAX_RUNNING`` run at once; the rest wait in
-the batch and start as earlier ones finish, which the Chief of Staff drives by
-calling ``status`` when an analyst reports back. A failed company only marks
+the batch and start as earlier ones finish, which the scheduler checks every 30 seconds. A failed company only marks
 its own row.
 
 ``summary`` builds the comparison table from each delivered research's own
@@ -20,6 +19,7 @@ The batch lives in Redis for 30 days under the user's id.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -120,12 +120,12 @@ async def _row_state(row: dict, user_id: str) -> str:
         logger.info(f"Batch row {row.get('ticker')} not readable yet: {e}")
         return row.get("state") or "running"
     progress = result.get("progress") or {}
-    if progress.get("status") == "interrupted":
+    if progress.get("status") in ("interrupted", "failed"):
         return "failed"
     return result.get("state") or "running"
 
 
-async def advance(batch: dict, user_id: str, start_row) -> dict:
+async def advance(batch: dict, user_id: str, start_row, *, lock=None) -> dict:
     """Refresh the running rows, then start waiting rows while there is room."""
     for row in batch["rows"]:
         if row.get("thread_id") and row.get("state") not in DONE:
@@ -136,12 +136,16 @@ async def advance(batch: dict, user_id: str, start_row) -> dict:
             break
         if row.get("state") != "queued":
             continue
+        if lock and not await lock.owned():
+            break
         thread_id, problem = await start_row(row)
         if thread_id:
             row.update(thread_id=thread_id, state="running")
             running += 1
         else:
             row.update(state="dispatch_failed", error=str(problem)[:300])
+        if lock and await lock.owned():
+            await save_batch(user_id, batch)
     return batch
 
 
@@ -160,7 +164,7 @@ def overview(batch: dict) -> dict:
         "next": (
             'All companies are done: call research_batch(action="summary") for the program\'s table.'
             if finished
-            else f"At most {MAX_RUNNING} run at once; call research_batch(action=\"status\") when an analyst reports back to start the next."
+            else f"At most {MAX_RUNNING} run at once; call research_batch(action=\"status\") to read progress. Queued companies start automatically."
         ),
     }
 
@@ -180,7 +184,7 @@ async def summary_table(batch: dict, user_id: str) -> list[dict]:
     table = []
     for row in batch["rows"]:
         line = {"ticker": row["ticker"], "company": row["title"], "state": row["state"], "thread_id": row.get("thread_id")}
-        if row.get("thread_id") and row["state"] not in ("failed", "dispatch_failed"):
+        if row.get("thread_id") and row["state"] == "partial":
             try:
                 result = await research_result(row["thread_id"], user_id)
             except Exception as e:  # noqa: BLE001 - one unreadable research marks its own row
@@ -217,19 +221,38 @@ def check_summary(text: str, table: list[dict]) -> list[str]:
     """Numbers in the written summary that are not in the program's table."""
     from src.company_research.check import matches, text_numbers
 
-    values: list[float] = []
-    for line in table:
-        for key, value in line.items():
-            if isinstance(value, (int, float)) and not isinstance(value, bool):
-                values.append(float(value))
-                if key.endswith("_yi"):
-                    values.append(float(value) * 1e8)
-                if key.endswith("_pct"):
-                    values.append(float(value) / 100)
     problems = []
-    for number in text_numbers(text or ""):
-        if not values or not matches(number, values):
-            problems.append(f"「{number['text']}」不在汇总表里")
+    valid = [r for r in table if not r.get("error") and r.get("state", "partial") == "partial"]
+    metrics = {"收入同比": "revenue_growth_pct", "收入增长": "revenue_growth_pct", "毛利率": "gross_margin_pct",
+               "营业利润率": "operating_margin_pct", "净利润": "net_income_yi", "自由现金流": "free_cashflow_yi",
+               "收入": "revenue_yi", "营收": "revenue_yi", "市盈率": "pe", "EV/EBITDA": "ev_ebitda"}
+    for sentence in re.split(r"[。；;\n]", text or ""):
+        rows = valid if len(valid) == 1 else []
+        for clause in re.split(r"[,，](?!\d{3})", sentence):
+            named = [row for row in table if any(re.search(r"(?<![A-Za-z0-9])" + re.escape(name) + r"(?![A-Za-z0-9])", clause, re.I)
+                     for name in (row.get("ticker"), row.get("company")) if name)]
+            if named:
+                rows = [r for r in named if r in valid]
+            metric = next((k for label, k in metrics.items() if label in clause), None)
+            for number in text_numbers(clause):
+                values = []
+                if len(rows) == 1:
+                    row = rows[0]
+                    years = re.findall(r"(?:19|20)\d{2}年", clause)
+                    if years and row.get("period") and str(row["period"])[:4] != years[-1][:4]:
+                        problems.append(f"「{number['text']}」期间不符")
+                        continue
+                    for key, value in row.items():
+                        if metric and metric != key or not isinstance(value, (int, float)):
+                            continue
+                        if key.endswith("_yi") and number["kind"] == "amount":
+                            values.append(value * 1e8)
+                        elif key.endswith("_pct") and number["kind"] == "ratio":
+                            values.append(value / 100)
+                        elif key in ("pe", "ev_ebitda") and number["kind"] == "multiple":
+                            values.append(value)
+                if not matches(number, values):
+                    problems.append(f"「{number['text']}」未能匹配唯一公司、期间、指标和单位")
     return problems
 
 
@@ -251,7 +274,7 @@ async def research_batch(
     """Research a watchlist: one SEC company research per company, run by the program.
 
     Args:
-        action: "start" a batch, "status" to refresh it and start waiting companies,
+        action: "start" a batch, "status" to read progress,
             "summary" for the program's comparison table once all are done, or
             "check" to test your written summary's numbers against that table.
         companies: For "start": tickers or CIKs, 1 to 16.
@@ -284,12 +307,8 @@ async def research_batch(
     if batch is None:
         return error_command("No such batch (or it expired after 30 days). Pass the batch_id research_batch start returned.", tool_call_id)
     if action == "status":
-        batch = await advance(batch, user_id, _starter(config, tool_call_id, batch))
-        await save_batch(user_id, batch)
         return success_command(overview(batch), tool_call_id)
     if action in ("summary", "check"):
-        batch = await advance(batch, user_id, _starter(config, tool_call_id, batch))
-        await save_batch(user_id, batch)
         table = await summary_table(batch, user_id)
         if action == "summary":
             return success_command(
@@ -322,7 +341,7 @@ def _starter(config: RunnableConfig, tool_call_id: str, batch: dict):
         try:
             command = await dispatch(
                 _task(row, batch), config, row["workspace_id"], None, True, tool_call_id,
-                preapproved=True, company_research=scope,
+                preapproved=True, company_research=scope, batch_request=row["request_key"],
             )
         except Exception as e:  # noqa: BLE001 - one company's failure marks its row only
             return None, str(e)
@@ -403,9 +422,58 @@ async def _start(config, state, user_id, tool_call_id, *, companies, as_of, star
         "rows": rows,
         "unknown": unknown,
     }
-    batch = await advance(batch, user_id, _starter(config, tool_call_id, batch))
-    try:
-        await save_batch(user_id, batch)
-    except RuntimeError as e:
-        return error_command(f"{e}; the started companies run, but the rest cannot wait in a batch.", tool_call_id)
+    batch["origin"] = {key: config["configurable"].get(key) for key in ("thread_id", "workspace_id")}
+    for row in rows:
+        row["request_key"] = str(uuid.uuid4())
+    client = await _redis()
+    if client is None:
+        return error_command("Batch research needs Redis", tool_call_id)
+    async with client.pipeline(transaction=True) as pipeline:
+        pipeline.set(_key(user_id, batch["batch_id"]), json.dumps(batch, ensure_ascii=False), ex=TTL_S)
+        pipeline.sadd(ACTIVE, json.dumps([str(user_id), batch["batch_id"]]))
+        await pipeline.execute()
+    batch = await pump(client, user_id, batch["batch_id"]) or batch
     return success_command(overview(batch), tool_call_id)
+
+ACTIVE = "research_batch:active"
+batch_completed = asyncio.Event()
+
+
+async def pump(client, user_id, batch_id):
+    """Serialize dispatcher work across workers. Polling the UI never starts jobs."""
+    lock = client.lock(_key(user_id, batch_id) + ":lock", timeout=600, blocking=False)
+    if not await lock.acquire():
+        return None
+    try:
+        batch = await load_batch(user_id, batch_id)
+        if batch:
+            config = {"configurable": {**batch["origin"], "user_id": user_id}}
+            await advance(batch, user_id, _starter(config, batch_id, batch), lock=lock)
+            if not await lock.owned():
+                return None
+            await save_batch(user_id, batch)
+        if not batch or overview(batch)["finished"]:
+            await client.srem(ACTIVE, json.dumps([str(user_id), batch_id]))
+        return batch
+    finally:
+        if await lock.owned():
+            await lock.release()
+
+
+async def reconcile_batches():
+    while True:
+        try:
+            client = await _redis()
+            if client is not None:
+                for member in await client.smembers(ACTIVE):
+                    try:
+                        await pump(client, *json.loads(member))
+                    except Exception:
+                        logger.exception("Batch reconciliation failed")
+        except Exception:
+            logger.warning("Research batch queue unavailable", exc_info=True)
+        try:
+            await asyncio.wait_for(batch_completed.wait(), timeout=30)
+        except TimeoutError:
+            pass
+        batch_completed.clear()

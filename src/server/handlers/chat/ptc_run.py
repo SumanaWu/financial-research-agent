@@ -492,6 +492,7 @@ async def astream_ptc_workflow(
                 research_scope = {
                     "spec": research_spec,
                     "identity": research_meta.get("company_research_identity"),
+                    "repair_thread_id": research_meta.get("company_research_repair"),
                     "base_thread_id": research_meta.get("company_research_base"),
                     "version": research_meta.get("company_research_version") or 1,
                     "base_judgments": [],
@@ -512,7 +513,18 @@ async def astream_ptc_workflow(
                         None,
                     ),
                 }
-                if research_scope["base_thread_id"]:
+                source = getattr(request, "report_source", None)
+                manual = any(getattr(ctx, "type", None) == "company_research" and getattr(ctx, "action", None) == "report"
+                             for ctx in (request.additional_context or []))
+                if manual or (getattr(source, "subagent_type", None) == "workflow" and not source.failed):
+                    from src.server.services.company_research import delivery_message, research_result
+
+                    delivery = await research_result(thread_id, user_id, fresh=True)
+                    if manual or (delivery.get("progress") or {}).get("run_id") == source.task_id:
+                        research_scope["delivery_message"] = delivery_message(delivery)
+                if "company_research_base_judgments" in research_meta:
+                    research_scope["base_judgments"] = research_meta["company_research_base_judgments"]
+                elif research_scope["base_thread_id"]:
                     # The base version's confirmed judgments are what this review re-tests.
                     base_thread = await get_thread_by_id(research_scope["base_thread_id"])
                     base_meta = (base_thread or {}).get("metadata") or {}

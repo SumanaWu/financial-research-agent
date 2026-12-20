@@ -1,3 +1,5 @@
+import { useServedHtml } from './viewers/html/useServedHtml';
+import { exportServedPdf } from './viewers/html/useHtmlActions';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -31,6 +33,7 @@ import {
   type ResearchState,
   type ResearchStepName,
 } from '../utils/api/companyResearch';
+import { createThreadWithTitle } from '../utils/api/threads';
 import { triggerFileDownload } from '../utils/api/files';
 import { usePreferences } from '@/hooks/usePreferences';
 import { useUpdatePreferences } from '@/hooks/useUpdatePreferences';
@@ -94,7 +97,7 @@ function Stepper({ data }: { data: ResearchDelivery }) {
         );
       })}
       <li className="col-span-2 flex items-center gap-2 rounded-lg border border-dashed border-(--color-border-subtle) px-2.5 py-2 sm:col-span-1" data-status={awaiting ? 'waiting' : 'done'}>
-        <span className={cn('flex size-5 shrink-0 items-center justify-center rounded-full text-[10px]', awaiting ? 'bg-(--color-warning-soft) text-(--color-warning)' : 'bg-(--color-bg-tag) text-(--color-text-quaternary)')}>5</span>
+        <span className={cn('flex size-5 shrink-0 items-center justify-center rounded-full text-[10px]', awaiting ? 'bg-(--color-warning-soft) text-(--color-warning)' : 'bg-(--color-bg-tag) text-(--color-text-quaternary)')}>{awaiting ? '!' : <Check className="size-3" aria-hidden />}</span>
         <span className="min-w-0">
           <span className="block truncate text-xs font-medium text-(--color-text-primary)">{t('companyResearch.step.confirm')}</span>
           <span className="block text-[11px] text-(--color-text-tertiary)">{awaiting ? t('companyResearch.stepStatus.yours') : t('companyResearch.stepStatus.none')}</span>
@@ -263,6 +266,15 @@ function Comparison({ comparison }: { comparison: ResearchComparison }) {
   );
 }
 
+function ReportPdf({ workspaceId, path }: { workspaceId: string; path: string }) {
+  const { t } = useTranslation();
+  const served = useServedHtml(workspaceId, path, { kind: 'owner' });
+  return <DropdownMenuItem disabled={!served.plainUrl} onSelect={() => {
+    if (served.plainUrl) void exportServedPdf({ filePath: path, servedUrl: served.plainUrl, openUrl: served.openUrl,
+      pageNumbers: true, printHint: t('filePanel.pdfPrintHint'), generatingHint: t('filePanel.pdfGenerating') });
+  }}>{t('companyResearch.fullPdf')}</DropdownMenuItem>;
+}
+
 function JudgmentCard({ item, decision, busy, onDecide }: { item: JudgmentItem; decision?: Decision; busy: boolean; onDecide: (d: Decision | null) => void }) {
   const { t } = useTranslation();
   const review = item.kind === 'review';
@@ -274,14 +286,15 @@ function JudgmentCard({ item, decision, busy, onDecide }: { item: JudgmentItem; 
         {review && item.verdict && <span className={cn('rounded-full border px-2 py-0.5', VERDICT_TONE[item.verdict])}>{t(`companyResearch.verdict.${item.verdict}`)}</span>}
         {!review && <span className="rounded-full bg-(--color-info-soft) px-2 py-0.5 text-(--color-info)">{t('companyResearch.judgment.new')}</span>}
       </div>
-      <p className={cn('text-sm text-(--color-text-primary)', changed && 'text-(--color-text-tertiary) line-through')}>{item.statement}</p>
+      {changed ? <details className="mt-2 text-sm text-(--color-text-secondary)"><summary className="cursor-pointer">{t('companyResearch.original')}</summary>{item.statement}</details>
+        : <p className="text-sm text-(--color-text-primary)">{item.statement}</p>}
       {changed && <p className="mt-1 text-sm text-(--color-text-primary)">{item.proposed_statement}</p>}
       {item.reason && <p className="mt-1.5 text-xs text-(--color-text-secondary)">{item.reason}</p>}
       <div className="mt-2.5 flex items-center gap-2">
-        <Button size="sm" variant={decision === 'adopted' ? 'default' : 'outline'} className="h-7 gap-1 px-2.5 text-xs" disabled={busy} aria-pressed={decision === 'adopted'} onClick={() => onDecide(decision === 'adopted' ? null : 'adopted')}>
+        <Button size="sm" variant={decision === 'adopted' ? 'default' : 'outline'} className="min-h-9 gap-1 px-2.5 text-xs" disabled={busy || (review && !item.sources.length)} aria-pressed={decision === 'adopted'} onClick={() => onDecide(decision === 'adopted' ? null : 'adopted')}>
           <Check className="size-3" aria-hidden />{t('companyResearch.judgment.adopt')}
         </Button>
-        <Button size="sm" variant={decision === 'rejected' ? 'secondary' : 'ghost'} className="h-7 gap-1 px-2.5 text-xs" disabled={busy} aria-pressed={decision === 'rejected'} onClick={() => onDecide(decision === 'rejected' ? null : 'rejected')}>
+        <Button size="sm" variant={decision === 'rejected' ? 'secondary' : 'ghost'} className="min-h-9 gap-1 px-2.5 text-xs" disabled={busy} aria-pressed={decision === 'rejected'} onClick={() => onDecide(decision === 'rejected' ? null : 'rejected')}>
           <X className="size-3" aria-hidden />{t(review ? 'companyResearch.judgment.keepOld' : 'companyResearch.judgment.reject')}
         </Button>
       </div>
@@ -295,18 +308,23 @@ function Judgments({ threadId, judgments }: { threadId: string; judgments: Resea
   const mutation = useMutation({
     mutationFn: (decisions: Record<string, Decision | null>) => decideJudgments(threadId, decisions),
     onSuccess: updated => {
+      void client.invalidateQueries({ queryKey: queryKeys.companyResearch.timeline(threadId) });
       client.setQueryData<ResearchDelivery | null>(queryKeys.companyResearch.detail(threadId), old => old && old.judgments
         ? { ...old, judgments: { ...old.judgments, decisions: updated.decisions, confirmed: updated.confirmed } }
         : old);
     },
   });
   const undecided = judgments.items.filter(item => !judgments.decisions[item.id]);
+  const eligible = undecided.filter(item => item.kind === 'new' || item.sources.length);
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-(--color-text-secondary)">{undecided.length ? t('companyResearch.judgment.pending', { count: undecided.length }) : t('companyResearch.judgment.allDecided', { count: judgments.confirmed.length })}</p>
-        {undecided.length > 1 && (
-          <Button size="sm" variant="outline" className="h-7 text-xs" disabled={mutation.isPending} onClick={() => mutation.mutate(Object.fromEntries(undecided.map(item => [item.id, 'adopted' as const])))}>
+        {mutation.isError && <p role="alert">{t('companyResearch.decisionError')}</p>}
+        {eligible.length < undecided.length && <span className="text-xs">{t('companyResearch.skipped', { count: undecided.length - eligible.length })}</span>}
+        {eligible.length > 0 && undecided.length > 1 && (
+          <Button size="sm" variant="outline" className="h-7 text-xs" disabled={mutation.isPending} onClick={() => mutation.mutate(Object.fromEntries(eligible.map(item => [item.id, 'adopted' as const])))}>
             {t('companyResearch.judgment.adoptAll')}
           </Button>
         )}
@@ -385,7 +403,7 @@ function VersionMenu({ threadId, current }: { threadId: string; current?: number
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button type="button" className="inline-flex items-center gap-1 rounded-full bg-(--color-bg-tag) px-2 py-0.5 text-xs text-(--color-text-secondary) hover:text-(--color-text-primary)">
+        <button type="button" className="inline-flex min-h-9 items-center gap-1 rounded-full bg-(--color-bg-tag) px-2 py-0.5 text-xs text-(--color-text-secondary) hover:text-(--color-text-primary)">
           <History className="size-3" aria-hidden />v{current ?? 1}<ChevronDown className="size-3" aria-hidden />
         </button>
       </DropdownMenuTrigger>
@@ -414,6 +432,7 @@ function Quality({ quality, run }: { quality: ResearchQuality; run?: ResearchRun
   const notes = [...quality.removed.map(n => ({ ...n, kind: 'removed' })), ...quality.dropped.map(n => ({ ...n, kind: 'dropped' }))];
   return (
     <div className="space-y-3 text-sm" data-testid="research-quality">
+      {quality.schedule?.map(row => <p key={row.section}>{section(row.section)} · {row.role} · {row.reason}</p>)}
       <div className="grid grid-cols-2 gap-2 @md:grid-cols-4">
         {tiles.map(([key, value]) => (
           <div key={key} className="rounded-md border border-(--color-border-subtle) px-3 py-2">
@@ -477,8 +496,17 @@ function TabButton({ active, onClick, children }: { active: boolean; onClick: ()
   );
 }
 
-export default function CompanyResearchResult({ threadId, workspaceId, onOpenFile, onResume, onMemo }: { threadId: string; workspaceId: string; onOpenFile?: (path: string) => void; onResume?: (message: string) => void; onMemo?: (message: string, format: 'docx' | 'pdf') => void }) {
+export default function CompanyResearchResult({ threadId, workspaceId, onOpenFile, onReport, onResume, onMemo }: { threadId: string; workspaceId: string; onOpenFile?: (path: string) => void; onReport?: (message: string) => void; onResume?: (message: string) => void; onMemo?: (message: string, format: 'docx' | 'pdf') => void }) {
   const { t } = useTranslation();
+  const navigate = useNavigate();
+  const repair = useMutation({
+    mutationFn: (data: ResearchDelivery) => createThreadWithTitle({
+      workspaceId, companyResearchRepair: threadId, firstQuery: '',
+      companyResearch: { ...data.spec, focus: data.spec.focus ?? '' },
+      title: `${data.company ?? data.spec.cik} · ${data.spec.as_of} · ${t('companyResearch.repair')}`,
+    }),
+    onSuccess: thread => navigate(`/chat/t/${thread.thread_id}`, { state: { workspaceId, skills: ['company-research'], initialMessage: t('companyResearch.repair') } }),
+  });
   const [feedback, setFeedback] = useState<{ threadId: string; status: 'checking' | 'done' | 'error' } | null>(null);
   const [tab, setTab] = useState<Tab>('overview');
   const [reviewing, setReviewing] = useState(false);
@@ -531,14 +559,16 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
   const has = (name: string) => files.includes(name);
   const download = (name: string) => { void triggerFileDownload(workspaceId, `${data.root}/${name}`); };
   const openReport = () => (onOpenFile ? onOpenFile(`${data.root}/report.html`) : download('report.html'));
+  const delivered = data.state === 'partial' && (!data.progress || data.progress.status === 'completed');
+  const pending = data.quality?.pending ?? [];
   const tabs: Tab[] = ['overview'];
   if (data.quality) tabs.push('quality');
   if (data.peers?.companies.length) tabs.push('peers');
   if (data.comparison) tabs.push('changes');
-  if (data.judgments?.items.length) tabs.push('judgments');
-  if (files.length || data.memos?.length) tabs.push('files');
+  if (delivered && data.judgments?.items.length) tabs.push('judgments');
+  if (delivered && (files.length || data.memos?.length)) tabs.push('files');
   const activeTab = tabs.includes(tab) ? tab : 'overview';
-  const delivered = data.state === 'partial' || data.state === 'blocked' || data.state === 'invalid';
+
   const failed = data.state === 'failed' || data.progress?.status === 'failed' || data.progress?.status === 'interrupted';
   const title = data.company ?? `CIK ${data.spec.cik}`;
 
@@ -549,28 +579,30 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="truncate text-base font-semibold text-(--color-text-primary)">{title}</h3>
             <VersionMenu threadId={threadId} current={data.version} />
-            <span className={cn('rounded-full px-2 py-0.5 text-xs font-medium', STATE_TONE[data.state])} data-testid="research-state">{t(`companyResearch.${data.state}`)}</span>
+            <span className={cn('rounded-full px-2 py-0.5 text-xs font-medium', STATE_TONE[data.state])} data-testid="research-state">{pending.length && delivered ? t('companyResearch.partialLabel') : t(`companyResearch.${data.state}`)}</span>
           </div>
           <p className="mt-0.5 text-xs text-(--color-text-tertiary)">
             {data.spec.start
               ? t('companyResearch.range', { start: data.spec.start, end: data.spec.as_of })
               : t('companyResearch.asOf', { date: data.spec.as_of })} · CIK {data.spec.cik}
-            {data.base_thread_id ? ` · ${t('companyResearch.reviewOf', { version: Math.max(1, (data.version ?? 2) - 1) })}` : ''}
+            {data.base_thread_id && data.comparison?.base_as_of ? ` · ${t('companyResearch.baseDate', { date: data.comparison.base_as_of })}` : ''}
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          {has('report.html') && (
+        <div className="flex flex-wrap items-center gap-2">
+          {delivered && has('report.html') && (
             <Button size="sm" className="h-8 gap-1.5 text-xs" onClick={openReport}><FileText className="size-3.5" aria-hidden />{t('companyResearch.openReport')}</Button>
           )}
-          {has('research.xlsx') && (
+          {delivered && has('research.xlsx') && (
             <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs" onClick={() => download('research.xlsx')}><Download className="size-3.5" aria-hidden />{t('companyResearch.downloadExcel')}</Button>
           )}
+          {delivered && <Button size="sm" variant="outline" onClick={() => setReviewing(true)}>{t('companyResearch.startReview')}</Button>}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button type="button" className="tap-target inline-flex size-8 items-center justify-center rounded-md text-(--color-text-secondary) hover:bg-(--color-bg-hover) hover:text-(--color-text-primary) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={t('companyResearch.more')}><MoreHorizontal className="size-4" aria-hidden /></button>
+              <button type="button" className="tap-target inline-flex min-h-9 gap-1 px-2 text-sm items-center justify-center rounded-md text-(--color-text-secondary) hover:bg-(--color-bg-hover) hover:text-(--color-text-primary) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={t('companyResearch.more')}>{delivered && t('companyResearch.export')}<MoreHorizontal className="size-4" aria-hidden /></button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem disabled={query.isFetching} onSelect={() => { void recheck(); }}><RefreshCw className="size-3.5" aria-hidden />{t('companyResearch.refresh')}</DropdownMenuItem>
+              {delivered && onReport && <DropdownMenuItem onSelect={() => onReport(t('companyResearch.reportOnly'))}>{t('companyResearch.reportOnly')}</DropdownMenuItem>}
               {delivered && <DropdownMenuSeparator />}
               {delivered && <DropdownMenuItem onSelect={() => { void checkUpdates(); }}><Bell className="size-3.5" aria-hidden />{t('companyResearch.updates.check')}</DropdownMenuItem>}
               {delivered && (
@@ -578,7 +610,7 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
                   {t('companyResearch.updates.watch')}
                 </DropdownMenuCheckboxItem>
               )}
-              {delivered && <DropdownMenuItem onSelect={() => setReviewing(true)}><GitCompareArrows className="size-3.5" aria-hidden />{t('companyResearch.startReview')}</DropdownMenuItem>}
+              {delivered && has('report.html') && <ReportPdf workspaceId={workspaceId} path={`${data.root}/report.html`} />}
               {delivered && onMemo && <DropdownMenuSeparator />}
               {delivered && onMemo && (['docx', 'pdf'] as const).map(format => (
                 <DropdownMenuItem key={format} onSelect={() => { onMemo(t('companyResearch.memo.message', { format: format === 'docx' ? 'Word' : 'PDF' }), format); }}>
@@ -591,7 +623,19 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
       </header>
 
       <div className="space-y-4 px-4 py-3">
+        {delivered && data.highlight && <p className="text-sm leading-6 text-(--color-text-primary)">{data.highlight}</p>}
+        {delivered && pending.length > 0 && <button className="w-full rounded-md bg-(--color-warning-soft) p-3 text-left text-sm text-(--color-warning)" onClick={() => setTab('quality')}>
+          {t('companyResearch.partialReview')} · {pending.join('、')}
+        </button>}
+        <div aria-hidden className="flex gap-1">
+          {(data.spec.peers?.length ? PEER_STEPS : STEPS).map(name => <span key={name} className={cn('size-1.5', data.progress?.steps?.[name]?.status === 'done' ? 'bg-(--color-success)' : 'bg-(--color-border-default)')} />)}
+        </div>
+        {delivered && pending.length > 0 && <Button variant="outline" disabled={repair.isPending} onClick={() => repair.mutate(data)}>{t('companyResearch.repair')}</Button>}
+        {repair.isError && <p role="alert">{repair.error.message}</p>}
         <Stepper data={data} />
+        {data.progress?.status === 'running' && data.progress.activity && <p role="status" className="text-xs text-(--color-text-secondary)">
+          {t('companyResearch.finishedCalls', { count: data.progress.activity.finished })} · {data.progress.activity.roles.join(' / ') || t('companyResearch.checking')}
+        </p>}
         {shown && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-(--color-border-subtle) bg-(--color-bg-subtle) px-3 py-2 text-sm text-(--color-text-secondary)" role="status" data-testid="research-updates">
             <span>
@@ -626,7 +670,7 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
           </div>
         )}
         {tabs.length > 1 && (
-          <div role="tablist" className="flex gap-4 border-b border-(--color-border-subtle)">
+          <div role="tablist" className="flex gap-4 overflow-x-auto whitespace-nowrap border-b border-(--color-border-subtle)">
             {tabs.map(name => (
               <TabButton key={name} active={activeTab === name} onClick={() => setTab(name)}>
                 {t(`companyResearch.tab.${name}`)}
@@ -639,7 +683,7 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
           {activeTab === 'overview' && delivered && data.valuation?.price_date && <div className="mb-3"><Valuation valuation={data.valuation} /></div>}
           {activeTab === 'quality' && data.quality && <Quality quality={data.quality} run={data.run} />}
           {activeTab === 'peers' && data.peers && <Peers rows={data.peers.companies} />}
-          {activeTab === 'overview' && (delivered ? <Issues data={data} /> : data.state === 'running' || data.state === 'pending'
+          {activeTab === 'overview' && (delivered || data.state === 'invalid' || data.state === 'blocked' ? <Issues data={data} /> : data.state === 'running' || data.state === 'pending'
             ? <p className="flex items-center gap-2 text-sm text-(--color-text-secondary)"><Loader2 className="size-4 animate-spin" aria-hidden />{t('companyResearch.runningHint')}</p>
             : null)}
           {activeTab === 'changes' && data.comparison && <Comparison comparison={data.comparison} />}
@@ -651,7 +695,7 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
             {status === 'done' ? t('companyResearch.checked') : status === 'error' ? t('companyResearch.checkError') : ''}
             {query.isError && status !== 'error' ? t('companyResearch.checkError') : ''}
           </p>
-          {failed && recheckButton}
+          {(failed || data.state === 'invalid' || data.state === 'blocked') && recheckButton}
           {delivered && !PRIMARY_FILES.every(has) && recheckButton}
         </div>
       </div>

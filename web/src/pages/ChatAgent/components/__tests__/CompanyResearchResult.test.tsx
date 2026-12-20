@@ -220,3 +220,15 @@ it('asks the server for a fresh deep check only on recheck', async () => {
   await waitFor(() => expect(getResearchDelivery).toHaveBeenCalledTimes(2));
   expect(vi.mocked(getResearchDelivery).mock.calls.map(c => c[1])).toEqual([false, true]);
 });
+
+it.each(['invalid', 'blocked'] as const)('hides files and adoption for %s research even with stale artifacts', async state => {
+  vi.mocked(getResearchDelivery).mockResolvedValue({
+    ...delivery, state, files: ['report.html', 'research.xlsx'],
+    judgments: { items: [{ id: 'J1', kind: 'new', statement: 'Draft', sources: ['a'] }], base_judgments: [], decisions: {}, confirmed: [] },
+  });
+  renderCard({ onOpenFile: vi.fn() });
+  await screen.findByTestId('research-state');
+  expect(screen.queryByRole('button', { name: /companyResearch.openReport/ })).toBeNull();
+  expect(screen.queryByRole('tab', { name: 'companyResearch.tab.files' })).toBeNull();
+  expect(screen.queryByRole('tab', { name: 'companyResearch.tab.judgments' })).toBeNull();
+});

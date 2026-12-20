@@ -7,6 +7,7 @@ claims are removed and recorded) → editor → finalize with the quality record
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -90,7 +91,7 @@ class Host:
             return {"task": opts["task"], "text": f"<brief {opts['task']}>"}
         if action == "check":
             self.checks += 1
-            table = self.program_issues if self.checks == 1 else {}
+            table = self.program_issues if sum(1 for a, o in self.calls if a == "check" and o.get("unit") == opts.get("unit")) == 1 else {}
             return {"sections": {k: {"issues": v} for k, v in table.items()}, "judgments": {}}
         if action == "scope":
             return {"peers": self.prepared.get("peer_ciks", [])}
@@ -118,13 +119,13 @@ async def test_new_research_writes_checks_verifies_edits_and_seals() -> None:
     host = Host(new(), editor={"summary": [{"text": "Summary.", "sources": ["a#business-p1"]}], "drop": [], "judgment_conflicts": []})
     await _run(host)
     actions = [c[0] for c in host.calls if c[0] not in ("brief", "save", "stage")]
-    assert actions == ["scope", "collect", "prepare", "check", "finalize"]
+    assert actions == ["scope", "collect", "prepare", *(["check"] * 5), "finalize"]
     saved = [c[1]["key"] for c in host.calls if c[0] == "save"]
     assert {"draft-business", "done-business", "done-judgments", "editor"} <= set(saved)
     writers = [label for label in host.labels if host.opts[label]["agentType"] in WRITERS]
     assert sorted(writers) == ["Business", "Core judgments", "Financial trends", "Risks"]
     assert sorted(label for label in host.labels if label.startswith("Verify")) == [
-        "Verify Business", "Verify Core judgments", "Verify Financial trends", "Verify Risks",
+        "Verify Business", "Verify Core judgments", "Verify Executive summary", "Verify Financial trends", "Verify Risks",
     ]
     assert "Editor" in host.labels
     result = final(host)
@@ -182,6 +183,7 @@ async def test_editor_drops_repeats_and_flags_judgments() -> None:
     result = final(host)
     assert [c["text"] for c in result["analysis"]["business"]] == ["Business"]
     assert result["analysis"]["focus"] == [{"text": "F", "sources": ["a"]}]
+    assert "judgments" in result["quality"]["unchecked"]
     editor = result["quality"]["editor"]
     assert editor["drop"] == [{"section": "business", "text": "Business two", "reason": "重复"}]
     assert editor["judgment_conflicts"] == [{"id": "J1", "reason": "正文没有支撑"}]
@@ -416,7 +418,7 @@ async def test_a_judgment_without_a_checked_review_stays_as_it_was() -> None:
     class SkipJ2(Host):
         async def agent(self, prompt: str, opts: dict[str, Any]) -> Any:
             result = await super().agent(prompt, opts)
-            if opts["label"].startswith("Review") and isinstance(result, dict):
+            if opts["label"].startswith(("Review", "Revise Review")) and isinstance(result, dict):
                 result["reviews"] = [r for r in result["reviews"] if r["base_id"] != "J2"]
             return result
 
@@ -430,3 +432,92 @@ async def test_a_judgment_without_a_checked_review_stays_as_it_was() -> None:
     assert set(reviews) == {"J1", "J2", "J3"}
     assert reviews["J2"]["verdict"] == "insufficient" and reviews["J2"]["sources"] == []
     assert reviews["J1"]["verdict"] == "weaken"
+
+
+@pytest.mark.asyncio
+async def test_independent_review_checks_use_local_indexes():
+    base = [{"id": f"J{i}", "statement": f"Judgment {i}."} for i in range(1, 6)]
+    issue = [{"claim": 3, "problem": "wrong number"}]
+    host = Host(new(base_thread_id="base", base_judgments=base),
+                verifier_issues={"Review J1 J2 J3 J4": issue}, second_issues={"Review J1 J2 J3 J4": issue})
+    await _run(host)
+    result = final(host)
+    assert result["quality"]["pending_reviews"] == ["J4"]
+    assert next(r for r in result["judgments"]["reviews"] if r["base_id"] == "J5")["verdict"] == "weaken"
+    assert all(len(opts["judgments"].get("reviews", [])) <= 4 for action, opts in host.calls if action == "check")
+
+
+@pytest.mark.asyncio
+async def test_no_verifier_receipt_quarantines_only_the_failed_unit():
+    class BadReply(Host):
+        async def agent(self, prompt, opts):
+            reply = await super().agent(prompt, opts)
+            if opts["label"] == "Verify Business":
+                return {"pass": False, "issues": []}
+            return reply
+
+    host = BadReply(new(reuse={"claims": [{"text": "Old business", "sources": ["a"]}]}))
+    await _run(host)
+    assert host.labels.count("Verify Business") == 2 and "Business" not in host.labels
+    assert "business" not in final(host)["analysis"] and "trends" in final(host)["analysis"]
+
+
+@pytest.mark.asyncio
+async def test_missing_batch_keeps_every_judgment():
+    base = [{"id": f"J{i}", "statement": f"Judgment {i}."} for i in range(1, 6)]
+    host = Host(new(base_thread_id="base", base_judgments=base), fail_labels=("Review J5",))
+    await _run(host)
+    assert final(host)["quality"]["pending_reviews"] == ["J5"]
+    assert len(final(host)["judgments"]["reviews"]) == 5
+
+
+@pytest.mark.asyncio
+async def test_oversized_citation_is_repaired_before_host_validation():
+    class LongId(Host):
+        async def agent(self, prompt, opts):
+            reply = await super().agent(prompt, opts)
+            if opts["label"] == "Core judgments":
+                reply["judgments"][0]["sources"] = ["x" * 201]
+            return reply
+
+    host = LongId(new(), editor={"summary": [], "drop": [], "judgment_conflicts": []})
+    await _run(host)
+    json.dumps(final(host)["quality"])
+    assert "Revise Core judgments" in host.labels
+    assert final(host)["judgments"]["candidates"][0]["sources"] == ["a#mdna-p1"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("accepted", [False, True])
+async def test_editor_cannot_certify_own_correction(accepted):
+    class Correction(Host):
+        async def research(self, action, opts):
+            if action == "check" and opts.get("unit") == "correctionJ1":
+                return {"judgments": {"candidates": {"issues": []}}}
+            return await super().research(action, opts)
+
+    editor = {"summary": [], "drop": [], "judgment_conflicts": [
+        {"id": "J1", "reason": "wrong scope", "replacement": {"statement": "Correct scope", "sources": ["a"]}},
+    ]}
+    failures = {} if accepted else {"Correction J1": [{"claim": 0, "problem": "still wrong"}]}
+    host = Correction(new(), editor=editor, verifier_issues=failures)
+    await _run(host)
+    assert "Verify Correction J1" in host.labels
+    assert final(host)["judgments"]["candidates"] == ([editor["judgment_conflicts"][0]["replacement"]] if accepted else [])
+
+
+@pytest.mark.asyncio
+async def test_review_deduplicates_whole_tables_and_splits_long_inputs():
+    class Tables(Host):
+        async def research(self, action, opts):
+            if action == "brief" and opts["task"].startswith("review-"):
+                return {"text": "[table-a] 表格\nrow one\nrow two\n\n[" + opts["task"] + "] " + "a" * 51000}
+            return await super().research(action, opts)
+
+    base = [{"id": f"J{i}", "statement": "X"} for i in range(1, 5)]
+    host = Tables(new(base_thread_id="base", base_judgments=base))
+    await _run(host)
+    for label in ("Review J1 J2", "Review J3 J4"):
+        assert host.prompts[label].count("row two") == 1
+        assert "见本批上文" in host.prompts[label]
+    assert len(final(host)["judgments"]["reviews"]) == 4

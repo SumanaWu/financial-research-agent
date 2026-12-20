@@ -67,7 +67,7 @@ def test_the_memo_is_laid_out_with_sources_and_a_check_note_and_sealed(tmp_path,
     assert out["sections"] == ["投资要点", "业务与增长", "财务与现金流", "主要风险", "接下来跟踪什么"]
     assert out["numbers"] == {"matched": 2, "checked": 2}
     md = (tmp_path / "memo" / "memo.md").read_text()
-    assert "[1]" in md and "## 核对说明" in md and "去掉的一句" in md and "## 来源" in md
+    assert "[1]" in md and "## 核对说明" in md and "去掉的一句" not in md and "1 句" in md and "## 来源" in md
     data = (tmp_path / "memo" / f"memo.{fmt}").read_bytes()
     assert data[:4] == (b"PK\x03\x04" if fmt == "docx" else b"%PDF")
     manifest = json.loads((tmp_path / "manifest.json").read_text())
@@ -86,3 +86,18 @@ def test_a_memo_needs_a_sealed_research_and_a_known_format(tmp_path):
     write(tmp_path / "memo" / "draft.json", {"title": "t", "claims": _claims()})
     with pytest.raises(ValueError):
         render_memo(tmp_path, "pptx")
+
+
+def test_convert_without_new_draft_keeps_both_files(tmp_path):
+    pytest.importorskip("docx")
+    pytest.importorskip("reportlab")
+    from src.company_research.memo import convert_memo
+    _delivered(tmp_path)
+    write(tmp_path / "memo/draft.json", {"title": "样例", "claims": _claims()})
+    write(tmp_path / "memo/notes.json", {"checked": True})
+    render_memo(tmp_path, "docx")
+    original = (tmp_path / "memo/memo.docx").read_bytes()
+    assert memo_brief(tmp_path)["reusable"]
+    assert convert_memo(tmp_path, "pdf")["converted"]
+    assert (tmp_path / "memo/memo.pdf").read_bytes().startswith(b"%PDF")
+    assert original == (tmp_path / "memo/memo.docx").read_bytes()

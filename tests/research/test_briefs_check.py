@@ -74,7 +74,7 @@ def test_fit_lists_what_does_not_fit():
 def test_text_numbers_read_chinese_amounts_ratios_and_multiples():
     found = text_numbers("收入 3,910.35 亿美元，同比增长 2.0%，净利率下降 1.5 个百分点，市盈率 40.4 倍，亏损负 12 亿")
     values = [(n["kind"], round(n["value"], 6)) for n in found]
-    assert values == [("amount", 391035000000.0), ("ratio", 0.02), ("ratio", 0.015), ("multiple", 40.4), ("amount", -1200000000.0)]
+    assert values == [("amount", 391035000000.0), ("ratio", 0.02), ("ratio", -0.015), ("multiple", 40.4), ("amount", -1200000000.0)]
 
 
 def test_matches_allows_the_rounding_the_text_shows():
@@ -124,7 +124,7 @@ def test_finalize_writes_quality_and_the_report_explains_the_checks(tmp_path):
     result = finalize(tmp_path)
     assert result["quality"]["first_issues"] == 3 and result["quality"]["removed"] == 1
     quality = json.loads((tmp_path / "quality.json").read_text())
-    assert quality["support_rate"] == 1.0 and quality["coverage_rate"] is not None
+    assert quality["support_rate"] is None and quality["coverage_rate"] is not None
     report = (tmp_path / "report.html").read_text()
     assert "执行摘要" in report and "核对说明" in report and "坏句子" in report
 

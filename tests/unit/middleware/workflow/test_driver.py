@@ -1495,3 +1495,13 @@ async def test_other_scripts_may_not_set_a_child_timeout() -> None:
     with pytest.raises(Exception, match="only available to shipped workflows"):
         await driver.run()
     assert dispatcher.calls == []
+
+
+@pytest.mark.asyncio
+async def test_research_reserves_editor_and_final_verification_budget():
+    script = _script("return 1").replace("driver-test", "company-research")
+    driver, *_ = await _make_driver(script, source="builtin")
+    driver._dispatched = driver.spec.caps.max_dispatches_per_run - 4
+    assert await driver.agent("draft", {"agentType": "sec-analyst"}) is None
+    driver._dispatched += 2
+    assert await driver.agent("edit", {"agentType": "research-editor"}) is None

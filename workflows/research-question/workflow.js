@@ -38,13 +38,17 @@ const numbered = () => claims.map((c, i) => `${i}. ${JSON.stringify(c)}`).join('
 const verify = (issues, round) => twice(() => agent(
   `${brief}\n## 任务单\n- 目标：逐句核对下面对追问「${question}」的回答：引用的段落或数值是否真的支撑这句话；有没有超出证据的推断；数字是否与简报一致。程序已经找到的问题列在下面，确认或补充。\n- 交付：{"pass", "issues": [{"claim": <序号>, "problem", "fix"}]}\n- 验收：只核事实和引用，每个问题写出依据\n## 回答（第 ${round} 稿）\n${numbered()}\n## 程序发现的问题\n${JSON.stringify(issues)}\nReturn {"pass": true|false, "issues": [{"claim": 0, "problem": "...", "fix": "..."}]}.`,
   { agentType: 'verifier', label: `Verify answer${round > 1 ? ' (revised)' : ''}`, schema: VERDICT, timeout: TIMEOUT.verify },
-))
+ ).then(receipt => {
+  if (!receipt || !Array.isArray(receipt.issues) || receipt.pass !== (receipt.issues.length === 0)) return null
+  return receipt.issues.every(x => Number.isInteger(x.claim) && x.claim >= 0 && x.claim < claims.length && String(x.problem || '').trim()) ? receipt : null
+}).catch(() => null))
 
 phase('Check')
 const first = await research('check_answer', { qid, claims })
 const verdict = await verify(first.issues, 1)
+if (!verdict) throw new Error('核验回执无效，未交付未经核验的草稿')
 const issues = first.issues.concat(((verdict && verdict.issues) || []).map((v) => ({ claim: v.claim, problem: v.problem, fix: v.fix || '', by: 'verifier' })))
-let checked = Boolean(verdict)
+const checked = true
 const unverified = []
 if (issues.length) {
   phase('Revise')
@@ -55,7 +59,7 @@ if (issues.length) {
   if (revised && Array.isArray(revised.claims)) claims = revised.claims
   const second = await research('check_answer', { qid, claims })
   const again = await verify(second.issues, 2)
-  checked = checked && Boolean(again)
+  if (!again) throw new Error('修改稿核验失败，未交付未经核验的草稿')
   const failing = second.issues.concat((again && again.issues) || [])
   const drop = new Set(failing.map((x) => x.claim).filter((c) => Number.isInteger(c)))
   claims.forEach((c, i) => { if (drop.has(i)) unverified.push(String(c.text || '').slice(0, 300)) })

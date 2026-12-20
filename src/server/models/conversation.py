@@ -269,6 +269,7 @@ class ThreadCreateRequest(BaseModel):
         "server-side thread metadata and handed to the collector directly, "
         "never to the model.",
     )
+    company_research_repair: Optional[str] = None
     company_research_base: Optional[str] = Field(
         None,
         description="A prior research thread in the same workspace this "

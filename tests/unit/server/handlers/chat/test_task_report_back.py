@@ -826,3 +826,27 @@ async def test_dispatch_announces_a_result_a_shutdown_cancel_released():
         await execute_task_report_back(_arb_job())
 
     post.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("has_text", [True, False])
+async def test_workflow_report_after_restart_requires_an_answer(has_text):
+    from src.server.services.automation_excerpt import RunAnswer
+    job = _job()
+    job["payload"].update(subagent_type="workflow", dispatched_run_id="rb1")
+    with (
+        patch("src.server.database.conversation.threads_read.get_thread_by_id", new=AsyncMock(
+            return_value={"metadata": {"company_research": {"cik": "0000320193"}}},
+        )),
+        patch("src.server.services.report_back.notify_turn.await_run_terminal", new=AsyncMock(return_value="terminal")),
+        patch("src.server.database.runs.lifecycle.get_run", new=AsyncMock(return_value={"status": "error"})),
+        patch("src.server.services.automation_excerpt.read_run_answer", new=AsyncMock(return_value=RunAnswer(text="已送达" if has_text else None))),
+        patch("src.server.database.runs.outbox.retry_empty_report", new=AsyncMock(return_value=True)) as retry,
+    ):
+        if has_text:
+            await execute_task_report_back(job)
+            retry.assert_not_called()
+        else:
+            with pytest.raises(RuntimeError, match="replayable"):
+                await execute_task_report_back(job)
+            retry.assert_awaited_once()

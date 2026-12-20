@@ -197,6 +197,7 @@ def collect(spec, root, identity, *, documents=True):
         stored = json.loads((root / "request.json").read_text())
         if spec.cutoff_at is None:
             request["cutoff_at"] = stored.get("cutoff_at")
+        stored.setdefault("full_research", False)
         if stored != request:
             raise ValueError(
                 "Existing snapshot has another request; use a new directory"
@@ -1053,6 +1054,32 @@ def check_workbook(root, scripts):
     return result
 
 
+def business_reuse(root, base_root, spec, comparison):
+    """A prior draft is only a writing shortcut. The verifier always runs."""
+    if spec.full_research or not comparison:
+        return {"reason": "手动完整研究" if spec.full_research else "首次研究"}
+    if any(comparison["summary"].values()):
+        return {"reason": "申报或财务期间变化"}
+    base = Path(base_root)
+    old = research_spec(base)
+    if (old.cik, old.focus, old.peers, old.start) != (spec.cik, spec.focus, spec.peers, spec.start):
+        return {"reason": "研究范围变化"}
+    manifest = base / "manifest.json"
+    if not manifest.is_file():
+        return {"reason": "无基准回执"}
+    entries = json.loads(manifest.read_text())
+    for name in ["analysis.json", "quality.json", "briefs/business.md", "sources.json"]:
+        if not (base / name).is_file() or entries.get(name) != file_sha256(base / name):
+            return {"reason": "基准缺少可核实资料"}
+        if name in ("briefs/business.md", "sources.json") and entries[name] != file_sha256(root / name):
+            return {"reason": "业务证据变化"}
+    quality = json.loads((base / "quality.json").read_text())
+    if quality.get("schema") != 5 or quality.get("pending") or quality.get("support_rate") != 1:
+        return {"reason": "基准核验不完整或规则已变化"}
+    claims = json.loads((base / "analysis.json").read_text()).get("business")
+    return {"reason": "业务证据一致，重核原稿", "claims": claims}
+
+
 def prepare(root, *, xlsx_scripts=None, base_root=None):
     """Deterministic preparation: evidence pack, old-vs-new comparison against a
     base version, metrics, report, workbook recalculation and audit."""
@@ -1073,6 +1100,10 @@ def prepare(root, *, xlsx_scripts=None, base_root=None):
     seal(root)  # the briefs are part of the sealed delivery
     return {
         "action": "prepare",
+        "reuse": business_reuse(root, base_root, spec, comparison),
+        "fingerprint": digest([5, request, base_judgments, {
+            p.name: file_sha256(p) for p in sorted((root / "briefs").glob("*.md"))
+        }, file_sha256(root / "sources.json")]),
         "company": json.loads(snapshot.read_text()).get("company") if snapshot.exists() else None,
         "as_of": request.get("as_of"),
         "start": request.get("start"),
@@ -1160,6 +1191,8 @@ def finalize(root):
     checks = build(root, preserve_workbook=True)
     return {
         "quality": quality,
+        "delivery": {"pending": (quality or {}).get("pending"), "verdicts": (quality or {}).get("verdicts"),
+                     "summary": (kept.get("focus") or kept.get("summary") or [])[:1]} if checks["state"] == "partial" else None,
         "action": "finalize",
         "state": checks["state"],
         "errors": checks["errors"],
@@ -1184,7 +1217,55 @@ def write_quality(root):
     claims = sum(s["claims"] for s in report["sections"].values())
     unresolved = sum(1 for s in report["sections"].values() for i in s["issues"] if i["claim"] is not None)
     editor = inputs.get("editor") or {}
+    verified = inputs.get("verified") or {}
+    analysis = json.loads((root / "analysis.json").read_text())
+    judgments = (load_judgments(root) or {}).get("items") or []
+    receipts = []
+    def record(section, index, text, refs, *, review=None):
+        bad = {i["claim"] for i in (report["sections"].get(section) or report["judgments"].get(section) or {}).get("issues", [])}
+        def same(row):
+            if list(dict.fromkeys(row[-1])) != refs:
+                return False
+            if review:
+                return row[0] == review["base_id"] and reader_text(row[1]) == text and (
+                    review["verdict"] not in ("mixed", "weaken") or reader_text(row[2]) == review["proposed_statement"])
+            return reader_text(row[0]) == text
+        checked = any(same(row) for row in verified.get(section, []))
+        status = "failed" if index in bad else "supported" if checked else "unchecked"
+        receipts.append({"section": section, "index": index, "status": status})
+        if review and review["verdict"] in ("mixed", "weaken") and review["proposed_statement"] != review["statement"]:
+            receipts.append({"section": section, "index": index, "field": "proposed_statement", "status": status})
+
+    for section in report["sections"]:
+        for index, row in enumerate(analysis[section]):
+            record(section, index, row["text"], row["sources"])
+    for index, row in enumerate(j for j in judgments if j["kind"] == "new"):
+        record("candidates", index, row["statement"], row["sources"])
+    for index, row in enumerate(j for j in judgments if j["kind"] == "review" and j.get("sources")):
+        record("reviews", index, row["reason"], row["sources"], review=row)
+    supported = sum(r["status"] == "supported" for r in receipts)
+    pending = list(dict.fromkeys([*(inputs.get("pending_reviews") or []), *(inputs.get("unchecked") or []),
+                                  *(inputs.get("uncovered") or {}), *(r["section"] for r in receipts if r["status"] != "supported")]))
+    for section, details in report["sections"].items():
+        if any(i["claim"] is None for i in details["issues"]) and section not in pending:
+            pending.append(section)
+    for row in inputs.get("removed") or []:
+        key = row.get("base_id") or row.get("section")
+        if key and key not in pending:
+            pending.append(key)
+    verdicts = {}
+    for row in judgments:
+        if row["kind"] == "review":
+            key = row["verdict"] if row["sources"] else "pending"
+            verdicts[key] = verdicts.get(key, 0) + 1
     quality = {
+        "stage_hashes": {
+            p.stem: file_sha256(p)
+            for p in sorted((root / "analysis/stages").glob("done-*.json"))
+        },
+        "schema": 5, "receipts": receipts, "pending": pending, "verdicts": verdicts,
+        "schedule": inputs.get("schedule", []), "fingerprint": inputs.get("fingerprint"),
+        "calculations": report.get("calculations", []),
         "claims": claims,
         "numbers": numbers,
         "number_rate": round(numbers["matched"] / numbers["checked"], 4) if numbers["checked"] else None,
@@ -1200,13 +1281,12 @@ def write_quality(root):
         "uncovered": inputs.get("uncovered") or {},
         "open_questions": inputs.get("open_questions") or {},
         "editor": editor,
-        "contradictions": len(editor.get("drop") or []),
+        "contradictions": sum(r.get("kind") == "conflict" for r in editor.get("drop") or []),
         "judgment_conflicts": len(editor.get("judgment_conflicts") or []),
-        # Every delivered sentence passed the verifier unless its part is listed as unchecked.
-        "support_rate": 1.0 if editor.get("ran") and not inputs.get("unchecked") else None,
+        "support_rate": round(supported / len(receipts), 4) if receipts and verified else None,
     }
     write(root / "quality.json", quality)
-    return {k: quality[k] for k in ("claims", "number_rate", "coverage_rate", "support_rate", "first_issues", "contradictions", "judgment_conflicts")} | {"removed": len(quality["removed"])}
+    return {k: quality[k] for k in ("pending", "verdicts", "claims", "number_rate", "coverage_rate", "support_rate", "first_issues", "contradictions", "judgment_conflicts")} | {"removed": len(quality["removed"])}
 
 
 def run_final_check(root):
@@ -1235,7 +1315,7 @@ def run_final_check(root):
             view / "analysis" / "judgments.json",
             {
                 "candidates": [i for i in items if i.get("kind") == "new"],
-                "reviews": [{**i, "statement": i.get("reason")} for i in items if i.get("kind") == "review"],
+                "reviews": [i for i in items if i.get("kind") == "review" and i.get("sources")],
             },
         )
         return run_check(view)
@@ -1244,7 +1324,7 @@ def run_final_check(root):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "action", choices=["collect", "collect_peer", "build", "render", "seal", "prepare", "check", "supplement", "finalize", "question", "check_answer", "answer", "memo_brief", "check_memo", "memo", "cache_clean"]
+        "action", choices=["collect", "collect_peer", "build", "render", "seal", "prepare", "check", "supplement", "finalize", "question", "check_answer", "answer", "memo_brief", "check_memo", "memo", "convert_memo", "cache_clean"]
     )
     parser.add_argument("--root", required=True)
     parser.add_argument("--request-json")
@@ -1282,7 +1362,12 @@ def main():
             )
         )
     elif args.action == "check":
-        print(json.dumps(run_check(root), ensure_ascii=False))
+        payload = None
+        if args.task:
+            if not args.task.isalnum():
+                raise ValueError("Invalid check task")
+            payload = json.loads((root / "analysis" / "stages" / f"check-{args.task}.json").read_text())
+        print(json.dumps(run_check(root, payload), ensure_ascii=False))
     elif args.action == "supplement":
         # The needs come from the host, written where only drafts live.
         needs = json.loads((root / "analysis" / f"needs-{args.task}.json").read_text(encoding="utf-8"))
@@ -1292,6 +1377,9 @@ def main():
 
         run = {"question": question_brief, "check_answer": check_answer, "answer": render_answer}[args.action]
         print(json.dumps(run(root, args.qid or ""), ensure_ascii=False))
+    elif args.action == "convert_memo":
+        from .memo import convert_memo
+        print(json.dumps(convert_memo(root, args.format), ensure_ascii=False))
     elif args.action == "cache_clean":
         # --root is the workspace's research/ folder (or its .cache).
         cache = root if root.name == ".cache" else root / ".cache"

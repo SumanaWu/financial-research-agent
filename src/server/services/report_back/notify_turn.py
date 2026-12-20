@@ -319,7 +319,8 @@ async def run_report_back(job: dict, p: ReportPipeline) -> Optional[NotOwed]:
         ):
             return None
 
-        route, body = p.turn(verdict, p.request_key(job_id))
+        key = job_id if not payload.get("retry_after_run") else f"{job_id}:{payload['retry_after_run']}"
+        route, body = p.turn(verdict, p.request_key(key))
 
         async def _still_due() -> bool:
             return not isinstance(await p.verdict(job), NotOwed)
@@ -403,6 +404,27 @@ async def run_report_back(job: dict, p: ReportPipeline) -> Optional[NotOwed]:
     outcome = await await_run_terminal(
         job_id, attempts, rb_run_id, wait_cap=p.terminal_cap, log_prefix=log
     )
+    research_report = False
+    if payload.get("subagent_type") == "workflow" and outcome != "lease_lost":
+        from src.server.database.conversation.threads_read import get_thread_by_id
+
+        thread = await get_thread_by_id(thread_id)
+        research_report = bool(((thread or {}).get("metadata") or {}).get("company_research"))
+    if research_report:
+        if outcome == "timeout":
+            raise RuntimeError("Workflow report still pending, resume the terminal wait")
+        row = await tl_db.get_run(rb_run_id)
+        if not row:
+            raise RuntimeError("Missing notification run")
+        if row.get("status") == "cancelled" or row.get("cancel_requested_at"):
+            return None
+        from src.server.services.automation_excerpt import read_run_answer
+
+        answer = await read_run_answer(thread_id, rb_run_id)
+        if not (answer.text or answer.sent):
+            if not payload.get("retry_after_run") and row.get("status") in ("completed", "error"):
+                await outbox_db.retry_empty_report(job_id, attempts, rb_run_id)
+            raise RuntimeError("Workflow report has no replayable answer")
     if outcome == "timeout":
         # Nothing to tear down: ack and release the chain; the run row is the
         # durable record of what happened.

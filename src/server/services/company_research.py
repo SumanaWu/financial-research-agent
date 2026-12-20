@@ -140,7 +140,7 @@ def run_progress(progress):
     return progress
 
 
-async def base_research_scope(base_thread_id, user_id, *, workspace_id, spec):
+async def base_research_scope(base_thread_id, user_id, *, workspace_id, spec, repair=False):
     """Check that a base version is the caller's research of the same company,
     in the same workspace, at an earlier cutoff."""
     from uuid import UUID
@@ -169,12 +169,27 @@ async def base_research_scope(base_thread_id, user_id, *, workspace_id, spec):
     base = ResearchRequest(**base_spec)
     if base.cik != spec.cik:
         raise HTTPException(422, "Base research covers a different company")
+    if repair:
+        if spec.as_of != base.as_of:
+            raise HTTPException(422, "Repair must preserve the original cutoff")
+        delivery = await research_result(base_thread_id, user_id, acquire=True, fresh=True)
+        if delivery.get("state") != "partial" or not (delivery.get("quality") or {}).get("pending"):
+            raise HTTPException(409, "No pending items on this delivery")
+        return {
+            "company_research": base_spec,
+            "company_research_repair": base_thread_id,
+            "company_research_version": int(metadata.get("company_research_version") or 1) + 1,
+            "company_research_base": metadata.get("company_research_base"),
+            "company_research_base_judgments": metadata.get("company_research_base_judgments") or [],
+            "company_research_identity": metadata.get("company_research_identity"),
+        }
     if base.as_of >= spec.as_of:
         raise HTTPException(422, "A review needs a later cutoff date than its base")
     return {
         "thread_id": base_thread_id,
         "version": int(metadata.get("company_research_version") or 1),
         "identity": metadata.get("company_research_identity"),
+        "judgments": (metadata.get("company_research_judgments") or {}).get("confirmed") or [],
     }
 
 
@@ -216,6 +231,27 @@ async def _cache_client():
         return cache.client if getattr(cache, "enabled", False) and cache.client is not None else None
     except Exception:  # noqa: BLE001 - no cache: check every time
         return None
+
+
+def delivery_message(result):
+    """A notification reads the same verified fields as the research card."""
+    if result.get("state") != "partial" or result.get("errors") or (result.get("progress") or {}).get("status", "completed") != "completed":
+        return "研究尚未通过交付校验。请在结果卡查看原因。"
+    quality = result.get("quality") or {}
+    pending = quality.get("pending") or []
+    status = "部分交付" if pending else "已交付"
+    lines = [f"**{result.get('company') or result['spec']['cik']} · {status}**  v{result.get('version', 1)} · 截至 {result['spec']['as_of']}"]
+    if result.get("highlight"):
+        lines.append(result["highlight"])
+    verdicts = quality.get("verdicts") or {}
+    labels = {"support": "支持", "mixed": "证据不一", "weaken": "削弱", "insufficient": "证据不足", "pending": "待核实"}
+    counts = [f"{verdicts[k]} 条{label}" for k, label in labels.items() if verdicts.get(k)]
+    if counts:
+        lines.append(" · ".join(counts))
+    if pending:
+        lines.append("待核实项：" + "、".join(pending))
+    lines.append(f"[查看报告]({result['root']}/report.html)")
+    return "\n\n".join(lines)
 
 
 async def research_result(thread_id, user_id, *, acquire=False, fresh=False):
@@ -358,6 +394,11 @@ async def research_result(thread_id, user_id, *, acquire=False, fresh=False):
             judgments = await read_json("judgments.json")
             comparison = await read_json("comparison.json")
             quality = await read_json("quality.json")
+            if (quality or {}).get("schema") == 5 and any(
+                r.get("status") != "supported" for r in quality.get("receipts", [])
+            ):
+                checks["errors"].append("receipt_mismatch: 最终稿与核验回执不一致，请重新核验。")
+                checks["state"] = "invalid"
         except (ValueError, KeyError, TypeError):
             raise HTTPException(422, "Research files are invalid")
     result = {
@@ -370,6 +411,7 @@ async def research_result(thread_id, user_id, *, acquire=False, fresh=False):
         "peers": _peers_view(peers),
         "valuation": _valuation_view(valuation),
         "quality": _quality_view(quality),
+        "highlight": ((analysis or {}).get("focus") or (analysis or {}).get("summary") or [{}])[0].get("text") if checks["state"] == "partial" else None,
         "files": [name for name in entries if "/" not in name],
         "latest": _latest_view(metrics),
         # The filing watch's alert: new filings since the cutoff, until dismissed.
@@ -455,6 +497,9 @@ async def _version_status(reader, root):
         return "running"
     if progress and progress["status"] != "completed":
         return "failed"
+    validation = await reader.files.read(root + "/validation.json")
+    if validation and json.loads(validation).get("state") in ("invalid", "blocked"):
+        return "failed"
     if await reader.files.read(root + "/manifest.json") is None:
         return "pending"
     return "delivered"
@@ -492,6 +537,9 @@ def _quality_view(quality):
         return None
     editor = quality.get("editor") or {}
     return {
+        "pending": quality.get("pending"),
+        "verdicts": quality.get("verdicts"),
+        "schedule": quality.get("schedule"),
         "claims": quality.get("claims"),
         "numbers": quality.get("numbers") or {},
         "number_rate": quality.get("number_rate"),
@@ -609,6 +657,10 @@ async def decide_judgments(thread_id, user_id, decisions):
     metadata = (thread or {}).get("metadata") or {}
     if not metadata.get("company_research"):
         raise HTTPException(404, "Not a company research thread")
+    if "adopted" in decisions.values():
+        delivery = await research_result(thread_id, user_id, acquire=True, fresh=True)
+        if delivery.get("state") != "partial" or (delivery.get("progress") or {}).get("status", "completed") != "completed":
+            raise HTTPException(409, "Only verified research can be adopted")
     workspace = await get_workspace(str(owner["workspace_id"]))
     require_workspace_owner(workspace, user_id=user_id)
     async with snapshot_reader(workspace, user_id, ReadMode.OWNER) as reader:
@@ -617,6 +669,8 @@ async def decide_judgments(thread_id, user_id, decisions):
         raise HTTPException(409, "This research has no judgments to decide yet")
     saved = json.loads(data)
     items = saved.get("items") or []
+    if any(decisions.get(item["id"]) == "adopted" and not item.get("sources") for item in items):
+        raise HTTPException(422, "Pending judgments cannot be adopted")
     known = {item["id"] for item in items}
     if not set(decisions) <= known:
         raise HTTPException(422, "Unknown judgment")
@@ -682,6 +736,15 @@ async def judgment_timeline(thread_id, user_id):
     workspace = await get_workspace(str(owner["workspace_id"]))
     require_workspace_owner(workspace, user_id=user_id)
     rows = await get_research_versions(str(owner["workspace_id"]), spec["cik"])
+    # Only follow the selected branch. J1 is local to its originating study.
+    by_id = {str(row["conversation_thread_id"]): row for row in rows}
+    rows = []
+    cursor = str(thread_id)
+    while cursor in by_id:
+        row = by_id.pop(cursor)
+        rows.append(row)
+        meta = row.get("metadata") or {}
+        cursor = str(meta.get("company_research_repair") or meta.get("company_research_base"))
     rows.sort(key=lambda r: (((r.get("metadata") or {}).get("company_research") or {}).get("as_of") or "", r.get("created_at") or ""))
 
     async def read(reader, tid):

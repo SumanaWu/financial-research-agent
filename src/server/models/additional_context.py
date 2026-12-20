@@ -77,7 +77,7 @@ class CompanyResearchContext(AdditionalContextBase):
     """
 
     type: Literal["company_research"] = "company_research"
-    action: Literal["resume", "memo"] = Field(..., description="What to do with the thread's research")
+    action: Literal["resume", "memo", "report"] = Field(..., description="What to do with the thread's research")
     format: Literal["docx", "pdf"] | None = Field(None, description="The memo's file format (memo only)")
 
 

@@ -2,17 +2,12 @@
 
 _LOCAL_TOOLS = frozenset(
     {
-        "bash",
-        "executecode",
         "read",
-        "write",
-        "edit",
         "glob",
         "grep",
         "todowrite",
         "writetodos",
         "readtodos",
-        "task",
         "taskoutput",
         "runworkflow",
         "askuser",

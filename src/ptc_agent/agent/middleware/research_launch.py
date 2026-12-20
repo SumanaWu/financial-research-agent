@@ -126,8 +126,9 @@ def launched_reply(messages: list[Any], *, memo: str | None = None) -> str | Non
 class ResearchLaunchMiddleware(AgentMiddleware):
     """Answers a research thread's opening model call with the workflow launch."""
 
-    def __init__(self, *, resume: bool = False, memo: str | None = None) -> None:
+    def __init__(self, *, resume: bool = False, memo: str | None = None, delivery_message: str | None = None) -> None:
         super().__init__()
+        self.delivery_message = delivery_message
         self.resume = resume
         self.memo = memo if memo in MEMO_FORMATS else None
 
@@ -136,6 +137,8 @@ class ResearchLaunchMiddleware(AgentMiddleware):
         request: ModelRequest,
         handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
     ) -> ModelResponse:
+        if self.delivery_message:
+            return ModelResponse(result=[AIMessage(content=self.delivery_message)])
         messages = list(request.messages or [])
         call = launch_call(messages, resume=self.resume, memo=self.memo)
         if call is not None:

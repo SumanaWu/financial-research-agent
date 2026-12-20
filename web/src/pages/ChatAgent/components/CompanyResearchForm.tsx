@@ -46,7 +46,7 @@ const PRESET_YEARS: Partial<Record<RangePreset, number>> = { '1y': 1, '2y': 2, '
 
 /** Why a chosen range cannot be used, or null. Mirrors the server's 1–10 year rule. */
 export function rangeProblem(start: string, asOf: string): 'order' | 'short' | 'long' | null {
-  if (!start) return null;
+  if (!start || !asOf) return null;
   if (start >= asOf) return 'order';
   if (start > yearsBefore(asOf, 1)) return 'short';
   if (start < yearsBefore(asOf, 10)) return 'long';
@@ -75,6 +75,7 @@ export function CompanyResearchDialog({ workspaceId, onOpenChange, base }: Dialo
   const { t } = useTranslation();
   const navigate = useNavigate();
   const ids = useId();
+  const [fullResearch, setFullResearch] = useState(false);
   const [symbol, setSymbol] = useState('');
   const [asOf, setAsOf] = useState(() => base?.suggestedAsOf ?? todayInNewYork());
   // No start means the original window: the last 8 fiscal quarters (about two years).
@@ -91,9 +92,10 @@ export function CompanyResearchDialog({ workspaceId, onOpenChange, base }: Dialo
   const [error, setError] = useState<{ field: 'symbol' | 'date' | 'range' | 'peers' | 'identity' | 'form'; text: string } | null>(null);
 
   const identityValid = identity.trim().length >= 3 && identity.includes('@');
-  const dateValid = !base || asOf > base.asOf;
+  const earliest = base ? new Date(Date.parse(base.asOf) + 86400000).toISOString().slice(0, 10) : undefined;
+  const dateValid = !!asOf && (!earliest || asOf >= earliest);
   const problem = rangeProblem(rangeStart, asOf);
-  const span = rangeStart && !problem ? rangeSpan(rangeStart, asOf) : null;
+  const span = asOf && rangeStart && !problem ? rangeSpan(rangeStart, asOf) : null;
 
   const choosePreset = (next: RangePreset) => {
     setPreset(next);
@@ -147,7 +149,7 @@ export function CompanyResearchDialog({ workspaceId, onOpenChange, base }: Dialo
     try {
       if (identityValid) rememberIdentity(identity.trim());
       const peers = base ? (base.peers ?? []) : peerCompanies.map(p => p.cik);
-      const spec = { cik: candidate.cik, as_of: asOf, focus: focus.trim(), ...(rangeStart ? { start: rangeStart } : {}), ...(peers.length ? { peers } : {}) };
+      const spec = { ...(fullResearch ? { full_research: true } : {}), cik: candidate.cik, as_of: asOf, focus: focus.trim(), ...(rangeStart ? { start: rangeStart } : {}), ...(peers.length ? { peers } : {}) };
       const period = rangeStart ? t('companyResearch.rangeText', { start: rangeStart, end: asOf }) : asOf;
       const short = candidate.ticker || candidate.name;
       const named = candidate.ticker ? `${candidate.name} (${candidate.ticker}, CIK ${candidate.cik})` : `${candidate.name} (CIK ${candidate.cik})`;
@@ -239,11 +241,12 @@ export function CompanyResearchDialog({ workspaceId, onOpenChange, base }: Dialo
             type="date"
             required
             value={asOf}
-            min={base?.asOf}
+            min={earliest}
             aria-invalid={error?.field === 'date'}
             onChange={e => changeAsOf(e.target.value)}
           />
           <span className="text-xs font-normal text-(--color-text-tertiary)">{t('companyResearch.form.dateHint')}</span>
+          {!dateValid && <span role="alert" className="text-xs text-(--color-loss)">{earliest ? t('companyResearch.earliest', { date: earliest }) : t('companyResearch.needDate')}</span>}
           {fieldError('date')}
         </label>
         <fieldset className="grid gap-1.5" data-testid="research-range">
@@ -255,6 +258,7 @@ export function CompanyResearchDialog({ workspaceId, onOpenChange, base }: Dialo
                 type="button"
                 role="radio"
                 aria-checked={preset === item}
+                disabled={!asOf}
                 onClick={() => choosePreset(item)}
                 className={cn(
                   'rounded-full border px-2.5 py-0.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
@@ -315,7 +319,11 @@ export function CompanyResearchDialog({ workspaceId, onOpenChange, base }: Dialo
           </div>
         )}
         {error?.field === 'form' && <p role="alert" className="rounded-md bg-(--color-loss-soft) px-3 py-2 text-sm text-(--color-loss)">{error.text}</p>}
-        <Button type="submit" disabled={busy !== null} className={cn('w-full gap-2')}>
+        {base && <label className="flex items-center gap-2 text-sm text-(--color-text-secondary)">
+          <input type="checkbox" checked={fullResearch} onChange={e => setFullResearch(e.target.checked)} />
+          {t('companyResearch.fullMode')}
+        </label>}
+        <Button type="submit" disabled={busy !== null || !asOf} className={cn('w-full gap-2')}>
           {busy && <Loader2 className="size-4 animate-spin" aria-hidden />}
           {candidate ? (base ? t('companyResearch.form.startReview') : t('companyResearch.start')) : t('companyResearch.resolve')}
         </Button>

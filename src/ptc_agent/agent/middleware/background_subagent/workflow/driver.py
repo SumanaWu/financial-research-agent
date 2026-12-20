@@ -484,6 +484,16 @@ class WorkflowDriver:
             )
         return self._progress
 
+    async def _research_activity(self):
+        progress = getattr(self, "_progress", None)
+        if not progress or self.spec.meta.name != "company-research":
+            return
+        progress.state["activity"] = {
+            "roles": sorted({r["subagent_type"] for r in self._inflight.values()}),
+            "finished": len(self._ledger),
+        }
+        await progress.save()
+
     async def research(self, action: str, opts: dict[str, Any]) -> Any:
         """Run one fixed company-research program step in the sandbox."""
         from ptc_agent.agent.middleware.background_subagent.workflow.research_host import (
@@ -526,6 +536,15 @@ class WorkflowDriver:
         """Dispatch one subagent for the JavaScript ``agent()`` helper."""
         # Ahead of validation so a run at its cap says so, whatever else is
         # wrong with the call.
+        research = self.spec.source == "builtin" and self.spec.meta.name == "company-research"
+        if research:
+            # Keep two editor attempts and two summary checks available.
+            remaining = self.spec.caps.max_dispatches_per_run - self._dispatched
+            role = opts.get("agentType")
+            summary = role == "verifier" and str(opts.get("label", "")).startswith("Verify Executive summary")
+            reserve = 0 if summary else 2 if role == "research-editor" else 4
+            if remaining <= reserve:
+                return None
         if self._cap_reached():
             raise WorkflowHostError(
                 "Run dispatch cap max_dispatches_per_run="
@@ -568,7 +587,9 @@ class WorkflowDriver:
             return child.content if child.status == "ok" else None
         if child.schema_valid:
             return child.parsed
-        if child.status != "invalid_schema":
+        # The research workflow already retries once. Repeating that retry
+        # here can turn one malformed response into four paid dispatches.
+        if research or child.status != "invalid_schema":
             return None
 
         if self._cap_reached():
@@ -644,6 +665,7 @@ class WorkflowDriver:
                     "label": run.label,
                     "subagent_type": run.subagent_type,
                 }
+                await self._research_activity()
                 await self._await_child(run, rec.get("timeout"))
                 # Read-only accrual at child completion: the turn collector
                 # later snapshots-and-clears per_call_records when it bills,
@@ -675,7 +697,9 @@ class WorkflowDriver:
         self._ledger.append({
             "seq": seq, "label": run.label, "agent_type": run.subagent_type, "phase": phase,
             "status": run.status, "duration_s": run.duration_s, **usage,
+            "started_at": run.started_at, "ended_at": run.ended_at,
         })
+        await self._research_activity()
         await self._emitter.emit(
             "child_done",
             seq=seq,
@@ -887,6 +911,10 @@ class WorkflowDriver:
         progress = getattr(self, "_progress", None)
         if progress is not None:
             await progress.ended(status, error)
+            if self.spec.meta.name == "company-research":
+                from src.tools.secretary.research_batch import batch_completed
+
+                batch_completed.set()
         payload = {
             "run_id": self.wf_task_id,
             "status": status,

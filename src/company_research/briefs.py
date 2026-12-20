@@ -95,9 +95,65 @@ def number(key, value) -> str:
     return money(value)
 
 
-def focus_terms(focus: str | None) -> list[str]:
-    """Latin-script terms of the research focus (filings are in English)."""
-    return sorted({w.lower() for w in _WORD.findall(focus or "") if w.lower() not in _STOP})
+# Chinese finance words and the English words SEC filings use for them.
+TERMS = {
+    "服务": ["services"],
+    "毛利": ["gross margin", "gross profit"],
+    "营收": ["net sales", "revenue"],
+    "收入": ["net sales", "revenue"],
+    "销售": ["net sales", "sales"],
+    "利润": ["income", "profit"],
+    "净利": ["net income"],
+    "营业利润": ["operating income"],
+    "现金流": ["cash flow", "cash generated"],
+    "自由现金流": ["free cash flow", "capital expenditures"],
+    "资本开支": ["capital expenditures", "property, plant and equipment"],
+    "回购": ["repurchase", "buyback"],
+    "分红": ["dividend"],
+    "股息": ["dividend"],
+    "负债": ["debt", "liabilities"],
+    "债务": ["debt", "notes", "commercial paper"],
+    "借款": ["debt", "borrowings"],
+    "风险": ["risk"],
+    "竞争": ["competition", "competitive"],
+    "关税": ["tariff", "trade"],
+    "供应链": ["supply chain", "suppliers", "manufacturing"],
+    "汇率": ["foreign currency", "exchange rate"],
+    "中国": ["china", "greater china"],
+    "大中华": ["greater china"],
+    "欧洲": ["europe"],
+    "日本": ["japan"],
+    "美洲": ["americas"],
+    "地区": ["geographic", "region", "segment"],
+    "分部": ["segment"],
+    "产品": ["products"],
+    "研发": ["research and development"],
+    "费用": ["operating expenses", "expenses"],
+    "税": ["tax"],
+    "诉讼": ["litigation", "legal proceedings"],
+    "监管": ["regulat"],
+    "广告": ["advertising"],
+    "订阅": ["subscription"],
+    "云": ["cloud"],
+    "数据中心": ["data center"],
+    "人工智能": ["artificial intelligence", " ai "],
+    "库存": ["inventor"],
+    "员工": ["employees", "headcount"],
+    "股权激励": ["share-based compensation", "stock-based compensation"],
+    "利率": ["interest rate"],
+    "存款": ["deposits"],
+    "贷款": ["loans"],
+}
+
+
+def focus_terms(question: str | None) -> list[str]:
+    """English terms to look for: the question's own Latin words plus mapped Chinese ones."""
+    question = question or ""
+    terms = {w.lower() for w in _WORD.findall(question) if w.lower() not in _STOP}
+    for word, english in TERMS.items():
+        if word in question:
+            terms.update(english)
+    return sorted(terms)
 
 
 def filing_label(source: dict) -> str:
@@ -559,7 +615,7 @@ _PARA_ID = re.compile(r"\b(\d{10}-\d{2}-\d{6}#[a-z]+-p\d+)\b")
 def need_terms(needs) -> tuple[list[str], set[str], set[str]]:
     """(words, years, paragraph IDs) a subagent's ``needs`` name."""
     text = " ".join(str(n) for n in needs or [])
-    words = [w.lower() for w in _WORD.findall(text) if w.lower() not in _STOP]
+    words = focus_terms(text)
     return sorted(set(words)), set(_YEAR.findall(text)), set(_PARA_ID.findall(text))
 
 

@@ -221,6 +221,7 @@ async def dispatch(
     tool_call_id: str,
     preapproved: bool = False,
     company_research: dict | None = None,
+    batch_request: str | None = None,
 ) -> Command:
     """Start ``question`` as a background turn of a workspace's own agent.
 
@@ -363,10 +364,12 @@ async def dispatch(
             handed_to["thread_id"] = thread_id
 
     if not is_continuation:
-        thread_id = str(uuid.uuid4())
+        thread_id = str(uuid.uuid5(uuid.NAMESPACE_URL, batch_request)) if batch_request else str(uuid.uuid4())
         if research_metadata is not None:
             from src.server.database.conversation import create_thread
 
+            if batch_request:
+                research_metadata["batch_request"] = batch_request
             spec = research_metadata["company_research"]
             research_metadata["origin"] = {
                 "type": "agent",
@@ -389,8 +392,20 @@ async def dispatch(
                     platform="web",
                 )
             except Exception:
-                logger.exception("Research thread pre-create failed")
-                return error_command("dispatch_failed", tool_call_id, **handed_to)
+                if batch_request:
+                    from src.server.database.conversation.threads_read import get_thread_by_id
+                    from src.server.database.runs.lifecycle import find_run_by_request_key
+
+                    previous = await get_thread_by_id(thread_id)
+                    if previous and (previous.get("metadata") or {}).get("batch_request") == batch_request:
+                        run = await find_run_by_request_key(batch_request)
+                        if run and str(run["conversation_thread_id"]) == thread_id:
+                            return success_command({"thread_id": thread_id}, tool_call_id)
+                    else:
+                        return error_command("dispatch_failed", tool_call_id, **handed_to)
+                else:
+                    logger.exception("Research thread pre-create failed")
+                    return error_command("dispatch_failed", tool_call_id, **handed_to)
 
     # reserve() takes a cap slot + records the PTC origin, rolling back on any
     # non-committed exit; a no-op when dispatcher_thread_id is None (report_back off).
@@ -472,6 +487,7 @@ async def dispatch(
                     f"{self_base_url}/api/v1/threads/{thread_id}/messages",
                     json={
                         "messages": [{"role": "user", "content": question}],
+                        **({"request_key": batch_request} if batch_request else {}),
                         "workspace_id": workspace_id,
                         # Durable provenance on the thread row. Unconditional —
                         # unlike ORIGIN_THREAD_META below, which is a

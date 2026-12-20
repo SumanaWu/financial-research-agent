@@ -132,3 +132,13 @@ async def test_rows_the_middleware_writes_do_not_hide_the_launch():
     blocks = [user, call, ToolMessage([{"type": "text", "text": "Workflow run started: **T**"}], tool_call_id=call.tool_calls[0]["id"])]
     response = await ResearchLaunchMiddleware().awrap_model_call(_Request(blocks), handler)
     assert "后台" in response.result[0].content
+
+
+@pytest.mark.asyncio
+async def test_notification_returns_the_sealed_message_without_model_or_workflow():
+    async def refuse(request):
+        pytest.fail("reporting cannot launch another model call")
+
+    middleware = ResearchLaunchMiddleware(delivery_message="部分交付 · J5 待核实")
+    reply = await middleware.awrap_model_call(_Request([HumanMessage("仅补发")]), refuse)
+    assert reply.result[0].content == "部分交付 · J5 待核实" and not reply.result[0].tool_calls

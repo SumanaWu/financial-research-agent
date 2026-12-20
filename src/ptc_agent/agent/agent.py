@@ -793,6 +793,10 @@ class PTCAgent:
                 scratchpad=scratchpad.folder if scratchpad is not None else None,
             )
             subagents.extend(additional_subagents or [])
+            if research_only:
+                for spec in subagents:
+                    if "tools" in spec:
+                        spec["tools"] = research_tools(spec["tools"])
 
         background_middleware = BackgroundSubagentMiddleware(
             timeout=background_timeout,
@@ -1132,7 +1136,7 @@ class PTCAgent:
             task_middleware(
                 subagents,
                 model=turn.client,
-                tools=[sub_code_tool, sub_bash_tool, *shared_tools],
+                tools=research_tools(shared_tools) if research_only else [sub_code_tool, sub_bash_tool, *shared_tools],
                 middleware=subagent_middleware,
                 registry=background_middleware.registry,
                 checkpointer=checkpointer,
@@ -1179,6 +1183,7 @@ class PTCAgent:
                 research_launch = ResearchLaunchMiddleware(
                     resume=bool(research_scope.get("resume")),
                     memo=research_scope.get("memo"),
+                    delivery_message=research_scope.get("delivery_message"),
                 )
 
         # The chart-layer tool, main agent only: appended after the subagent

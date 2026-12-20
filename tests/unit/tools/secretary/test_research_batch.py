@@ -85,3 +85,44 @@ async def test_the_table_comes_from_each_research_and_a_summary_is_held_to_it(mo
     assert rb.check_summary("苹果收入 3910.35 亿美元，毛利率 46.2%，市盈率 37.5 倍。", table) == []
     problems = rb.check_summary("苹果收入 4100 亿美元。", table)
     assert problems and "4100" in problems[0]
+
+
+def test_summary_rejects_another_issuers_number_or_metric():
+    rows = [{"ticker": "AAA", "revenue_yi": 100, "net_income_yi": 40},
+            {"ticker": "BBB", "revenue_yi": 40, "net_income_yi": 5}]
+    assert rb.check_summary("AAA 收入 40 亿美元。", rows)
+    assert not rb.check_summary("AAA 收入 100 亿美元，BBB 收入 40 亿美元。", rows)
+    assert rb.check_summary("收入 100 亿美元。", rows)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("count", [5, 16])
+async def test_batch_checkpoints_each_dispatch_and_recovers(monkeypatch, count):
+    import json
+    from unittest.mock import AsyncMock
+
+    batch = _batch(count)
+    starts, checkpoints = [], []
+
+    async def start(row):
+        starts.append(row["ticker"])
+        return row["ticker"], None
+
+    async def checkpoint(user, data):
+        checkpoints.append(json.dumps(data))
+
+    monkeypatch.setattr(rb, "_row_state", AsyncMock(return_value="partial"))
+    monkeypatch.setattr(rb, "save_batch", checkpoint)
+    lock = AsyncMock()
+    lock.owned.return_value = True
+    for _ in range(5):
+        await rb.advance(batch, "u", start, lock=lock)
+        if rb.overview(batch)["finished"]:
+            break
+        batch = json.loads(checkpoints[-1])
+    assert len(set(starts)) == len(starts) == len(checkpoints) == count
+    assert rb.overview(batch)["finished"]
+    client = AsyncMock()
+    client.lock = lambda *args, **kwargs: lock
+    lock.acquire.return_value = False
+    assert await rb.pump(client, "u", batch["batch_id"]) is None

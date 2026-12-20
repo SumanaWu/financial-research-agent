@@ -129,3 +129,11 @@ def test_the_scripts_schemas_fit_the_dispatch_caps(folder):
         js = re.sub(r"(\w+):", r'"\1":', js).replace("'", '"')
         js = re.sub(r",(\s*[}\]])", r"\1", js)
         _validate_schema(json.loads(js), WorkflowOrchestrationConfig())
+
+
+@pytest.mark.asyncio
+async def test_invalid_verifier_cannot_export_memo():
+    host = Host(verifier=[{"claim": 99, "problem": "index outside memo"}])
+    outcome = await _run(host, {"format": "pdf"})
+    assert outcome.status != "completed"
+    assert all(action != "memo" for action, _ in host.calls)

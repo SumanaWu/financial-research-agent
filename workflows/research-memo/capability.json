@@ -6,7 +6,10 @@
   "side_effects": "Writes only research/<thread id>/memo/ and adds the memo files to manifest.json; the sealed report is not changed.",
   "params": {
     "type": "object",
-    "properties": { "format": { "type": "string", "enum": ["docx", "pdf"] } },
+    "properties": {
+      "format": { "type": "string", "enum": ["docx", "pdf"] },
+      "rewrite": { "type": "boolean", "description": "Request a new memo draft instead of converting the verified edition." }
+    },
     "required": ["format"],
     "additionalProperties": false
   }

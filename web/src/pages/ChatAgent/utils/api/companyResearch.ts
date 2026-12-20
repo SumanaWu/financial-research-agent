@@ -14,6 +14,7 @@ export type ResearchStepName = 'collect' | 'peers' | 'prepare' | 'analysis' | 'f
 export interface ResearchStep { status: 'waiting' | 'running' | 'done' | 'failed' | 'skipped'; duration_s?: number }
 
 export interface ResearchProgress {
+  activity?: { roles: string[]; finished: number };
   status: 'running' | 'completed' | 'failed' | 'interrupted' | string;
   run_id?: string;
   current?: string | null;
@@ -89,6 +90,7 @@ export interface ResearchValuation {
 }
 
 export interface ResearchDelivery {
+  highlight?: string | null;
   state: ResearchState;
   root: string;
   spec: { cik: string; as_of: string; start?: string | null; focus?: string; peers?: string[] };
@@ -130,6 +132,9 @@ export interface ResearchQualityNote {
 }
 
 export interface ResearchQuality {
+  pending?: string[] | null;
+  verdicts?: Record<string, number>;
+  schedule?: { section: string; role: string; reason?: string }[];
   claims?: number | null;
   numbers: { checked?: number; matched?: number };
   number_rate?: number | null;

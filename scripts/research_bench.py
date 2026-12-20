@@ -194,12 +194,16 @@ def read_folder(thread_id):
     raise RuntimeError(f"research folder for {thread_id} not found in any running sandbox")
 
 
-def read_usage(thread_id):
+def read_usage(thread_id, run_id=None):
+    from uuid import UUID
+    thread_id = str(UUID(thread_id))
     env = _env()
     sql = (
         "SELECT coalesce(json_agg(json_build_object('msg_type', msg_type, 'token_usage', token_usage)), '[]') "
         f"FROM conversation_usages WHERE conversation_thread_id = '{thread_id}'"
     )
+    if run_id:
+        sql += f" AND conversation_response_id = '{UUID(run_id)}'"
     out = _run(
         [
             "docker", "compose", "exec", "-T", "postgres", "psql",
@@ -210,10 +214,12 @@ def read_usage(thread_id):
     return json.loads(out.strip() or "[]")
 
 
-def measure(thread_id, label):
+def measure(thread_id, label, run_id=None):
     row = {"label": label, "thread_id": thread_id}
     row.update(folder_metrics(read_folder(thread_id)))
-    usage = usage_totals(read_usage(thread_id))
+    usage = usage_totals(read_usage(thread_id, run_id))
+    if run_id:
+        row["usage_run_id"] = run_id
     row.update({k: usage[k] for k in ("calls", "input_tokens", "cache_rate", "output_tokens", "cost_usd")})
     row["by_kind"] = usage["by_kind"]
     return row
@@ -222,6 +228,7 @@ def measure(thread_id, label):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("threads", nargs="+", help="research thread id, optionally id:label")
+    parser.add_argument("--run-id", help="Restrict usage to one response UUID")
     parser.add_argument("--save", action="store_true", help="write the rows as the baseline")
     parser.add_argument("--baseline", default=str(BASELINE))
     parser.add_argument("--json", action="store_true", help="print the rows as JSON")
@@ -233,7 +240,7 @@ def main(argv=None):
     rows = []
     for item in args.threads:
         thread_id, _, label = item.partition(":")
-        rows.append(measure(thread_id, label or thread_id[:8]))
+        rows.append(measure(thread_id, label or thread_id[:8], args.run_id))
     path = Path(args.baseline)
     baseline = json.loads(path.read_text()) if path.is_file() else {}
     if args.save:

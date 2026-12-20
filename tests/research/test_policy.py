@@ -28,14 +28,12 @@ def test_external_actions_and_live_data_are_not_bound():
         ]
     ]
     assert [t.name for t in policy.research_tools(tools)] == [
-        "Bash",
-        "ExecuteCode",
         "Read",
         "RunWorkflow",
     ]
 
 
-def test_file_and_user_input_operations_remain_available():
+def test_only_read_and_user_input_operations_remain_available():
     tools = [
         SimpleNamespace(name=name)
         for name in [
@@ -48,4 +46,4 @@ def test_file_and_user_input_operations_remain_available():
             "TaskOutput",
         ]
     ]
-    assert policy.research_tools(tools) == tools
+    assert policy.research_tools(tools) == tools[2:]

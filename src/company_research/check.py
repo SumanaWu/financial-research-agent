@@ -21,7 +21,7 @@ import re
 from itertools import permutations
 from pathlib import Path
 
-from .core import ANALYSIS_SECTIONS, OPTIONAL_SECTIONS
+from .core import ANALYSIS_SECTIONS, DURATION_METRICS, OPTIONAL_SECTIONS
 
 REL_TOLERANCE = 0.005
 MAX_VALUES = 24  # cited values per claim considered for ratios and changes
@@ -61,7 +61,8 @@ def text_numbers(text: str) -> list[dict]:
             continue
         decimals = len(raw.split(".")[1]) if "." in raw else 0
         unit = match.group("unit")
-        negative = bool(match.group("sign"))
+        prefix = text[max(0, match.start() - 8):match.start()].rstrip()
+        negative = bool(match.group("sign")) or bool(re.search(r"(?:下降|下滑|减少|降低|回落|亏损)(?:约|了|达)?$", prefix))
         if unit in _CN_SCALE:
             kind, scale = "amount", _CN_SCALE[unit]
         elif unit in ("%", "％", "个百分点"):
@@ -71,6 +72,7 @@ def text_numbers(text: str) -> list[dict]:
         found.append(
             {
                 "text": match.group(0).strip(),
+                "context": re.split(r"[。；;\n]", text[:match.start()])[-1][-100:],
                 "kind": kind,
                 "value": (-value if negative else value) * scale,
                 # Half a unit of the last digit written, in the value's scale.
@@ -162,6 +164,7 @@ class References:
         self.sources = _load(root, "sources.json", []) or []
         self.anomalies = _load(root, "anomalies.json", []) or []
         self.period_of: dict[str, str] = {}
+        self.reported_flows = {}
         self.values: dict[str, list[float]] = {}
         self.metric_of: dict[str, str] = {}
         self.kind_of: dict[str, str] = {}
@@ -190,6 +193,9 @@ class References:
                 for part in value.get("parts") or []:
                     if isinstance(part, dict) and part.get("source_id"):
                         self._add(part["source_id"], part.get("value"), metric, "quarter")
+                        if part.get("start") and part.get("end") and part.get("value") is not None:
+                            key = metric, part["start"], part["end"], part["source_id"]
+                            self.reported_flows[key] = part["value"]
                         self.kind_of.setdefault(part["source_id"], "quarter")
         for row in self.valuation.get("rows") or []:
             for key in ("price", "market_cap", "pe", "ps", "fcf_yield", "shares", "ev", "ev_ebitda"):
@@ -283,6 +289,71 @@ def _days(a: str, b: str) -> int:
         return 10**6
 
 
+def quarter_totals(refs, sources, text=""):
+    """Only the issuer's own contiguous single-quarter USD flows, in one fiscal year."""
+    cited = set(sources)
+    duration = re.search(r"前([二两三四234])(?:个)?季度", text)
+    years = re.findall(r"(?:FY\s*|(?=\d{4}财年))(\d{4})", text, re.I)
+    year = int(years[-1]) if years else None
+    if year and re.search(r"(?:上年|去年)同期", text.rsplit(years[-1], 1)[-1]):
+        year -= 1
+    metrics = {"营收": "revenue", "营业收入": "revenue", "收入": "revenue", "净利润": "net_income", "净利": "net_income"}
+    metric_names = re.findall(r"营收|营业收入|收入|净利润|净利(?!率)", re.split(r"[,，、]", text)[-1])
+    target = metrics[metric_names[-1]] if metric_names else None
+    ordered = sorted(refs.quarters, key=lambda q: q.get("end", ""))
+    for metric in DURATION_METRICS:
+        if target and target != metric:
+            continue
+        window = []
+        for q in ordered:
+            cell = q.get("values", {}).get(metric) or {}
+            ids = cell.get("sources")
+            start, end, fy = q.get("start"), q.get("end"), q.get("fiscal_year_start")
+            if not (ids and cited.issuperset(ids) and start and end and fy and 59 <= _days(end, start) <= 119
+                    and isinstance(cell.get("value"), (float, int)) and cell.get("unit", "USD") == "USD"):
+                window.clear()
+                continue
+            if window and (window[-1][0] != fy or _days(start, window[-1][1]) != 1):
+                window.clear()
+            window.append((fy, end, cell["value"], start, ids))
+            for size in range(2, min(len(window), 4) + 1):
+                parts = window[-size:]
+                if duration:
+                    count = {"二": 2, "两": 2, "三": 3, "四": 4}.get(duration[1], duration[1])
+                    if size != int(count) or parts[0][3] != fy:
+                        continue
+                if year and q.get("label") and not q["label"].startswith(f"FY{year} "):
+                    continue
+                yield {"metric": metric, "start": parts[0][3], "end": end, "unit": "USD", "operation": "sum",
+                       "parts": [{"end": p[1], "value": p[2], "sources": p[4]} for p in parts],
+                       "value": sum(p[2] for p in parts)}
+
+
+def _match_number(refs, known, number, values):
+    """A duration fact and a single-quarter fact can share an accession/tag/end ID."""
+    context = number["context"]
+    direct = matches(number, values)
+    if number["kind"] != "amount":
+        return direct, None
+    summed = bool(re.search(r"按季相加|单季相加|逐季求和|各季合计|季度加总", context))
+    disclosed = bool(re.search(r"披露累计|申报累计|披露的累计|累计披露", context))
+    if direct and not (summed or disclosed or "季度" in context or "累计" in context):
+        return True, None
+    applicable = False
+    for total in quarter_totals(refs, known, context):
+        reported = {source: refs.reported_flows[key] for source in known
+                    if (key := (total["metric"], total["start"], total["end"], source)) in refs.reported_flows}
+        applicable = True
+        via_total = matches(number, [total["value"]])
+        via_report = matches(number, list(reported.values()))
+        if (summed and not via_total) or (disclosed and not via_report):
+            continue
+        if via_total or via_report:
+            return True, {**total, "reported": reported, "basis": "reported" if via_report and not summed else "sum",
+                          "display": number["text"], "precision_usd": number["precision"]}
+    return direct and not (applicable and (summed or disclosed)), None
+
+
 def candidates(values: list[float]) -> list[float]:
     """Values a sentence may state from its citations: each value, and the
     ratio, change and difference of any two of the first ``MAX_VALUES``."""
@@ -300,10 +371,11 @@ def candidates(values: list[float]) -> list[float]:
 def matches(number: dict, values: list[float]) -> bool:
     target = number["value"]
     for value in values:
-        for v in (value, -value) if number["kind"] != "multiple" else (value,):
-            tolerance = max(number["precision"], REL_TOLERANCE * abs(v))
-            if abs(v - target) <= tolerance:
-                return True
+        tolerance = number["precision"]
+        if number["kind"] != "amount":
+            tolerance = max(tolerance, REL_TOLERANCE * abs(value))
+        if abs(value - target) <= tolerance:
+            return True
     return False
 
 
@@ -427,52 +499,69 @@ def _paragraph_year(refs: References, ref: str, period: str) -> bool:
 # --- the check --------------------------------------------------------------
 
 
-def check_claims(refs: References, section: str, claims: list) -> list[dict]:
+def _fields(claim):
+    if "base_id" in claim:
+        yield "reason", claim.get("reason") or ""
+        if claim.get("verdict") in ("mixed", "weaken") and claim.get("proposed_statement"):
+            yield "proposed_statement", claim["proposed_statement"]
+    else:
+        yield "text", claim.get("text") or claim.get("statement") or ""
+
+
+def check_claims(refs, section, claims):
     issues = []
     for index, claim in enumerate(claims or []):
         if not isinstance(claim, dict):
-            issues.append({"claim": index, "problem": "格式不对：每条分析必须是 {text, sources}", "fix": "按格式重写"})
+            issues.append({"claim": index, "problem": "格式不对", "fix": "按格式重写"})
             continue
-        text = claim.get("text") or claim.get("statement") or claim.get("reason") or ""
-        sources = [s for s in claim.get("sources") or [] if isinstance(s, str)]
-        if not str(text).strip():
-            issues.append({"claim": index, "problem": "内容为空", "fix": "删除或补写"})
-            continue
-        if not sources:
-            issues.append({"claim": index, "problem": "没有引用", "fix": "补上支撑这句话的段落或数值 ID"})
-            continue
-        unknown = [s for s in sources if not refs.exists(s)]
-        for ref in unknown:
-            near = refs.closest(ref)
-            issues.append(
-                {
-                    "claim": index,
-                    "problem": f"引用 {ref} 不存在",
-                    "fix": f"改为 {near}（请确认它确实支撑这句话）" if near else "换成简报里列出的真实 ID，或删除这条引用",
-                }
-            )
-        known = [s for s in sources if refs.exists(s)]
-        values = candidates(refs.cited_values(known))
-        numeric = any(refs.values.get(s) for s in known)
-        for number in text_numbers(str(text)):
-            if not values:
-                if not numeric:
-                    issues.append(
-                        {
-                            "claim": index,
-                            "problem": f"写了数字「{number['text']}」，但引用里没有数值来源",
-                            "fix": "引用这个数字所在的数值 ID（年度、季度、估值或同业表）或写明它的申报段落",
-                        }
-                    )
-                continue
-            if not matches(number, values):
+        for field, text in _fields(claim):
+            for issue in _check_text(refs, index, text, claim.get("sources") or []):
+                issues.append({**issue, "field": field})
+    return issues
+
+
+def _check_text(refs: References, index, text, sources):
+    issues = []
+    sources = [s for s in sources if isinstance(s, str)]
+    if not str(text).strip():
+        issues.append({"claim": index, "problem": "内容为空", "fix": "删除或补写"})
+        return issues
+    if not sources:
+        issues.append({"claim": index, "problem": "没有引用", "fix": "补上支撑这句话的段落或数值 ID"})
+        return issues
+    unknown = [s for s in sources if not refs.exists(s)]
+    for ref in unknown:
+        near = refs.closest(ref)
+        issues.append(
+            {
+                "claim": index,
+                "problem": f"引用 {ref} 不存在",
+                "fix": f"改为 {near}（请确认它确实支撑这句话）" if near else "换成简报里列出的真实 ID，或删除这条引用",
+            }
+        )
+    known = [s for s in sources if refs.exists(s)]
+    values = candidates(refs.cited_values(known))
+    numeric = any(refs.values.get(s) for s in known)
+    for number in text_numbers(str(text)):
+        if not values:
+            if not numeric:
                 issues.append(
                     {
                         "claim": index,
-                        "problem": f"数字「{number['text']}」与所引用的数值对不上",
-                        "fix": "按简报表格里的数值改正，或改引真正给出这个数字的来源",
+                        "problem": f"写了数字「{number['text']}」，但引用里没有数值来源",
+                        "fix": "引用这个数字所在的数值 ID（年度、季度、估值或同业表）或写明它的申报段落",
                     }
                 )
+            continue
+        matched, _ = _match_number(refs, known, number, values)
+        if not matched:
+            issues.append(
+                {
+                    "claim": index,
+                    "problem": f"数字「{number['text']}」与所引用的数值对不上",
+                    "fix": "按简报表格里的数值改正，或改引真正给出这个数字的来源",
+                }
+            )
     return issues
 
 
@@ -493,7 +582,7 @@ def coverage(refs: References, section: str, claims: list, *, new_filings=(), fi
     return result
 
 
-def run_check(root: Path) -> dict:
+def run_check(root: Path, draft_payload=None) -> dict:
     """Check analysis/<section>.json and analysis/judgments.json drafts."""
     refs = References(root)
     comparison = _load(root, "comparison.json") or {}
@@ -504,7 +593,7 @@ def run_check(root: Path) -> dict:
     financial = is_financial(snapshot.get("sic"))
     report = {"sections": {}, "judgments": {}, "numbers": {"checked": 0, "matched": 0}}
     for section in ANALYSIS_SECTIONS + OPTIONAL_SECTIONS:
-        draft = _load(root, f"analysis/{section}.json")
+        draft = ({"claims": draft_payload.get("analysis", {}).get(section)} if draft_payload is not None else _load(root, f"analysis/{section}.json"))
         if not isinstance(draft, dict) or not isinstance(draft.get("claims"), list):
             continue
         claims = draft["claims"]
@@ -514,7 +603,7 @@ def run_check(root: Path) -> dict:
             issues.append({"claim": None, "problem": f"没有覆盖：{missing}", "fix": "补写一条带引用的分析"})
         report["sections"][section] = {"claims": len(claims), "issues": issues, "coverage": cover["items"]}
         _count_numbers(report, refs, claims)
-    judgments = _load(root, "analysis/judgments.json") or {}
+    judgments = (draft_payload.get("judgments") if draft_payload is not None else _load(root, "analysis/judgments.json")) or {}
     for kind in ("candidates", "reviews"):
         items = judgments.get(kind) or []
         if items:
@@ -527,10 +616,14 @@ def _count_numbers(report, refs, claims):
     for claim in claims:
         if not isinstance(claim, dict):
             continue
-        text = claim.get("text") or claim.get("statement") or claim.get("reason") or ""
+        text = claim.get("text") or ""
         known = [s for s in claim.get("sources") or [] if isinstance(s, str) and refs.exists(s)]
         values = candidates(refs.cited_values(known))
-        for number in text_numbers(str(text)):
-            report["numbers"]["checked"] += 1
-            if values and matches(number, values):
-                report["numbers"]["matched"] += 1
+        for field, text in _fields(claim):
+            for number in text_numbers(str(text)):
+                report["numbers"]["checked"] += 1
+                matched, calculation = _match_number(refs, known, number, values)
+                if matched:
+                    report["numbers"]["matched"] += 1
+                if calculation:
+                    report.setdefault("calculations", []).append({**calculation, "field": field})

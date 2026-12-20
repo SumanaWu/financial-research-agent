@@ -9,6 +9,8 @@ inline script, or any thread without a research scope, gets a usage error.
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import json
 import re
 import shlex
@@ -34,6 +36,7 @@ RESEARCH_ACTIONS: dict[str, int] = {
     "answer": 120,
     "memo_brief": 120,
     "check_memo": 120,
+    "convert_memo": 180,
     "memo": 300,
     "finalize": 300,
 }
@@ -59,12 +62,18 @@ MAX_NEED_CHARS = 300
 MAX_JUDGMENTS = 12
 MAX_CLAIMS = 60
 MAX_CLAIM_CHARS = 2000
-MAX_REFS = 12
+MAX_REFS = 128
 _OUTPUT_TAIL = 800
 
 
 def research_root(thread_id: str) -> str:
     return f"research/{thread_id}"
+
+
+def _sources(refs):
+    if len(refs) > MAX_REFS or any(not isinstance(r, str) or len(r) > 200 for r in refs):
+        raise WorkflowUsageError("Invalid citation or more than 128 sources. Split the claim.")
+    return list(dict.fromkeys(refs))
 
 
 def _clean_claims(value: Any) -> list[dict[str, Any]] | None:
@@ -81,7 +90,7 @@ def _clean_claims(value: Any) -> list[dict[str, Any]] | None:
         claims.append(
             {
                 "text": text[:MAX_CLAIM_CHARS],
-                "sources": [str(r)[:200] for r in refs[:MAX_REFS]],
+                "sources": _sources(refs),
             }
         )
     return claims
@@ -97,7 +106,7 @@ def _clean_judgments(value: Any) -> list[dict[str, Any]]:
         cleaned.append(
             {
                 key: (
-                    [str(r)[:200] for r in item[key][:MAX_REFS]]
+                    _sources(item[key])
                     if key == "sources" and isinstance(item.get(key), list)
                     else str(item[key])[:MAX_CLAIM_CHARS]
                 )
@@ -154,13 +163,13 @@ def build_command(
         argv += ["--base-root", base_root]
     if action == "collect_peer" and cik:
         argv += ["--cik", cik]
-    if action == "supplement" and task:
+    if action in ("supplement", "check") and task:
         argv += ["--task", task]
     if action in ("ask", "check_answer", "answer") and qid:
         # The CLI names the first step "question".
         argv[3] = "question" if action == "ask" else action
         argv += ["--qid", qid]
-    if action == "memo" and memo_format:
+    if action in ("memo", "convert_memo") and memo_format:
         argv += ["--format", memo_format]
     parts.append(" ".join(shlex.quote(a) for a in argv))
     return " && ".join(parts)
@@ -204,7 +213,31 @@ async def run_research_action(
     if action == "brief":
         return await _read_brief(backend, root, opts)
     if action in ("save", "stage"):
-        return await _stage(backend, root, action, opts)
+        stage = await _stage(backend, root, action, opts)
+        if action == "stage" and not stage.get("data") and scope.get("repair_thread_id") and stage["key"].startswith("done-"):
+            old = research_root(scope["repair_thread_id"])
+            manifest = await backend.aread_text(f"{old}/manifest.json")
+            receipt = await backend.aread_text(f"{old}/quality.json")
+            try:
+                if not receipt or hashlib.sha256(receipt.encode()).hexdigest() != json.loads(manifest or "{}").get("quality.json"):
+                    return stage
+                prior = json.loads(receipt)
+                expected = prior.get("stage_hashes", {}).get(stage["key"])
+                pending = set(prior.get("pending") or ())
+                if stage["key"].removeprefix("done-") in pending:
+                    return stage
+            except (ValueError, AttributeError):
+                return stage
+            if not expected:
+                return stage
+            stage = await _stage(backend, old, action, opts, expected=expected)
+            data = stage.get("data") or {}
+            quality = data.get("q") or {}
+            if any(quality.get(k) for k in ("unchecked", "removed", "uncovered")) or not data.get("items") or any(
+                not item.get("sources") or item.get("base_id") in pending for item in data["items"]
+            ):
+                return {"key": stage["key"], "data": None}
+        return stage
     if action == "answer_brief":
         qid = _qid(opts)
         reader = getattr(backend, "aread_text", None)
@@ -225,7 +258,11 @@ async def run_research_action(
 
     qid = None
     memo_format = None
-    if action in ("check_memo", "memo"):
+    if action == "convert_memo":
+        memo_format = opts.get("format")
+        if memo_format not in MEMO_FORMATS:
+            raise WorkflowUsageError("Unsupported memo format")
+    elif action in ("check_memo", "memo"):
         memo_format = await _write_memo(backend, root, action, opts)
     if action == "ask":
         question = opts.get("question")
@@ -256,13 +293,23 @@ async def run_research_action(
         if ok is False:
             raise WorkflowHostError("Could not save the base judgments")
 
-    if action in ("check", "finalize"):
+    task = None
+    if action == "check" and opts.get("unit"):
+        task = str(opts["unit"])
+        if not task.isalnum() or len(task) > 32:
+            raise WorkflowUsageError("Invalid check unit")
+        draft = opts.get("judgments") or {}
+        await _write(backend, f"{root}/analysis/stages/check-{task}.json", {
+            "analysis": {k: _clean_claims(v) for k, v in opts.get("analysis", {}).items() if k in ANALYSIS_SECTIONS},
+            "judgments": {k: _clean_judgments(draft.get(k)) for k in ("candidates", "reviews")},
+        })
+    if not task and action in ("check", "finalize"):
         analysis = opts.get("analysis")
         if analysis is not None:
             if not isinstance(analysis, dict):
                 raise WorkflowUsageError("research('finalize', {analysis}) must be an object of sections")
             for section in ANALYSIS_SECTIONS:
-                claims = _clean_claims(analysis.get(section))
+                claims = _clean_claims(analysis.get(section, []) if opts.get("quality", {}).get("verified") is not None else analysis.get(section))
                 if claims is None:
                     continue
                 ok = await backend.awrite_text(
@@ -272,7 +319,7 @@ async def run_research_action(
                 if ok is False:
                     raise WorkflowHostError(f"Could not save the {section} analysis draft")
 
-    if action in ("check", "finalize") and isinstance(opts.get("judgments"), dict):
+    if not task and action in ("check", "finalize") and isinstance(opts.get("judgments"), dict):
         draft = opts["judgments"]
         payload = {
             "candidates": _clean_judgments(draft.get("candidates")),
@@ -297,7 +344,6 @@ async def run_research_action(
         if ok is False:
             raise WorkflowHostError("Could not save the quality record")
 
-    task = None
     if action == "supplement":
         task = str(opts.get("task") or "")
         needs = opts.get("needs")
@@ -361,6 +407,7 @@ async def run_research_action(
     result["version"] = scope.get("version") or 1
     result["base_thread_id"] = base_thread
     if action == "prepare":
+        result["repair"] = bool(scope.get("repair_thread_id"))
         result["base_judgments"] = scope.get("base_judgments") or []
     return result
 
@@ -416,7 +463,7 @@ async def _write(backend: Any, path: str, value: Any) -> None:
         raise WorkflowHostError(f"Could not write {path.rsplit('/', 1)[-1]}")
 
 
-async def _stage(backend: Any, root: str, action: str, opts: dict[str, Any]) -> dict[str, Any]:
+async def _stage(backend: Any, root: str, action: str, opts: dict[str, Any], *, expected=None) -> dict[str, Any]:
     """Save or read one stage of the workflow's work: analysis/stages/<key>.json.
 
     A resumed run reads these back and skips what an earlier run finished.
@@ -434,7 +481,7 @@ async def _stage(backend: Any, root: str, action: str, opts: dict[str, Any]) -> 
         return {"key": key, "saved": True}
     reader = getattr(backend, "aread_text", None)
     text = await reader(path) if reader else None
-    if not text:
+    if not text or (expected and hashlib.sha256(text.encode()).hexdigest() != expected):
         return {"key": key, "data": None}
     try:
         return {"key": key, "data": json.loads(text)}
@@ -457,6 +504,7 @@ class ResearchProgress:
     def __init__(self, backend: Any, thread_id: str, run_id: str) -> None:
         self.backend = backend
         self.path = f"{research_root(thread_id)}/progress.json"
+        self._write_lock = asyncio.Lock()
         self.state: dict[str, Any] = {
             "run_id": run_id,
             "status": "running",
@@ -481,7 +529,8 @@ class ResearchProgress:
 
     async def save(self) -> None:
         try:
-            await self.backend.awrite_text(self.path, json.dumps(self.state, ensure_ascii=False))
+            async with self._write_lock:
+                await self.backend.awrite_text(self.path, json.dumps(self.state, ensure_ascii=False))
         except Exception:  # noqa: BLE001 - progress is advisory; the run goes on
             pass
 

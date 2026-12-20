@@ -138,7 +138,15 @@ async def create_thread_endpoint(
             "company_research": request.company_research.model_dump(mode="json")
         }
         identity = request.company_research_identity
-        if request.company_research_base:
+        if request.company_research_repair:
+            from src.server.services.company_research import base_research_scope
+
+            research_metadata = await base_research_scope(
+                request.company_research_repair, x_user_id, workspace_id=str(workspace_id),
+                spec=request.company_research, repair=True,
+            )
+            identity = research_metadata.get("company_research_identity")
+        elif request.company_research_base:
             from src.server.services.company_research import base_research_scope
 
             base = await base_research_scope(
@@ -148,6 +156,7 @@ async def create_thread_endpoint(
                 spec=request.company_research,
             )
             research_metadata["company_research_base"] = base["thread_id"]
+            research_metadata["company_research_base_judgments"] = base["judgments"]
             research_metadata["company_research_version"] = base["version"] + 1
             identity = identity or base.get("identity")
         else:

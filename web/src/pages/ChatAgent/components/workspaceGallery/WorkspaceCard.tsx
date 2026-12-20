@@ -1,9 +1,11 @@
-import type { KeyboardEvent } from 'react';
+import { useState, type KeyboardEvent } from 'react';
 import { MoreHorizontal, Pin } from 'lucide-react';
 
 import { useTranslation } from 'react-i18next';
 
-import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Dialog } from '@/components/ui/dialog';
+import { CompanyResearchDialog } from '../CompanyResearchForm';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { SkeletonBar } from '@/components/ui/skeleton';
 import { useWorkspaceText } from '@/hooks/useWorkspaceLabel';
 import { useIsMobile } from '@/hooks/useIsMobile';
@@ -29,7 +31,9 @@ interface CardMenuProps {
 /** Card menu dropdown (Pin / Rename / Duplicate / Move / Delete). */
 function CardMenu({ workspace, onTogglePin, onRename, onDuplicate, onMove, onDelete }: CardMenuProps) {
   const { t } = useTranslation();
+  const [research, setResearch] = useState(false);
   return (
+    <>
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
         <button
@@ -44,6 +48,7 @@ function CardMenu({ workspace, onTogglePin, onRename, onDuplicate, onMove, onDel
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" sideOffset={4}>
+        <DropdownMenuItem onSelect={() => setResearch(true)}>{t('companyResearch.title')}</DropdownMenuItem>
         <WorkspaceMenuItems
           workspace={workspace}
           onTogglePin={onTogglePin}
@@ -54,6 +59,10 @@ function CardMenu({ workspace, onTogglePin, onRename, onDuplicate, onMove, onDel
         />
       </DropdownMenuContent>
     </DropdownMenu>
+    {research && <Dialog open onOpenChange={setResearch}>
+      <CompanyResearchDialog workspaceId={workspace.workspace_id} onOpenChange={setResearch} />
+    </Dialog>}
+    </>
   );
 }
 

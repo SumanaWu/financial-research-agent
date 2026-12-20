@@ -753,6 +753,9 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning(f"Failed to start MarketInsightService: {e}")
 
+    from src.tools.secretary.research_batch import reconcile_batches
+    batch_worker = asyncio.create_task(reconcile_batches(), name="research-batches")
+
     # Start FilingWatch (daily check for new 10-K/10-Q after each research's cutoff)
     try:
         from src.server.services.filing_watch import FilingWatch
@@ -960,6 +963,9 @@ async def lifespan(app: FastAPI):
         await WorkspaceFileGCService.get_instance().stop()
     except Exception as e:
         logger.warning(f"Error shutting down WorkspaceFileGCService: {e}")
+
+    batch_worker.cancel()
+    await asyncio.gather(batch_worker, return_exceptions=True)
 
     # 0.1b. Shutdown FilingWatch
     try:

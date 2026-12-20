@@ -32,6 +32,7 @@ class ResearchRequest(BaseModel):
     as_of: date
     start: date | None = None
     cutoff_at: datetime | None = None
+    full_research: bool = False
     focus: str = Field(default="", max_length=2000)
     # Peer companies compared with this one (the company-research workflow collects them too).
     peers: list[str] = Field(default_factory=list, max_length=MAX_PEERS)
@@ -953,7 +954,7 @@ def filter_judgments(candidates, reviews, allowed, base_judgments=()):
                 "base_id": base["id"],
                 "statement": base["statement"],
                 "verdict": verdict,
-                "reason": str(review.get("reason") or "")[:1200],
+                "reason": str(review.get("reason") or "")[:2000],
                 # Only a weakened or mixed judgment gets new wording; a supported one stays as it was.
                 "proposed_statement": proposed.strip()
                 if verdict in ("weaken", "mixed") and isinstance(proposed, str) and proposed.strip()
@@ -970,7 +971,7 @@ def confirmed_judgments(items, decisions, base_judgments=()):
     A new candidate becomes a judgment when adopted. A review keeps its base
     judgment: adopted, the suggestion's wording and evidence replace it;
     rejected, the old wording and evidence stay. A base judgment no review
-    reached carries over unchanged. Undecided items carry nothing yet.
+    reached carries over unchanged, including placeholders without new evidence.
     """
     base = {j["id"]: j for j in base_judgments or [] if isinstance(j, dict) and j.get("id")}
     reviewed = {item["base_id"] for item in items if item["kind"] == "review"}
@@ -983,9 +984,9 @@ def confirmed_judgments(items, decisions, base_judgments=()):
         decision = decisions.get(item["id"])
         if item["kind"] == "new" and decision == "adopted":
             confirmed.append({"id": item["id"], "statement": item["statement"], "sources": item["sources"]})
-        elif item["kind"] == "review" and decision in ("adopted", "rejected"):
+        elif item["kind"] == "review" and (decision in ("adopted", "rejected") or not item.get("sources")):
             previous = base.get(item["base_id"]) or {}
-            adopted = decision == "adopted"
+            adopted = decision == "adopted" and item["verdict"] != "insufficient" and bool(item.get("sources"))
             confirmed.append(
                 {
                     "id": item["base_id"],
