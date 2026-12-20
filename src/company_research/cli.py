@@ -220,7 +220,6 @@ def collect(spec, root, identity, *, documents=True):
     quarterly = select_facts(facts, filings, cutoff(spec), annual=False)
     latest_quarter = max((o["end"] for o in quarterly), default=None)
     quarterly = [o for o in quarterly if o["end"] == latest_quarter]
-    write(root / "quarterly.json", quarterly)
     series = quarterly_series(facts, filings, cutoff(spec), start=spec.start)
     write(root / "quarters.json", series)
     accessions = {o["accession"] for o in observations + quarterly} | {
@@ -351,13 +350,10 @@ def snapshot_market(raw, spec, submissions, facts, filings, periods):
 
 
 def value_table(root, spec, rows, observations):
-    """valuation.json from raw/market.json; None for a snapshot taken without it."""
+    """valuation.json from raw/market.json."""
     from .valuation import build_valuation
 
-    path = root / "raw" / "market.json"
-    if not path.is_file():
-        return None
-    market = json.loads(path.read_text())
+    market = json.loads((root / "raw" / "market.json").read_text())
     if market.get("error") or not market.get("chart"):
         valuation = {"rows": [], "prices": [], "reason": "market data unavailable (" + (market.get("error") or "no prices") + ")"}
     else:
@@ -461,10 +457,9 @@ def peer_multiples(folder, spec, rows, observations):
     """One company's multiples on the as-of date, from its raw/market.json."""
     from .valuation import build_valuation
 
-    path = folder / "raw" / "market.json"
-    if not rows or not path.is_file():
+    if not rows:
         return None
-    market = json.loads(path.read_text())
+    market = json.loads((folder / "raw" / "market.json").read_text())
     if market.get("error") or not market.get("chart"):
         return None
     table = build_valuation(
@@ -498,8 +493,7 @@ def load_valuation(root):
 
 
 def load_quarters(root):
-    path = root / "quarters.json"
-    return json.loads(path.read_text()) if path.exists() else None
+    return json.loads((root / "quarters.json").read_text())
 
 
 def analysis_references(root, observations, sources):
@@ -705,18 +699,7 @@ def build(root, *, preserve_workbook=False):
         for s in sources:
             ws.append([s["id"], s["url"], s["acceptanceDateTime"]])
         series = load_quarters(root)
-        if series is not None:
-            quarter_sheet(wb, series)
-        else:
-            legacy = wb.create_sheet("Quarterly")
-            legacy.append(["Period", "Metric", "Value", "Source"])
-            quarter_path = root / "quarterly.json"
-            for item in (
-                json.loads(quarter_path.read_text()) if quarter_path.exists() else []
-            ):
-                legacy.append(
-                    [item["end"], item["metric"], item["value"], item["source_id"]]
-                )
+        quarter_sheet(wb, series)
         comparison = load_comparison(root)
         if comparison is not None:
             changes_sheet(wb, comparison)
@@ -799,7 +782,7 @@ def build(root, *, preserve_workbook=False):
                 for row in sheet.iter_rows(min_row=2, min_col=2):
                     for cell in row:
                         cell.font = Font(color="0000FF")
-            if sheet.title == "Quarterly" and series is not None:
+            if sheet.title == "Quarterly":
                 # Reported facts are declared inputs (blue); quarters are formulas.
                 for row in sheet.iter_rows(min_row=2):
                     for cell in row:
@@ -813,16 +796,8 @@ def build(root, *, preserve_workbook=False):
         for row in wb["Sources"].iter_rows(min_row=2):
             wb["Sources"].row_dimensions[row[0].row].height = 65
         wb["Sources"].column_dimensions["B"].width = 70
-        if series is None:
-            for row in wb["Quarterly"].iter_rows(min_row=2):
-                wb["Quarterly"].row_dimensions[row[0].row].height = 60
-                row[2].font = Font(color="0000FF")
-                row[2].comment = Comment(str(row[3].value), "Source")
-            wb["Quarterly"].column_dimensions["D"].width = 70
-        else:
-            quarterly_ws = wb["Quarterly"]
-            quarterly_ws.column_dimensions["A"].width = 48
-            quarterly_ws.freeze_panes = "B2"
+        wb["Quarterly"].column_dimensions["A"].width = 48
+        wb["Quarterly"].freeze_panes = "B2"
         wb.save(root / "research.xlsx")
     from .report import render as render_report
 

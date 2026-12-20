@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+from snapshot_files import complete
 from src.company_research.core import (
     ResearchRequest,
     calculate,
@@ -114,6 +115,7 @@ def test_report_bundle(tmp_path):
     )
     write(tmp_path / "sources.json", [])
     write(tmp_path / "observations.json", [])
+    complete(tmp_path)
     result = build(tmp_path)
     assert result["state"] == "blocked"
     assert (tmp_path / "research.xlsx").is_file()
@@ -157,6 +159,7 @@ def test_workbook_summary_and_company_title(tmp_path):
             }.items()
         ],
     )
+    complete(tmp_path)
     build(tmp_path)
     wb = load_workbook(tmp_path / "research.xlsx")
     overview = {r[0].value: r[1].value for r in wb["Overview"]}
@@ -339,6 +342,7 @@ def test_analysis_cannot_reference_unknown_source(tmp_path):
         {"business": [{"text": "Unsupported", "sources": ["missing"]}]},
     )
     with pytest.raises(ValueError, match="missing evidence"):
+        complete(tmp_path)
         build(tmp_path)
 
 
@@ -378,6 +382,7 @@ def test_narrative_render_preserves_reviewed_workbook(tmp_path):
     write(tmp_path / "request.json", {"cik": "0000320193", "as_of": "2024-12-31"})
     write(tmp_path / "sources.json", [])
     write(tmp_path / "observations.json", [])
+    complete(tmp_path)
     build(tmp_path)
     reviewed = (tmp_path / "research.xlsx").read_bytes()
     build(tmp_path, preserve_workbook=True)

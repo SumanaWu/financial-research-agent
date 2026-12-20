@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime
 
+from snapshot_files import complete
 from src.company_research.core import quarter_source_ids, quarterly_series
 
 FY = "2023-10-01"
@@ -114,6 +115,7 @@ def test_workbook_quarters_are_formulas_over_sourced_inputs(tmp_path):
     ])
     write(tmp_path / "observations.json", [])
     write(tmp_path / "quarters.json", series())
+    complete(tmp_path)
     result = build(tmp_path)
     ws = load_workbook(tmp_path / "research.xlsx")["Quarterly"]
     assert ws.cell(1, 5).value == f"FY2024 Q4 ({Q4})"

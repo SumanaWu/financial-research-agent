@@ -65,16 +65,6 @@ class ResearchRequest(BaseModel):
             raise ValueError("The research range can span at most ten years")
         return self
 
-    def model_dump(self, *args, **kwargs):
-        data = super().model_dump(*args, **kwargs)
-        # Requests without a range keep their original shape, so stored
-        # request.json files and thread scopes from before ranges still match.
-        if data.get("start") is None:
-            data.pop("start", None)
-        if not data.get("peers"):
-            data.pop("peers", None)
-        return data
-
     @field_validator("focus", mode="before")
     @classmethod
     def normalize_focus(cls, value):

@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from openpyxl import load_workbook
 from test_quarters import FILINGS, Q2, Q3, Q4, facts
 
+from snapshot_files import complete
 from src.company_research.cli import prepare, write
 from src.company_research.core import quarterly_series
 
@@ -29,6 +30,7 @@ def folder(root, as_of, sources, observations, series):
     write(root / "sources.json", sources)
     write(root / "observations.json", observations)
     write(root / "quarters.json", series)
+    complete(root)
 
 
 def src(accn, form="10-Q"):

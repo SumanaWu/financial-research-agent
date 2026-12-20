@@ -5,6 +5,7 @@ import json
 import shutil as _shutil
 from pathlib import Path
 
+from snapshot_files import complete
 from src.company_research.cli import finalize, prepare, seal, write
 from src.company_research.evidence import split_sections, text_blocks
 
@@ -56,6 +57,7 @@ def bundle(root):
     )
     (root / "raw").mkdir()
     (root / "raw" / f"{ACC}.html").write_text(FILING)
+    complete(root)
     write(
         root / "observations.json",
         [

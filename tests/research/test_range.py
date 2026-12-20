@@ -18,12 +18,10 @@ from src.company_research.evidence import evidence_sources
 from test_quarters import FILINGS, Q1, Q2, Q3, Q4, facts
 
 
-def test_no_start_keeps_the_original_request_shape() -> None:
+def test_no_start_means_the_default_range() -> None:
     spec = ResearchRequest(cik="320193", as_of=date(2024, 12, 31))
     assert spec.start is None
-    assert "start" not in spec.model_dump(mode="json")
-    stored = {"cik": "0000320193", "as_of": "2024-12-31", "cutoff_at": None, "focus": ""}
-    assert spec.model_dump(mode="json") == stored
+    assert spec.model_dump(mode="json")["start"] is None
 
 
 def test_a_start_is_kept_in_the_request() -> None:

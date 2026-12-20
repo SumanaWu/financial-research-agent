@@ -2,6 +2,7 @@
 
 import json
 
+from snapshot_files import complete
 from src.company_research.cli import analysis_references, peer_table, research_spec
 from src.company_research.core import VALUATION_GAP, ResearchRequest, fold_delivery, peer_reference_ids
 
@@ -20,6 +21,7 @@ def company(folder, accn, name, revenue):
     (folder / "observations.json").write_text(json.dumps(rows))
     (folder / "snapshot.json").write_text(json.dumps({"company": name}))
     (folder / "sources.json").write_text(json.dumps([{"id": accn, "url": f"https://sec.example/{accn}"}]))
+    complete(folder)
 
 
 def test_peer_table_lines_up_every_company(tmp_path) -> None:

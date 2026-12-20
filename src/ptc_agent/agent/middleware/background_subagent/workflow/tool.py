@@ -56,9 +56,6 @@ from src.observability import mark_tool_failed
 
 logger = structlog.get_logger(__name__)
 
-# Old names of renamed builtin workflows; threads created before a rename still
-# carry the old name in their history.
-WORKFLOW_ALIASES: dict[str, str] = {"company-research-v2": "company-research"}
 # Shipped research pipelines: always the shipped script, never a saved one.
 RESEARCH_WORKFLOWS = frozenset({"company-research", "peer-comparison"})
 
@@ -450,9 +447,6 @@ def create_run_workflow_tool(
                 "configured for this thread."
             )
 
-        if workflow in WORKFLOW_ALIASES:
-            logger.info("Workflow alias resolved", alias=workflow, workflow=WORKFLOW_ALIASES[workflow])
-            workflow = WORKFLOW_ALIASES[workflow]
         script, script_source = await _resolve_script(
             script, script_path, workflow
         )
