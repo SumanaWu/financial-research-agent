@@ -185,7 +185,7 @@ async def base_research_scope(base_thread_id, user_id, *, workspace_id, spec):
 
 
 # One level of sealed subfolders; everything else in a manifest is a plain name.
-_SEALED_NAME = re.compile(r"^(?:(?:raw|evidence|analysis|briefs)/)?[A-Za-z0-9][A-Za-z0-9._#\-]{0,200}$")
+_SEALED_NAME = re.compile(r"^(?:(?:raw|evidence|analysis|briefs|memo)/)?[A-Za-z0-9][A-Za-z0-9._#\-]{0,200}$")
 _MAX_MANIFEST_ENTRIES = 400
 _SMALL_FILE = 2_000_000
 _RAW_FILE = 25_000_000
@@ -338,6 +338,8 @@ async def research_result(thread_id, user_id, *, acquire=False):
         "valuation": _valuation_view(valuation),
         "quality": _quality_view(quality),
         "files": [name for name in entries if "/" not in name],
+        # The investment memo, when one was written (memo/memo.docx or .pdf).
+        "memos": [name for name in entries if re.fullmatch(r"memo/memo\.(?:docx|pdf)", name)],
         "progress": progress,
         "deep_checked": bool(acquire),
         **version,

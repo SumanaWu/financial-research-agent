@@ -12,7 +12,7 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => k
 
 const delivery: ResearchDelivery = { state: 'partial', root: 'research/test', spec: { cik: '0000320193', as_of: '2024-12-31' } };
 
-const renderCard = (props: { onOpenFile?: (path: string) => void; onResume?: (message: string) => void } = {}) =>
+const renderCard = (props: { onOpenFile?: (path: string) => void; onResume?: (message: string) => void; onMemo?: (message: string, format: 'docx' | 'pdf') => void } = {}) =>
   render(<QueryClientProvider client={new QueryClient()}><CompanyResearchResult threadId="test" workspaceId="ws" {...props} /></QueryClientProvider>);
 
 beforeEach(() => {
@@ -150,4 +150,16 @@ it('continues a failed run from where it stopped, once per run', async () => {
   fireEvent.click(button);
   expect(onResume).toHaveBeenCalledWith('companyResearch.resumeMessage');
   expect(button).toBeDisabled();
+});
+
+it('asks for an investment memo from the menu and lists a written memo first under files', async () => {
+  const onMemo = vi.fn();
+  vi.mocked(getResearchDelivery).mockResolvedValue({ ...delivery, files: ['report.html'], memos: ['memo/memo.pdf'] });
+  renderCard({ onMemo });
+  fireEvent.pointerDown(await screen.findByRole('button', { name: 'companyResearch.more' }), { button: 0, ctrlKey: false });
+  fireEvent.click(await screen.findByRole('menuitem', { name: /companyResearch.memo.pdf/ }));
+  expect(onMemo).toHaveBeenCalledWith('companyResearch.memo.message', 'pdf');
+  fireEvent.click(screen.getByRole('tab', { name: 'companyResearch.tab.files' }));
+  const buttons = screen.getAllByRole('button').map(item => item.textContent).filter(text => text === 'memo/memo.pdf' || text === 'report.html');
+  expect(buttons).toEqual(['memo/memo.pdf', 'report.html']);
 });

@@ -360,3 +360,26 @@ async def test_answer_saves_draft_and_notes_then_renders() -> None:
     assert "company_research.cli answer --root research/t-1 --qid q1734567890123" in backend.commands[0][0]
     with pytest.raises(WorkflowUsageError):
         await _run(ExecBackend(), "answer", opts={"qid": "../x", "claims": []})
+
+
+@pytest.mark.asyncio
+async def test_memo_saves_draft_with_sections_and_notes_then_renders_in_the_format() -> None:
+    backend = ExecBackend('{"file": "memo/memo.pdf"}')
+    claims = [{"section": "thesis", "text": "t", "sources": ["a"]}, {"section": "../x", "text": "u", "sources": []}, "bad"]
+    await _run(backend, "memo", opts={"title": "T", "claims": claims, "format": "pdf", "notes": {"checked": True, "first_issues": 2, "unverified": ["v"]}})
+    draft = json.loads(backend.writes["research/t-1/memo/draft.json"])
+    assert draft["title"] == "T" and [c["section"] for c in draft["claims"]] == ["thesis", "../x"]
+    assert json.loads(backend.writes["research/t-1/memo/notes.json"]) == {"checked": True, "first_issues": 2, "unverified": ["v"]}
+    assert "company_research.cli memo --root research/t-1 --format pdf" in backend.commands[0][0]
+
+
+@pytest.mark.asyncio
+async def test_memo_needs_a_known_format_and_claims_and_reads_its_brief() -> None:
+    with pytest.raises(WorkflowUsageError):
+        await _run(ExecBackend(), "memo", opts={"claims": [{"section": "thesis", "text": "t", "sources": []}], "format": "pptx"})
+    with pytest.raises(WorkflowUsageError):
+        await _run(ExecBackend(), "check_memo", opts={"claims": []})
+    backend = ReadBackend({"research/t-1/memo/brief.md": "# brief"})
+    assert (await _run(backend, "memo_text"))["text"] == "# brief"
+    with pytest.raises(WorkflowHostError):
+        await _run(ReadBackend({}), "memo_text")

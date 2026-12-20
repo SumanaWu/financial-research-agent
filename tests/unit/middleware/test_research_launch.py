@@ -92,6 +92,24 @@ async def test_a_refused_launch_is_left_to_the_model():
 
 
 @pytest.mark.asyncio
+async def test_a_memo_request_launches_the_memo_workflow_and_ends_the_turn():
+    history = [HumanMessage("Research AAPL"), AIMessage("Done."), HumanMessage("根据这份研究生成一份投资备忘录（PDF）")]
+    call = launch_call(history, resume=False, memo="pdf")
+    assert call["args"]["workflow"] == "research-memo" and call["args"]["params"] == {"format": "pdf"}
+    assert launch_call(history, resume=False, memo="pptx") is None
+
+    async def handler(request):
+        raise AssertionError("the model is not called")
+
+    middleware = ResearchLaunchMiddleware(memo="pdf")
+    launched = await middleware.awrap_model_call(_Request(history), handler)
+    call = launched.result[0].tool_calls[0]
+    after = [*history, launched.result[0], ToolMessage("Workflow run started: x", tool_call_id=call["id"])]
+    reply = await middleware.awrap_model_call(_Request(after), handler)
+    assert "备忘录" in reply.result[0].content and not reply.result[0].tool_calls
+
+
+@pytest.mark.asyncio
 async def test_rows_the_middleware_writes_do_not_hide_the_launch():
     """Live run: a tool-change system row and a runtime row followed the launch
     result, and the model was called anyway and polled the run files."""

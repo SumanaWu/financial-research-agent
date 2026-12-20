@@ -42,6 +42,7 @@ from .core import (
 )
 from .briefs import build_briefs, supplement
 from .check import run_check
+from .memo import MEMO_WORK
 from .evidence import build_evidence, evidence_ids, paragraph_lookup
 
 MAX_FILING_BYTES = 20_000_000
@@ -52,7 +53,7 @@ _last_request = [0.0]
 # Peers are collected by parallel processes; they share one pace through this file.
 _shared_pace = [None]
 # Subdirectories whose files are sealed into the manifest alongside top-level files.
-SEALED_DIRS = ("raw", "evidence", "analysis", "briefs")
+SEALED_DIRS = ("raw", "evidence", "analysis", "briefs", "memo")
 UNSEALED = {"manifest.json", "scope.json", "progress.json"}
 
 
@@ -960,7 +961,7 @@ def seal(root):
     for folder in SEALED_DIRS:
         if (root / folder).is_dir():
             for p in sorted((root / folder).iterdir()):
-                if p.is_file():
+                if p.is_file() and not (folder == "memo" and p.name in MEMO_WORK):
                     entries[f"{folder}/{p.name}"] = file_sha256(p)
     write(root / "manifest.json", entries)
 
@@ -1208,7 +1209,7 @@ def run_final_check(root):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "action", choices=["collect", "collect_peer", "build", "render", "seal", "prepare", "check", "supplement", "finalize", "question", "check_answer", "answer"]
+        "action", choices=["collect", "collect_peer", "build", "render", "seal", "prepare", "check", "supplement", "finalize", "question", "check_answer", "answer", "memo_brief", "check_memo", "memo"]
     )
     parser.add_argument("--root", required=True)
     parser.add_argument("--request-json")
@@ -1220,6 +1221,7 @@ def main():
     parser.add_argument("--base-root")
     parser.add_argument("--task")
     parser.add_argument("--qid")
+    parser.add_argument("--format")
     args = parser.parse_args()
     root = Path(args.root)
     if args.action == "collect":
@@ -1254,6 +1256,13 @@ def main():
 
         run = {"question": question_brief, "check_answer": check_answer, "answer": render_answer}[args.action]
         print(json.dumps(run(root, args.qid or ""), ensure_ascii=False))
+    elif args.action in ("memo_brief", "check_memo", "memo"):
+        from .memo import check_memo, memo_brief, render_memo
+
+        if args.action == "memo":
+            print(json.dumps(render_memo(root, args.format or ""), ensure_ascii=False))
+        else:
+            print(json.dumps((memo_brief if args.action == "memo_brief" else check_memo)(root), ensure_ascii=False))
     elif args.action == "finalize":
         print(json.dumps(finalize(root), ensure_ascii=False))
     elif args.action == "render":

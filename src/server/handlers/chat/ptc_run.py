@@ -501,6 +501,16 @@ async def astream_ptc_workflow(
                         and getattr(ctx, "action", None) == "resume"
                         for ctx in (request.additional_context or [])
                     ),
+                    # The result card's "investment memo" menu: the format asked for.
+                    "memo": next(
+                        (
+                            getattr(ctx, "format", None) or "docx"
+                            for ctx in (request.additional_context or [])
+                            if getattr(ctx, "type", None) == "company_research"
+                            and getattr(ctx, "action", None) == "memo"
+                        ),
+                        None,
+                    ),
                 }
                 if research_scope["base_thread_id"]:
                     # The base version's confirmed judgments are what this review re-tests.
@@ -524,6 +534,13 @@ async def astream_ptc_workflow(
                         " restarted the workflow with resume, which skips the parts the"
                         " earlier run finished. Do not start another run."
                         if research_scope["resume"]
+                        else ""
+                    )
+                    + (
+                        "\nThe user asked for an investment memo: the server has started"
+                        " the research-memo workflow. Do not start another run; report"
+                        " its result when it finishes."
+                        if research_scope["memo"]
                         else ""
                     )
                     + (

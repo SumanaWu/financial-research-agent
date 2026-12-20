@@ -99,6 +99,22 @@ def test_paragraph_citations_pass_and_status_gaps_are_reported(tmp_path, monkeyp
     assert "raw" not in "".join(result["files"])
 
 
+def test_a_sealed_memo_is_listed_and_checked(tmp_path, monkeypatch):
+    from src.company_research.memo import seal_memo
+
+    _sealed(tmp_path)
+    (tmp_path / "memo").mkdir()
+    (tmp_path / "memo" / "memo.pdf").write_bytes(b"%PDF-1.4 memo")
+    (tmp_path / "memo" / "draft.json").write_text("{}")
+    seal_memo(tmp_path)
+    service = _install_fakes(monkeypatch, tmp_path)
+    result = asyncio.run(service.research_result(THREAD, "u", acquire=True))
+    assert result["errors"] == [] and result["memos"] == ["memo/memo.pdf"]
+    (tmp_path / "memo" / "memo.pdf").write_bytes(b"%PDF-1.4 edited")
+    result = asyncio.run(service.research_result(THREAD, "u", acquire=True))
+    assert result["errors"] == ["file_changed:memo/memo.pdf"]
+
+
 def test_tampered_raw_filing_is_caught_only_by_the_deep_check(tmp_path, monkeypatch):
     _sealed(tmp_path)
     (tmp_path / "raw" / f"{ACC}.html").write_text("<p>edited</p>")

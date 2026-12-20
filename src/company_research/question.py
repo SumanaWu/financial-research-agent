@@ -131,16 +131,12 @@ def check_answer(root: Path, qid: str) -> dict:
     return {"qid": qid, "issues": issues}
 
 
-def render_answer(root: Path, qid: str) -> dict:
-    """answers/<qid>/answer.json and answer.md: the checked answer with numbered sources."""
+def numbered(root: Path, claims: list) -> tuple[list[str], list[str], list[str]]:
+    """Each claim's text with [n] marks, the numbered source list, and the cited IDs in order."""
     from .cli import load_peers, load_quarters, load_valuation
     from .evidence import paragraph_lookup
     from .report import build_sources
 
-    folder = _qdir(root, qid)
-    question = json.loads((folder / "question.json").read_text(encoding="utf-8"))["question"]
-    draft = json.loads((folder / "draft.json").read_text(encoding="utf-8"))
-    notes = json.loads((folder / "notes.json").read_text(encoding="utf-8")) if (folder / "notes.json").is_file() else {}
     snapshot = json.loads((root / "snapshot.json").read_text()) if (root / "snapshot.json").is_file() else {}
     sources = build_sources(
         root,
@@ -155,7 +151,6 @@ def render_answer(root: Path, qid: str) -> dict:
     refs = References(root)
     numbers: dict[str, int] = {}
     lines = []
-    claims = [c for c in draft.get("claims") or [] if isinstance(c, dict) and str(c.get("text") or "").strip()]
     for claim in claims:
         marks = []
         for ref in claim.get("sources") or []:
@@ -164,19 +159,30 @@ def render_answer(root: Path, qid: str) -> dict:
             numbers.setdefault(ref, len(numbers) + 1)
             marks.append(f"[{numbers[ref]}]")
         lines.append(str(claim["text"]).strip() + "".join(marks))
-    unverified = notes.get("unverified") or []
-    body = "\n\n".join(lines) if lines else "研究文件夹里的材料不足以回答这个问题。"
-    if unverified:
-        body += "\n\n未能核实、已从回答中去掉的内容：\n" + "\n".join(f"- {u}" for u in unverified)
     listing = []
     for ref, n in numbers.items():
         _, group, url, detail, _excerpt, _ = sources.describe(ref)
         listing.append(f"[{n}] {group} · {detail}" + (f" <{url}>" if url.startswith("http") else ""))
+    return lines, listing, list(numbers)
+
+
+def render_answer(root: Path, qid: str) -> dict:
+    """answers/<qid>/answer.json and answer.md: the checked answer with numbered sources."""
+    folder = _qdir(root, qid)
+    question = json.loads((folder / "question.json").read_text(encoding="utf-8"))["question"]
+    draft = json.loads((folder / "draft.json").read_text(encoding="utf-8"))
+    notes = json.loads((folder / "notes.json").read_text(encoding="utf-8")) if (folder / "notes.json").is_file() else {}
+    claims = [c for c in draft.get("claims") or [] if isinstance(c, dict) and str(c.get("text") or "").strip()]
+    lines, listing, cited = numbered(root, claims)
+    unverified = notes.get("unverified") or []
+    body = "\n\n".join(lines) if lines else "研究文件夹里的材料不足以回答这个问题。"
+    if unverified:
+        body += "\n\n未能核实、已从回答中去掉的内容：\n" + "\n".join(f"- {u}" for u in unverified)
     markdown = body + ("\n\n来源：\n" + "\n".join(listing) if listing else "")
     answer = {
         "question": question,
         "claims": claims,
-        "sources": list(numbers),
+        "sources": cited,
         "unverified": unverified,
         "checked": notes.get("checked", False),
         "markdown": markdown,
@@ -184,4 +190,3 @@ def render_answer(root: Path, qid: str) -> dict:
     (folder / "answer.json").write_text(json.dumps(answer, ensure_ascii=False, indent=1), encoding="utf-8")
     (folder / "answer.md").write_text(f"# {question}\n\n{markdown}\n", encoding="utf-8")
     return {"qid": qid, "claims": len(claims), "unverified": len(unverified), "markdown": markdown[:20_000]}
-

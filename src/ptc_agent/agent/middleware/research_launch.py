@@ -8,8 +8,10 @@ it. This middleware answers that first model call itself with the
 tool path (same admission, ledger, card and report-back) and the model only
 speaks once the run is under way.
 
-It fires on the thread's first turn, and on a turn the user asked to resume
-a failed run (``research_scope["resume"]``), at most once per user message.
+It fires on the thread's first turn, on a turn the user asked to resume
+a failed run (``research_scope["resume"]``), and on a turn the user asked for
+an investment memo from the result card (``research_scope["memo"]``, the
+format), at most once per user message.
 Once the launch has started the run, the next model call is answered too,
 with a fixed line saying the research runs in the background, and the turn
 ends: left to the model, it slept and polled the run files until the run
@@ -45,7 +47,13 @@ def _is_user_message(message: Any) -> bool:
     )
 
 
-def launch_call(messages: list[Any], *, resume: bool) -> dict[str, Any] | None:
+MEMO_WORKFLOW = "research-memo"
+MEMO_FORMATS = ("docx", "pdf")
+_MEMO_ZH = "投资备忘录正在后台生成和核对，完成后我会在这里汇报。"
+_MEMO_EN = "The investment memo is being written and checked in the background; I will report here when it is done."
+
+
+def launch_call(messages: list[Any], *, resume: bool, memo: str | None = None) -> dict[str, Any] | None:
     """The ``RunWorkflow`` call to answer with, or None to let the model speak."""
     last_user = max((i for i, m in enumerate(messages) if _is_user_message(m)), default=None)
     if last_user is None:
@@ -54,6 +62,13 @@ def launch_call(messages: list[Any], *, resume: bool) -> dict[str, Any] | None:
     if any(isinstance(m, AIMessage) for m in since):
         # This message already got its launch (or the model's answer).
         return None
+    if memo in MEMO_FORMATS:
+        return {
+            "name": "RunWorkflow",
+            "args": {"workflow": MEMO_WORKFLOW, "params": {"format": memo}, "description": f"Investment memo ({memo})"},
+            "id": f"{_CALL_PREFIX}{uuid.uuid4().hex[:12]}",
+            "type": "tool_call",
+        }
     first_turn = not any(isinstance(m, AIMessage) for m in messages[:last_user])
     if not (first_turn or resume):
         return None
@@ -79,7 +94,7 @@ def _has_cjk(text: str) -> bool:
     return any("\u4e00" <= ch <= "\u9fff" for ch in text)
 
 
-def launched_reply(messages: list[Any]) -> str | None:
+def launched_reply(messages: list[Any], *, memo: str | None = None) -> str | None:
     """The fixed line closing a turn whose launch started the run, else None.
 
     Only when the turn's model and tool messages since the user's message are
@@ -102,15 +117,19 @@ def launched_reply(messages: list[Any]) -> str | None:
         and _text(result.content).startswith(_STARTED)
     ):
         return None
-    return _RUNNING_ZH if _has_cjk(_text(messages[last_user].content)) else _RUNNING_EN
+    chinese = _has_cjk(_text(messages[last_user].content))
+    if memo in MEMO_FORMATS:
+        return _MEMO_ZH if chinese else _MEMO_EN
+    return _RUNNING_ZH if chinese else _RUNNING_EN
 
 
 class ResearchLaunchMiddleware(AgentMiddleware):
     """Answers a research thread's opening model call with the workflow launch."""
 
-    def __init__(self, *, resume: bool = False) -> None:
+    def __init__(self, *, resume: bool = False, memo: str | None = None) -> None:
         super().__init__()
         self.resume = resume
+        self.memo = memo if memo in MEMO_FORMATS else None
 
     async def awrap_model_call(
         self,
@@ -118,10 +137,10 @@ class ResearchLaunchMiddleware(AgentMiddleware):
         handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
     ) -> ModelResponse:
         messages = list(request.messages or [])
-        call = launch_call(messages, resume=self.resume)
+        call = launch_call(messages, resume=self.resume, memo=self.memo)
         if call is not None:
             return ModelResponse(result=[AIMessage(content="", tool_calls=[call])])
-        reply = launched_reply(messages)
+        reply = launched_reply(messages, memo=self.memo)
         if reply is not None:
             return ModelResponse(result=[AIMessage(content=reply)])
         return await handler(request)

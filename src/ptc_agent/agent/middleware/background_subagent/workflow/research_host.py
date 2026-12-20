@@ -32,11 +32,14 @@ RESEARCH_ACTIONS: dict[str, int] = {
     "ask": 120,
     "check_answer": 120,
     "answer": 120,
+    "memo_brief": 120,
+    "check_memo": 120,
+    "memo": 300,
     "finalize": 300,
 }
 # Host-only actions, no sandbox command: read a brief the program wrote, and
 # save or read back a stage of the workflow's own work (for resuming a run).
-READ_ACTIONS = ("brief", "save", "stage", "answer_brief")
+READ_ACTIONS = ("brief", "save", "stage", "answer_brief", "memo_text")
 # Steps shown on the result card; check and brief run inside "analysis".
 TRACKED_ACTIONS = ("collect", "collect_peer", "prepare", "finalize")
 ANALYSIS_SECTIONS = _BASE + _OPTIONAL
@@ -48,6 +51,9 @@ _STAGE_KEY = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 _QID = re.compile(r"^q\d{10,16}$")
 MAX_QUESTION_CHARS = 500
 MAX_ANSWER_CLAIMS = 12
+MAX_MEMO_CLAIMS = 40
+MEMO_FORMATS = ("docx", "pdf")
+MEMO_SECTIONS = ("thesis", "business", "financials", "valuation", "risks", "watch")
 MAX_NEEDS = 6
 MAX_NEED_CHARS = 300
 MAX_JUDGMENTS = 12
@@ -134,6 +140,7 @@ def build_command(
     cik: str | None = None,
     task: str | None = None,
     qid: str | None = None,
+    memo_format: str | None = None,
 ) -> str:
     parts = []
     if workspace:
@@ -153,6 +160,8 @@ def build_command(
         # The CLI names the first step "question".
         argv[3] = "question" if action == "ask" else action
         argv += ["--qid", qid]
+    if action == "memo" and memo_format:
+        argv += ["--format", memo_format]
     parts.append(" ".join(shlex.quote(a) for a in argv))
     return " && ".join(parts)
 
@@ -203,8 +212,17 @@ async def run_research_action(
         if text is None:
             raise WorkflowHostError(f"No brief for question {qid}")
         return {"qid": qid, "text": text[:MAX_BRIEF_CHARS]}
+    if action == "memo_text":
+        reader = getattr(backend, "aread_text", None)
+        text = await reader(f"{root}/memo/brief.md") if reader else None
+        if text is None:
+            raise WorkflowHostError("The memo brief was not written: run research('memo_brief') first")
+        return {"text": text[:MAX_BRIEF_CHARS]}
 
     qid = None
+    memo_format = None
+    if action in ("check_memo", "memo"):
+        memo_format = await _write_memo(backend, root, action, opts)
     if action == "ask":
         question = opts.get("question")
         if not isinstance(question, str) or not question.strip():
@@ -317,6 +335,7 @@ async def run_research_action(
         cik=peer,
         task=task,
         qid=qid,
+        memo_format=memo_format,
     )
     if env:
         # The identity rides in the environment of the last command only.
@@ -340,6 +359,33 @@ async def run_research_action(
     if action == "prepare":
         result["base_judgments"] = scope.get("base_judgments") or []
     return result
+
+
+async def _write_memo(backend: Any, root: str, action: str, opts: dict[str, Any]) -> str | None:
+    """Save the memo draft (and, for the final step, its check notes)."""
+    raw = opts.get("claims")
+    claims = _clean_claims(raw)
+    if not claims:
+        raise WorkflowUsageError(f"research('{action}', {{title, claims}}) needs the memo's claims")
+    # Keep each claim's section; _clean_claims keeps only text and sources.
+    for claim, original in zip(claims, [c for c in raw if isinstance(c, dict) and isinstance(c.get("text"), str) and isinstance(c.get("sources"), list)]):
+        section = original.get("section")
+        claim["section"] = section if section in MEMO_SECTIONS else str(section)[:40]
+    title = str(opts.get("title") or "")[:120]
+    await _write(backend, f"{root}/memo/draft.json", {"title": title, "claims": claims[:MAX_MEMO_CLAIMS]})
+    if action != "memo":
+        return None
+    fmt = opts.get("format")
+    if fmt not in MEMO_FORMATS:
+        raise WorkflowUsageError("research('memo', {format}) needs 'docx' or 'pdf'")
+    notes = opts.get("notes") if isinstance(opts.get("notes"), dict) else {}
+    first = notes.get("first_issues")
+    await _write(backend, f"{root}/memo/notes.json", {
+        "checked": bool(notes.get("checked")),
+        "first_issues": first if isinstance(first, int) else 0,
+        "unverified": [str(u)[:MAX_CLAIM_CHARS] for u in (notes.get("unverified") or [])[:MAX_MEMO_CLAIMS]],
+    })
+    return fmt
 
 
 async def _read_brief(backend: Any, root: str, opts: dict[str, Any]) -> dict[str, Any]:

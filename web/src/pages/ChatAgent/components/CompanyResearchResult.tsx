@@ -6,7 +6,7 @@ import { compactNumber, percent, percent1 } from '@/lib/format';
 import { queryKeys } from '@/lib/queryKeys';
 import { cn } from '@/lib/utils';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Bell, Check, ChevronDown, CircleAlert, Download, FileText, GitCompareArrows, History, Loader2, MoreHorizontal, RefreshCw, X } from 'lucide-react';
+import { AlertTriangle, Bell, Check, ChevronDown, CircleAlert, Download, FileText, FileSignature, GitCompareArrows, History, Loader2, MoreHorizontal, RefreshCw, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
@@ -320,6 +320,8 @@ function Files({ data, onDownload }: { data: ResearchDelivery; onDownload: (name
     const ia = FILE_ORDER.indexOf(a); const ib = FILE_ORDER.indexOf(b);
     return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
   });
+  // The investment memo (memo/memo.docx or .pdf) leads the list when there is one.
+  files.unshift(...(data.memos ?? []));
   return (
     <ul className="grid gap-1 sm:grid-cols-2">
       {files.map(name => (
@@ -411,7 +413,7 @@ function TabButton({ active, onClick, children }: { active: boolean; onClick: ()
   );
 }
 
-export default function CompanyResearchResult({ threadId, workspaceId, onOpenFile, onResume }: { threadId: string; workspaceId: string; onOpenFile?: (path: string) => void; onResume?: (message: string) => void }) {
+export default function CompanyResearchResult({ threadId, workspaceId, onOpenFile, onResume, onMemo }: { threadId: string; workspaceId: string; onOpenFile?: (path: string) => void; onResume?: (message: string) => void; onMemo?: (message: string, format: 'docx' | 'pdf') => void }) {
   const { t } = useTranslation();
   const [feedback, setFeedback] = useState<{ threadId: string; status: 'checking' | 'done' | 'error' } | null>(null);
   const [tab, setTab] = useState<Tab>('overview');
@@ -459,7 +461,7 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
   if (data.peers?.companies.length) tabs.push('peers');
   if (data.comparison) tabs.push('changes');
   if (data.judgments?.items.length) tabs.push('judgments');
-  if (files.length) tabs.push('files');
+  if (files.length || data.memos?.length) tabs.push('files');
   const activeTab = tabs.includes(tab) ? tab : 'overview';
   const delivered = data.state === 'partial' || data.state === 'blocked' || data.state === 'invalid';
   const failed = data.state === 'failed' || data.progress?.status === 'failed' || data.progress?.status === 'interrupted';
@@ -497,6 +499,12 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
               {delivered && <DropdownMenuSeparator />}
               {delivered && <DropdownMenuItem onSelect={() => { void checkUpdates(); }}><Bell className="size-3.5" aria-hidden />{t('companyResearch.updates.check')}</DropdownMenuItem>}
               {delivered && <DropdownMenuItem onSelect={() => setReviewing(true)}><GitCompareArrows className="size-3.5" aria-hidden />{t('companyResearch.startReview')}</DropdownMenuItem>}
+              {delivered && onMemo && <DropdownMenuSeparator />}
+              {delivered && onMemo && (['docx', 'pdf'] as const).map(format => (
+                <DropdownMenuItem key={format} onSelect={() => { onMemo(t('companyResearch.memo.message', { format: format === 'docx' ? 'Word' : 'PDF' }), format); }}>
+                  <FileSignature className="size-3.5" aria-hidden />{t(format === 'docx' ? 'companyResearch.memo.word' : 'companyResearch.memo.pdf')}
+                </DropdownMenuItem>
+              ))}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>

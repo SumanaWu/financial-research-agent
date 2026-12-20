@@ -96,6 +96,8 @@ export interface ResearchDelivery {
   gaps?: string[];
   errors?: string[];
   files?: string[];
+  /** The investment memo, when written: memo/memo.docx or memo/memo.pdf. */
+  memos?: string[];
   progress?: ResearchProgress | null;
   judgments?: ResearchJudgments | null;
   comparison?: ResearchComparison | null;

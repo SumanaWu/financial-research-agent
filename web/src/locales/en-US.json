@@ -248,7 +248,12 @@
     },
     "failedResumeHint": "This run stopped at “{{step}}”. You can continue from where it failed; finished parts are not redone.",
     "resume": "Continue from the failure",
-    "resumeMessage": "Continue this research from where it failed"
+    "resumeMessage": "Continue this research from where it failed",
+    "memo": {
+      "word": "Write investment memo (Word)",
+      "pdf": "Write investment memo (PDF)",
+      "message": "Write an investment memo from this research ({{format}})"
+    }
   },
   "common": {
     "submit": "Submit",

@@ -1,0 +1,131 @@
+"""The shipped research-memo script, run against a fake host."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from ptc_agent.agent.middleware.background_subagent.workflow.engine import (
+    WorkflowLimits,
+    run_workflow_script,
+)
+
+FOLDER = Path(__file__).resolve().parents[4] / "workflows/research-memo"
+SCRIPT = (FOLDER / "workflow.js").read_text()
+
+
+class Host:
+    def __init__(self, *, first_issues=(), verifier=(), second_issues=(), delivered=True):
+        self.first_issues, self.verifier, self.second_issues = list(first_issues), list(verifier), list(second_issues)
+        self.delivered = delivered
+        self.calls: list[tuple[str, dict]] = []
+        self.labels: list[str] = []
+        self.prompts: list[str] = []
+        self.checks = 0
+
+    async def agent(self, prompt: str, opts: dict[str, Any]) -> Any:
+        self.labels.append(opts["label"])
+        self.prompts.append(prompt)
+        if opts["agentType"] == "verifier":
+            issues = self.verifier if "revised" not in opts["label"] else []
+            return {"pass": not issues, "issues": issues}
+        assert opts["agentType"] == "equity-analyst"
+        text = "修改后" if opts["label"] == "Revise memo" else "初稿"
+        return {
+            "status": "done",
+            "title": "苹果投资备忘录",
+            "claims": [
+                {"section": "thesis", "text": f"{text}一", "sources": ["a"]},
+                {"section": "risks", "text": f"{text}二", "sources": ["b"]},
+            ],
+            "stance": "中性偏多",
+            "key_points": ["服务增长"],
+            "uncertain": ["估值"],
+        }
+
+    def phase(self, title: str) -> None:
+        pass
+
+    def log(self, message: str) -> None:
+        pass
+
+    async def research(self, action: str, opts: dict[str, Any]) -> Any:
+        self.calls.append((action, opts))
+        if action == "memo_brief":
+            return {"claims": 30 if self.delivered else 0, "judgments": 3, "chars": 100}
+        if action == "memo_text":
+            return {"text": "<brief>"}
+        if action == "save":
+            return {"key": opts["key"], "saved": True}
+        if action == "check_memo":
+            self.checks += 1
+            return {"issues": self.first_issues if self.checks == 1 else self.second_issues}
+        if action == "memo":
+            return {"file": f"memo/memo.{opts['format']}", "title": opts["title"], "sections": ["投资要点"], "claims": len(opts["claims"]), "numbers": {"matched": 3, "checked": 3}, "sealed": 4}
+        raise AssertionError(action)
+
+
+async def _run(host, args):
+    return await run_workflow_script(SCRIPT, args, host, WorkflowLimits())
+
+
+@pytest.mark.asyncio
+async def test_a_clean_memo_is_written_checked_laid_out_and_sealed():
+    host = Host()
+    outcome = await _run(host, {"format": "pdf"})
+    assert outcome.status == "completed", outcome.error
+    assert [c[0] for c in host.calls] == ["memo_brief", "memo_text", "save", "check_memo", "memo"]
+    assert host.labels == ["Memo draft", "Verify memo"]
+    # The verifier reads the analyst's handoff note.
+    assert "中性偏多" in host.prompts[1]
+    final = host.calls[-1][1]
+    assert final["format"] == "pdf" and final["notes"] == {"checked": True, "unverified": [], "first_issues": 0}
+    assert outcome.result["file"] == "memo/memo.pdf" and outcome.result["handoff"]["stance"] == "中性偏多"
+
+
+@pytest.mark.asyncio
+async def test_problems_are_revised_once_and_what_still_fails_is_removed():
+    host = Host(first_issues=[{"claim": None, "problem": "缺少「财务与现金流」一节"}], verifier=[{"claim": 1, "problem": "推断过度"}], second_issues=[{"claim": 1, "problem": "仍然对不上"}])
+    outcome = await _run(host, {"format": "docx"})
+    assert outcome.status == "completed", outcome.error
+    assert host.labels == ["Memo draft", "Verify memo", "Revise memo", "Verify memo (revised)"]
+    final = host.calls[-1][1]
+    assert [c["text"] for c in final["claims"]] == ["修改后一"]
+    assert final["notes"]["unverified"] == ["修改后二"] and final["notes"]["first_issues"] == 2
+
+
+@pytest.mark.asyncio
+async def test_no_memo_without_a_delivered_report_or_a_format():
+    outcome = await _run(Host(delivered=False), {"format": "docx"})
+    assert outcome.status != "completed" and "还没有交付报告" in (outcome.error or "")
+    outcome = await _run(Host(), {})
+    assert outcome.status != "completed" and "format" in (outcome.error or "")
+
+
+def test_the_card_matches_the_script():
+    card = json.loads((FOLDER / "capability.json").read_text())
+    assert card["params"]["properties"]["format"]["enum"] == ["docx", "pdf"]
+    assert "name: 'research-memo'" in SCRIPT
+
+
+@pytest.mark.parametrize("folder", ["research-memo", "research-question"])
+def test_the_scripts_schemas_fit_the_dispatch_caps(folder):
+    """Each response schema passes the engine's own shape check (depth, keys)."""
+    import re
+
+    from ptc_agent.agent.middleware.background_subagent.workflow.validation import _validate_schema
+    from src.config.models import WorkflowOrchestrationConfig
+
+    script = (FOLDER.parent / folder / "workflow.js").read_text()
+    names = re.findall(r"^const (\w+) = \{\n  type: 'object'", script, re.M)
+    assert len(names) == 2
+    for name in names:
+        start = script.index(f"const {name} = ")
+        body = script[start + len(f"const {name} = "): script.index("\n}\n", start) + 2]
+        js = re.sub(r"//.*", "", body)
+        js = re.sub(r"(\w+):", r'"\1":', js).replace("'", '"')
+        js = re.sub(r",(\s*[}\]])", r"\1", js)
+        _validate_schema(json.loads(js), WorkflowOrchestrationConfig())

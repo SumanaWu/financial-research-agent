@@ -72,11 +72,13 @@ class CompanyResearchContext(AdditionalContextBase):
     """An action on a company-research thread sent with the user's message.
 
     ``resume`` restarts the thread's failed workflow run from where it stopped;
-    the server starts the run itself, so nothing is added to the prompt.
+    ``memo`` writes an investment memo from the delivered research in
+    ``format``. The server starts either run itself.
     """
 
     type: Literal["company_research"] = "company_research"
-    action: Literal["resume"] = Field(..., description="What to do with the thread's research")
+    action: Literal["resume", "memo"] = Field(..., description="What to do with the thread's research")
+    format: Literal["docx", "pdf"] | None = Field(None, description="The memo's file format (memo only)")
 
 
 class WidgetContext(AdditionalContextBase):

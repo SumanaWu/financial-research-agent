@@ -1177,7 +1177,8 @@ class PTCAgent:
 
                 # The workflow starts before the model can do anything else.
                 research_launch = ResearchLaunchMiddleware(
-                    resume=bool(research_scope.get("resume"))
+                    resume=bool(research_scope.get("resume")),
+                    memo=research_scope.get("memo"),
                 )
 
         # The chart-layer tool, main agent only: appended after the subagent
