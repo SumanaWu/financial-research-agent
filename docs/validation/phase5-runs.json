@@ -1,0 +1,1423 @@
+{
+  "date": "2026-12-20",
+  "model": "deepseek-flash",
+  "thinking": "high",
+  "max_tokens": 32768,
+  "scope": "Frozen Phase 4 evidence, identical briefs within each pair, QuickJS + CLI, direct model adapter. Excludes live collection, UI, production tool loops, external delivery and billing reconciliation. No cache reset. Up to 8 calls per case, three cases in parallel.",
+  "versions": "P4 ad2c019. P5 first run before editor correction patch. Later benchmark snapshot during 9b73a59 development. Quality schema differs, compare complete workflows separately from complete content.",
+  "usd_per_million": {
+    "input": 0.15,
+    "cached": 0.003,
+    "output": 0.6
+  },
+  "scenarios": [
+    {
+      "label": "aapl-new",
+      "pairs": [
+        {
+          "order": [
+            "p5",
+            "p4"
+          ],
+          "p4": {
+            "label": "aapl-new",
+            "tag": "aapl-new-p4-bench1",
+            "workflow": "company-research",
+            "seconds": 201.6,
+            "status": "completed",
+            "calls": 20,
+            "errors": 0,
+            "input_tokens": 57190,
+            "output_tokens": 106542,
+            "cache_read_input_tokens": 573056,
+            "cache_creation_input_tokens": 0,
+            "claims": 31,
+            "numbers": {
+              "checked": 163,
+              "matched": 163
+            },
+            "coverage_rate": 1.0,
+            "support_rate": 1.0,
+            "pending": null,
+            "estimated_usd": 0.074223,
+            "max_tokens": 32768,
+            "removed": 0,
+            "unverified": 0,
+            "editor_ran": true,
+            "scope_version": 4
+          },
+          "p5": {
+            "label": "aapl-new",
+            "tag": "aapl-new-p5-final",
+            "workflow": "company-research",
+            "seconds": 179.6,
+            "status": "completed",
+            "calls": 20,
+            "errors": 0,
+            "input_tokens": 73936,
+            "output_tokens": 115351,
+            "cache_read_input_tokens": 538368,
+            "cache_creation_input_tokens": 0,
+            "claims": 32,
+            "numbers": {
+              "checked": 203,
+              "matched": 203
+            },
+            "coverage_rate": 1.0,
+            "support_rate": 1.0,
+            "pending": [
+              "summary",
+              "valuation"
+            ],
+            "estimated_usd": 0.081916,
+            "max_tokens": 32768,
+            "removed": 1,
+            "unverified": 1,
+            "editor_ran": true,
+            "scope_version": 5,
+            "restored": []
+          }
+        },
+        {
+          "order": [
+            "p4",
+            "p5"
+          ],
+          "p4": {
+            "label": "aapl-new",
+            "tag": "aapl-new-p4-bench2",
+            "workflow": "company-research",
+            "seconds": 329.3,
+            "status": "completed",
+            "calls": 17,
+            "errors": 0,
+            "input_tokens": 65320,
+            "output_tokens": 148539,
+            "cache_read_input_tokens": 515584,
+            "cache_creation_input_tokens": 0,
+            "claims": 34,
+            "numbers": {
+              "checked": 194,
+              "matched": 194
+            },
+            "coverage_rate": 1.0,
+            "support_rate": 1.0,
+            "pending": null,
+            "estimated_usd": 0.100468,
+            "max_tokens": 32768,
+            "removed": 1,
+            "unverified": 0,
+            "editor_ran": true,
+            "scope_version": 4
+          },
+          "p5": {
+            "label": "aapl-new",
+            "tag": "aapl-new-p5-bench2",
+            "workflow": "company-research",
+            "seconds": 251.0,
+            "status": "completed",
+            "calls": 16,
+            "errors": 0,
+            "input_tokens": 66287,
+            "output_tokens": 117453,
+            "cache_read_input_tokens": 450944,
+            "cache_creation_input_tokens": 0,
+            "claims": 32,
+            "numbers": {
+              "checked": 201,
+              "matched": 201
+            },
+            "coverage_rate": 1.0,
+            "support_rate": 1.0,
+            "pending": [
+              "summary"
+            ],
+            "estimated_usd": 0.081768,
+            "max_tokens": 32768,
+            "removed": 0,
+            "unverified": 1,
+            "editor_ran": true,
+            "scope_version": 5,
+            "restored": []
+          }
+        },
+        {
+          "order": [
+            "p5",
+            "p4"
+          ],
+          "p4": {
+            "label": "aapl-new",
+            "tag": "aapl-new-p4-bench3",
+            "workflow": "company-research",
+            "seconds": 188.6,
+            "status": "completed",
+            "calls": 18,
+            "errors": 0,
+            "input_tokens": 44411,
+            "output_tokens": 107378,
+            "cache_read_input_tokens": 592128,
+            "cache_creation_input_tokens": 0,
+            "claims": 33,
+            "numbers": {
+              "checked": 225,
+              "matched": 224
+            },
+            "coverage_rate": 1.0,
+            "support_rate": 1.0,
+            "pending": null,
+            "estimated_usd": 0.072865,
+            "max_tokens": 32768,
+            "removed": 0,
+            "unverified": 0,
+            "editor_ran": true,
+            "scope_version": 4
+          },
+          "p5": {
+            "label": "aapl-new",
+            "tag": "aapl-new-p5-bench3",
+            "workflow": "company-research",
+            "seconds": 201.3,
+            "status": "completed",
+            "calls": 21,
+            "errors": 0,
+            "input_tokens": 90167,
+            "output_tokens": 124464,
+            "cache_read_input_tokens": 555008,
+            "cache_creation_input_tokens": 0,
+            "claims": 33,
+            "numbers": {
+              "checked": 158,
+              "matched": 158
+            },
+            "coverage_rate": 1.0,
+            "support_rate": 1.0,
+            "pending": [
+              "judgments"
+            ],
+            "estimated_usd": 0.089868,
+            "max_tokens": 32768,
+            "removed": 1,
+            "unverified": 0,
+            "editor_ran": true,
+            "scope_version": 5,
+            "restored": []
+          }
+        }
+      ],
+      "completed_pairs": 3,
+      "comparison": {
+        "seconds": {
+          "p4": {
+            "median": 201.6,
+            "min": 188.6,
+            "max": 329.3
+          },
+          "p5": {
+            "median": 201.3,
+            "min": 179.6,
+            "max": 251.0
+          },
+          "change_pct": -0.1
+        },
+        "calls": {
+          "p4": {
+            "median": 18,
+            "min": 17,
+            "max": 20
+          },
+          "p5": {
+            "median": 20,
+            "min": 16,
+            "max": 21
+          },
+          "change_pct": 11.1
+        },
+        "estimated_usd": {
+          "p4": {
+            "median": 0.074223,
+            "min": 0.072865,
+            "max": 0.100468
+          },
+          "p5": {
+            "median": 0.081916,
+            "min": 0.081768,
+            "max": 0.089868
+          },
+          "change_pct": 10.4
+        }
+      },
+      "repair_of_first_p5": {
+        "label": "aapl-new",
+        "tag": "aapl-new-p5-repair",
+        "workflow": "company-research",
+        "seconds": 97.2,
+        "status": "completed",
+        "calls": 5,
+        "errors": 0,
+        "input_tokens": 31036,
+        "output_tokens": 21174,
+        "cache_read_input_tokens": 61312,
+        "cache_creation_input_tokens": 0,
+        "claims": 31,
+        "numbers": {
+          "checked": 170,
+          "matched": 170
+        },
+        "coverage_rate": 1.0,
+        "support_rate": 1.0,
+        "pending": [],
+        "estimated_usd": 0.017544,
+        "max_tokens": 32768,
+        "removed": 0,
+        "unverified": 0,
+        "editor_ran": true,
+        "scope_version": 5,
+        "restored": [
+          "business",
+          "trends",
+          "risks",
+          "judgments"
+        ]
+      }
+    },
+    {
+      "label": "aapl-review",
+      "pairs": [
+        {
+          "order": [
+            "p5",
+            "p4"
+          ],
+          "p4": {
+            "label": "aapl-review",
+            "tag": "aapl-review-p4-bench1",
+            "workflow": "company-research",
+            "seconds": 234.4,
+            "status": "completed",
+            "calls": 23,
+            "errors": 0,
+            "input_tokens": 38732,
+            "output_tokens": 180677,
+            "cache_read_input_tokens": 753920,
+            "cache_creation_input_tokens": 0,
+            "claims": 35,
+            "numbers": {
+              "checked": 247,
+              "matched": 247
+            },
+            "coverage_rate": 0.9091,
+            "support_rate": 1.0,
+            "pending": null,
+            "estimated_usd": 0.116478,
+            "max_tokens": 32768,
+            "removed": 4,
+            "unverified": 0,
+            "editor_ran": true,
+            "scope_version": 4
+          },
+          "p5": {
+            "label": "aapl-review",
+            "tag": "aapl-review-p5-final",
+            "workflow": "company-research",
+            "seconds": 222.4,
+            "status": "completed",
+            "calls": 31,
+            "errors": 0,
+            "input_tokens": 182801,
+            "output_tokens": 217904,
+            "cache_read_input_tokens": 897024,
+            "cache_creation_input_tokens": 0,
+            "claims": 39,
+            "numbers": {
+              "checked": 264,
+              "matched": 264
+            },
+            "coverage_rate": 1.0,
+            "support_rate": 1.0,
+            "pending": [
+              "J3"
+            ],
+            "estimated_usd": 0.160854,
+            "max_tokens": 32768,
+            "removed": 0,
+            "unverified": 0,
+            "editor_ran": true,
+            "scope_version": 5,
+            "restored": []
+          }
+        },
+        {
+          "order": [
+            "p4",
+            "p5"
+          ],
+          "p4": {
+            "label": "aapl-review",
+            "tag": "aapl-review-p4-bench2",
+            "workflow": "company-research",
+            "seconds": 355.6,
+            "status": "completed",
+            "calls": 30,
+            "errors": 0,
+            "input_tokens": 102856,
+            "output_tokens": 258881,
+            "cache_read_input_tokens": 1019392,
+            "cache_creation_input_tokens": 0,
+            "claims": 35,
+            "numbers": {
+              "checked": 215,
+              "matched": 215
+            },
+            "coverage_rate": 0.9091,
+            "support_rate": 1.0,
+            "pending": null,
+            "estimated_usd": 0.173815,
+            "max_tokens": 32768,
+            "removed": 6,
+            "unverified": 0,
+            "editor_ran": true,
+            "scope_version": 4
+          },
+          "p5": {
+            "label": "aapl-review",
+            "tag": "aapl-review-p5-bench2",
+            "workflow": "company-research",
+            "seconds": 317.3,
+            "status": "completed",
+            "calls": 27,
+            "errors": 1,
+            "input_tokens": 135006,
+            "output_tokens": 177673,
+            "cache_read_input_tokens": 866688,
+            "cache_creation_input_tokens": 0,
+            "claims": 36,
+            "numbers": {
+              "checked": 244,
+              "matched": 244
+            },
+            "coverage_rate": 1.0,
+            "support_rate": 1.0,
+            "pending": [
+              "summary",
+              "trends"
+            ],
+            "estimated_usd": 0.129455,
+            "max_tokens": 32768,
+            "removed": 1,
+            "unverified": 1,
+            "editor_ran": true,
+            "scope_version": 5,
+            "restored": []
+          }
+        },
+        {
+          "order": [
+            "p5",
+            "p4"
+          ],
+          "p4": {
+            "label": "aapl-review",
+            "tag": "aapl-review-p4-bench3",
+            "workflow": "company-research",
+            "seconds": 242.7,
+            "status": "completed",
+            "calls": 29,
+            "errors": 0,
+            "input_tokens": 71901,
+            "output_tokens": 184570,
+            "cache_read_input_tokens": 1092992,
+            "cache_creation_input_tokens": 0,
+            "claims": 38,
+            "numbers": {
+              "checked": 201,
+              "matched": 200
+            },
+            "coverage_rate": 0.9091,
+            "support_rate": 1.0,
+            "pending": null,
+            "estimated_usd": 0.124806,
+            "max_tokens": 32768,
+            "removed": 6,
+            "unverified": 0,
+            "editor_ran": true,
+            "scope_version": 4
+          },
+          "p5": {
+            "label": "aapl-review",
+            "tag": "aapl-review-p5-bench3",
+            "workflow": "company-research",
+            "seconds": 346.7,
+            "status": "completed",
+            "calls": 26,
+            "errors": 1,
+            "input_tokens": 85225,
+            "output_tokens": 197062,
+            "cache_read_input_tokens": 914944,
+            "cache_creation_input_tokens": 0,
+            "claims": 38,
+            "numbers": {
+              "checked": 250,
+              "matched": 250
+            },
+            "coverage_rate": 1.0,
+            "support_rate": 1.0,
+            "pending": [
+              "trends",
+              "changes"
+            ],
+            "estimated_usd": 0.133766,
+            "max_tokens": 32768,
+            "removed": 4,
+            "unverified": 0,
+            "editor_ran": true,
+            "scope_version": 5,
+            "restored": []
+          }
+        }
+      ],
+      "completed_pairs": 3,
+      "comparison": {
+        "seconds": {
+          "p4": {
+            "median": 242.7,
+            "min": 234.4,
+            "max": 355.6
+          },
+          "p5": {
+            "median": 317.3,
+            "min": 222.4,
+            "max": 346.7
+          },
+          "change_pct": 30.7
+        },
+        "calls": {
+          "p4": {
+            "median": 29,
+            "min": 23,
+            "max": 30
+          },
+          "p5": {
+            "median": 27,
+            "min": 26,
+            "max": 31
+          },
+          "change_pct": -6.9
+        },
+        "estimated_usd": {
+          "p4": {
+            "median": 0.124806,
+            "min": 0.116478,
+            "max": 0.173815
+          },
+          "p5": {
+            "median": 0.133766,
+            "min": 0.129455,
+            "max": 0.160854
+          },
+          "change_pct": 7.2
+        }
+      },
+      "repair_of_first_p5": {
+        "label": "aapl-review",
+        "tag": "aapl-review-p5-repair",
+        "workflow": "company-research",
+        "seconds": 294.9,
+        "status": "completed",
+        "calls": 6,
+        "errors": 0,
+        "input_tokens": 26359,
+        "output_tokens": 58931,
+        "cache_read_input_tokens": 211456,
+        "cache_creation_input_tokens": 0,
+        "claims": 39,
+        "numbers": {
+          "checked": 236,
+          "matched": 236
+        },
+        "coverage_rate": 1.0,
+        "support_rate": 1.0,
+        "pending": [],
+        "estimated_usd": 0.039947,
+        "max_tokens": 32768,
+        "removed": 0,
+        "unverified": 0,
+        "editor_ran": true,
+        "scope_version": 5,
+        "restored": [
+          "business",
+          "trends",
+          "risks",
+          "valuation",
+          "changes",
+          "reviews2"
+        ]
+      }
+    },
+    {
+      "label": "nvda-peers",
+      "pairs": [
+        {
+          "order": [
+            "p5",
+            "p4"
+          ],
+          "p4": {
+            "label": "nvda-peers",
+            "tag": "nvda-peers-p4-bench1",
+            "workflow": "company-research",
+            "seconds": 436.6,
+            "status": "completed",
+            "calls": 25,
+            "errors": 1,
+            "input_tokens": 65644,
+            "output_tokens": 207941,
+            "cache_read_input_tokens": 828672,
+            "cache_creation_input_tokens": 0,
+            "claims": 45,
+            "numbers": {
+              "checked": 246,
+              "matched": 246
+            },
+            "coverage_rate": 1.0,
+            "support_rate": 1.0,
+            "pending": null,
+            "estimated_usd": 0.137097,
+            "max_tokens": 32768,
+            "removed": 2,
+            "unverified": 0,
+            "editor_ran": true,
+            "scope_version": 4
+          },
+          "p5": {
+            "label": "nvda-peers",
+            "tag": "nvda-peers-p5-final",
+            "workflow": "company-research",
+            "seconds": 179.9,
+            "status": "completed",
+            "calls": 18,
+            "errors": 0,
+            "input_tokens": 84591,
+            "output_tokens": 123594,
+            "cache_read_input_tokens": 525056,
+            "cache_creation_input_tokens": 0,
+            "claims": 44,
+            "numbers": {
+              "checked": 216,
+              "matched": 216
+            },
+            "coverage_rate": 1.0,
+            "support_rate": 1.0,
+            "pending": [
+              "judgments"
+            ],
+            "estimated_usd": 0.08842,
+            "max_tokens": 32768,
+            "removed": 0,
+            "unverified": 1,
+            "editor_ran": true,
+            "scope_version": 5,
+            "restored": []
+          }
+        },
+        {
+          "order": [
+            "p4",
+            "p5"
+          ],
+          "p4": {
+            "label": "nvda-peers",
+            "tag": "nvda-peers-p4-bench2",
+            "workflow": "company-research",
+            "seconds": 344.1,
+            "status": "completed",
+            "calls": 26,
+            "errors": 0,
+            "input_tokens": 71171,
+            "output_tokens": 208196,
+            "cache_read_input_tokens": 856064,
+            "cache_creation_input_tokens": 0,
+            "claims": 36,
+            "numbers": {
+              "checked": 196,
+              "matched": 196
+            },
+            "coverage_rate": 1.0,
+            "support_rate": 1.0,
+            "pending": null,
+            "estimated_usd": 0.138161,
+            "max_tokens": 32768,
+            "removed": 4,
+            "unverified": 0,
+            "editor_ran": true,
+            "scope_version": 4
+          },
+          "p5": {
+            "label": "nvda-peers",
+            "tag": "nvda-peers-p5-bench2",
+            "workflow": "company-research",
+            "seconds": 183.1,
+            "status": "completed",
+            "calls": 21,
+            "errors": 0,
+            "input_tokens": 54273,
+            "output_tokens": 149039,
+            "cache_read_input_tokens": 621952,
+            "cache_creation_input_tokens": 0,
+            "claims": 36,
+            "numbers": {
+              "checked": 231,
+              "matched": 231
+            },
+            "coverage_rate": 1.0,
+            "support_rate": 1.0,
+            "pending": [
+              "judgments",
+              "summary",
+              "peers"
+            ],
+            "estimated_usd": 0.09943,
+            "max_tokens": 32768,
+            "removed": 5,
+            "unverified": 2,
+            "editor_ran": true,
+            "scope_version": 5,
+            "restored": []
+          }
+        },
+        {
+          "order": [
+            "p5",
+            "p4"
+          ],
+          "p4": {
+            "label": "nvda-peers",
+            "tag": "nvda-peers-p4-bench3",
+            "workflow": "company-research",
+            "seconds": 316.0,
+            "status": "completed",
+            "calls": 20,
+            "errors": 0,
+            "input_tokens": 66340,
+            "output_tokens": 175226,
+            "cache_read_input_tokens": 577152,
+            "cache_creation_input_tokens": 0,
+            "claims": 38,
+            "numbers": {
+              "checked": 244,
+              "matched": 244
+            },
+            "coverage_rate": 1.0,
+            "support_rate": 1.0,
+            "pending": null,
+            "estimated_usd": 0.116818,
+            "max_tokens": 32768,
+            "removed": 4,
+            "unverified": 0,
+            "editor_ran": true,
+            "scope_version": 4
+          },
+          "p5": {
+            "label": "nvda-peers",
+            "tag": "nvda-peers-p5-bench3",
+            "workflow": "company-research",
+            "seconds": 294.3,
+            "status": "completed",
+            "calls": 23,
+            "errors": 0,
+            "input_tokens": 96324,
+            "output_tokens": 184363,
+            "cache_read_input_tokens": 699008,
+            "cache_creation_input_tokens": 0,
+            "claims": 42,
+            "numbers": {
+              "checked": 229,
+              "matched": 229
+            },
+            "coverage_rate": 1.0,
+            "support_rate": 1.0,
+            "pending": [
+              "judgments",
+              "peers"
+            ],
+            "estimated_usd": 0.127163,
+            "max_tokens": 32768,
+            "removed": 1,
+            "unverified": 1,
+            "editor_ran": true,
+            "scope_version": 5,
+            "restored": []
+          }
+        }
+      ],
+      "completed_pairs": 3,
+      "comparison": {
+        "seconds": {
+          "p4": {
+            "median": 344.1,
+            "min": 316.0,
+            "max": 436.6
+          },
+          "p5": {
+            "median": 183.1,
+            "min": 179.9,
+            "max": 294.3
+          },
+          "change_pct": -46.8
+        },
+        "calls": {
+          "p4": {
+            "median": 25,
+            "min": 20,
+            "max": 26
+          },
+          "p5": {
+            "median": 21,
+            "min": 18,
+            "max": 23
+          },
+          "change_pct": -16.0
+        },
+        "estimated_usd": {
+          "p4": {
+            "median": 0.137097,
+            "min": 0.116818,
+            "max": 0.138161
+          },
+          "p5": {
+            "median": 0.09943,
+            "min": 0.08842,
+            "max": 0.127163
+          },
+          "change_pct": -27.5
+        }
+      },
+      "repair_of_first_p5": {
+        "label": "nvda-peers",
+        "tag": "nvda-peers-p5-repair",
+        "workflow": "company-research",
+        "seconds": 142.7,
+        "status": "completed",
+        "calls": 4,
+        "errors": 0,
+        "input_tokens": 14097,
+        "output_tokens": 39208,
+        "cache_read_input_tokens": 114304,
+        "cache_creation_input_tokens": 0,
+        "claims": 44,
+        "numbers": {
+          "checked": 249,
+          "matched": 249
+        },
+        "coverage_rate": 1.0,
+        "support_rate": 1.0,
+        "pending": [
+          "judgments",
+          "summary"
+        ],
+        "estimated_usd": 0.025982,
+        "max_tokens": 32768,
+        "removed": 0,
+        "unverified": 2,
+        "editor_ran": true,
+        "scope_version": 5,
+        "restored": [
+          "business",
+          "trends",
+          "risks",
+          "valuation",
+          "peers"
+        ]
+      }
+    }
+  ],
+  "diagnostics": [
+    {
+      "label": "aapl-new",
+      "tag": "aapl-new-p4-pair1",
+      "workflow": "company-research",
+      "seconds": 273.0,
+      "status": "completed",
+      "calls": 18,
+      "errors": 3,
+      "input_tokens": 54821,
+      "output_tokens": 102044,
+      "cache_read_input_tokens": 445568,
+      "cache_creation_input_tokens": 0,
+      "claims": 25,
+      "numbers": {
+        "checked": 134,
+        "matched": 134
+      },
+      "coverage_rate": 0.4,
+      "support_rate": 1.0,
+      "pending": null,
+      "estimated_usd": 0.070786,
+      "max_tokens": 12000,
+      "removed": 0,
+      "unverified": 0,
+      "editor_ran": true,
+      "scope_version": 4
+    },
+    {
+      "label": "aapl-new",
+      "tag": "aapl-new-p5-1",
+      "workflow": "company-research",
+      "seconds": 237.0,
+      "status": "script_error",
+      "calls": 17,
+      "errors": 2,
+      "input_tokens": 315931,
+      "output_tokens": 103408,
+      "cache_read_input_tokens": 223488,
+      "cache_creation_input_tokens": 0,
+      "claims": null,
+      "numbers": null,
+      "coverage_rate": null,
+      "support_rate": null,
+      "pending": null,
+      "estimated_usd": 0.110105,
+      "max_tokens": 12000
+    },
+    {
+      "label": "aapl-new",
+      "tag": "aapl-new-p5-high",
+      "workflow": "company-research",
+      "seconds": 244.3,
+      "status": "script_error",
+      "calls": 17,
+      "errors": 0,
+      "input_tokens": 90367,
+      "output_tokens": 96082,
+      "cache_read_input_tokens": 399360,
+      "cache_creation_input_tokens": 0,
+      "claims": null,
+      "numbers": null,
+      "coverage_rate": null,
+      "support_rate": null,
+      "pending": null,
+      "estimated_usd": 0.072402,
+      "max_tokens": 32768
+    },
+    {
+      "label": "aapl-new",
+      "tag": "aapl-new-p5-pair1",
+      "workflow": "company-research",
+      "seconds": 224.2,
+      "status": "completed",
+      "calls": 17,
+      "errors": 4,
+      "input_tokens": 51595,
+      "output_tokens": 105906,
+      "cache_read_input_tokens": 457600,
+      "cache_creation_input_tokens": 0,
+      "claims": 17,
+      "numbers": {
+        "checked": 92,
+        "matched": 92
+      },
+      "coverage_rate": 0.3,
+      "support_rate": 1.0,
+      "pending": [
+        "trends",
+        "risks"
+      ],
+      "estimated_usd": 0.072656,
+      "max_tokens": 12000,
+      "removed": 0,
+      "unverified": 2,
+      "editor_ran": true,
+      "scope_version": 5,
+      "restored": []
+    },
+    {
+      "label": "aapl-new",
+      "tag": "aapl-new-p5-pair2",
+      "workflow": "company-research",
+      "seconds": 236.4,
+      "status": "completed",
+      "calls": 20,
+      "errors": 4,
+      "input_tokens": 77233,
+      "output_tokens": 122636,
+      "cache_read_input_tokens": 571136,
+      "cache_creation_input_tokens": 0,
+      "claims": 30,
+      "numbers": {
+        "checked": 150,
+        "matched": 150
+      },
+      "coverage_rate": 1.0,
+      "support_rate": 1.0,
+      "pending": [
+        "editor"
+      ],
+      "estimated_usd": 0.08688,
+      "max_tokens": 12000,
+      "removed": 0,
+      "unverified": 1,
+      "editor_ran": false,
+      "scope_version": 5,
+      "restored": []
+    },
+    {
+      "label": "aapl-new",
+      "tag": "aapl-new-p5-resume",
+      "workflow": "company-research",
+      "seconds": 87.0,
+      "status": "completed",
+      "calls": 2,
+      "errors": 0,
+      "input_tokens": 12070,
+      "output_tokens": 20487,
+      "cache_read_input_tokens": 27136,
+      "cache_creation_input_tokens": 0,
+      "claims": 35,
+      "numbers": {
+        "checked": 222,
+        "matched": 222
+      },
+      "coverage_rate": 1.0,
+      "support_rate": 1.0,
+      "pending": [
+        "judgments"
+      ],
+      "estimated_usd": 0.014184,
+      "max_tokens": 32768,
+      "removed": 0,
+      "unverified": 1,
+      "editor_ran": true,
+      "scope_version": 5,
+      "restored": [
+        "business",
+        "trends",
+        "risks",
+        "valuation",
+        "judgments"
+      ]
+    },
+    {
+      "label": "aapl-review",
+      "tag": "aapl-review-p4-pair1",
+      "workflow": "company-research",
+      "seconds": 301.0,
+      "status": "completed",
+      "calls": 28,
+      "errors": 4,
+      "input_tokens": 242908,
+      "output_tokens": 195068,
+      "cache_read_input_tokens": 860800,
+      "cache_creation_input_tokens": 0,
+      "claims": 38,
+      "numbers": {
+        "checked": 248,
+        "matched": 248
+      },
+      "coverage_rate": 1.0,
+      "support_rate": null,
+      "pending": null,
+      "estimated_usd": 0.156059,
+      "max_tokens": 12000,
+      "removed": 1,
+      "unverified": 1,
+      "editor_ran": true,
+      "scope_version": 4
+    },
+    {
+      "label": "aapl-review",
+      "tag": "aapl-review-p5-1",
+      "workflow": "company-research",
+      "seconds": 331.0,
+      "status": "script_error",
+      "calls": 29,
+      "errors": 6,
+      "input_tokens": 401248,
+      "output_tokens": 206583,
+      "cache_read_input_tokens": 550144,
+      "cache_creation_input_tokens": 0,
+      "claims": null,
+      "numbers": null,
+      "coverage_rate": null,
+      "support_rate": null,
+      "pending": null,
+      "estimated_usd": 0.185787,
+      "max_tokens": 12000
+    },
+    {
+      "label": "aapl-review",
+      "tag": "aapl-review-p5-high",
+      "workflow": "company-research",
+      "seconds": 397.1,
+      "status": "script_error",
+      "calls": 27,
+      "errors": 0,
+      "input_tokens": 118538,
+      "output_tokens": 210257,
+      "cache_read_input_tokens": 814080,
+      "cache_creation_input_tokens": 0,
+      "claims": null,
+      "numbers": null,
+      "coverage_rate": null,
+      "support_rate": null,
+      "pending": null,
+      "estimated_usd": 0.146377,
+      "max_tokens": 32768
+    },
+    {
+      "label": "aapl-review",
+      "tag": "aapl-review-p5-pair1",
+      "workflow": "company-research",
+      "seconds": 286.6,
+      "status": "completed",
+      "calls": 28,
+      "errors": 5,
+      "input_tokens": 86617,
+      "output_tokens": 168790,
+      "cache_read_input_tokens": 819840,
+      "cache_creation_input_tokens": 0,
+      "claims": 25,
+      "numbers": {
+        "checked": 162,
+        "matched": 162
+      },
+      "coverage_rate": 0.4545,
+      "support_rate": 1.0,
+      "pending": [
+        "trends",
+        "editor",
+        "risks"
+      ],
+      "estimated_usd": 0.116726,
+      "max_tokens": 12000,
+      "removed": 2,
+      "unverified": 2,
+      "editor_ran": false,
+      "scope_version": 5,
+      "restored": []
+    },
+    {
+      "label": "aapl-review",
+      "tag": "aapl-review-p5-resume",
+      "workflow": "company-research",
+      "seconds": 99.6,
+      "status": "completed",
+      "calls": 2,
+      "errors": 0,
+      "input_tokens": 23809,
+      "output_tokens": 26107,
+      "cache_read_input_tokens": 23552,
+      "cache_creation_input_tokens": 0,
+      "claims": 41,
+      "numbers": {
+        "checked": 283,
+        "matched": 283
+      },
+      "coverage_rate": 1.0,
+      "support_rate": 1.0,
+      "pending": [
+        "J1",
+        "J3",
+        "J4",
+        "valuation"
+      ],
+      "estimated_usd": 0.019306,
+      "max_tokens": 32768,
+      "removed": 1,
+      "unverified": 0,
+      "editor_ran": true,
+      "scope_version": 5,
+      "restored": [
+        "business",
+        "trends",
+        "risks",
+        "valuation",
+        "changes",
+        "reviews1",
+        "reviews2"
+      ]
+    },
+    {
+      "label": "aapl-review",
+      "tag": "aapl-review-p5-selective",
+      "workflow": "company-research",
+      "seconds": 435.4,
+      "status": "completed",
+      "calls": 31,
+      "errors": 0,
+      "input_tokens": 102842,
+      "output_tokens": 204440,
+      "cache_read_input_tokens": 950144,
+      "cache_creation_input_tokens": 0,
+      "claims": 34,
+      "numbers": {
+        "checked": 220,
+        "matched": 220
+      },
+      "coverage_rate": 1.0,
+      "support_rate": 1.0,
+      "pending": [
+        "summary",
+        "focus",
+        "trends"
+      ],
+      "estimated_usd": 0.140941,
+      "max_tokens": 32768,
+      "removed": 2,
+      "unverified": 2,
+      "editor_ran": true,
+      "scope_version": 5,
+      "revision_items": 36,
+      "rechecked_items": 12,
+      "restored": []
+    },
+    {
+      "label": "nvda-peers",
+      "tag": "nvda-peers-p4-pair1",
+      "workflow": "company-research",
+      "seconds": 432.2,
+      "status": "completed",
+      "calls": 26,
+      "errors": 7,
+      "input_tokens": 65839,
+      "output_tokens": 183341,
+      "cache_read_input_tokens": 835200,
+      "cache_creation_input_tokens": 0,
+      "claims": 26,
+      "numbers": {
+        "checked": 145,
+        "matched": 145
+      },
+      "coverage_rate": 0.4545,
+      "support_rate": null,
+      "pending": null,
+      "estimated_usd": 0.122386,
+      "max_tokens": 12000,
+      "removed": 2,
+      "unverified": 2,
+      "editor_ran": false,
+      "scope_version": 4
+    },
+    {
+      "label": "nvda-peers",
+      "tag": "nvda-peers-p5-1",
+      "workflow": "company-research",
+      "seconds": 487.9,
+      "status": "cpu_timeout",
+      "calls": 23,
+      "errors": 6,
+      "input_tokens": 297061,
+      "output_tokens": 171666,
+      "cache_read_input_tokens": 471677,
+      "cache_creation_input_tokens": 0,
+      "claims": null,
+      "numbers": null,
+      "coverage_rate": null,
+      "support_rate": null,
+      "pending": null,
+      "estimated_usd": 0.148974,
+      "max_tokens": 12000
+    },
+    {
+      "label": "nvda-peers",
+      "tag": "nvda-peers-p5-extract",
+      "workflow": "company-research",
+      "seconds": 110.9,
+      "status": "completed",
+      "calls": 2,
+      "errors": 0,
+      "input_tokens": 12121,
+      "output_tokens": 18042,
+      "cache_read_input_tokens": 33664,
+      "cache_creation_input_tokens": 0,
+      "claims": 45,
+      "numbers": {
+        "checked": 245,
+        "matched": 245
+      },
+      "coverage_rate": 1.0,
+      "support_rate": 1.0,
+      "pending": [],
+      "estimated_usd": 0.012744,
+      "max_tokens": 32768,
+      "removed": 0,
+      "unverified": 0,
+      "editor_ran": true,
+      "scope_version": 5,
+      "restored": [
+        "business",
+        "trends",
+        "risks",
+        "valuation",
+        "peers",
+        "judgments"
+      ]
+    },
+    {
+      "label": "nvda-peers",
+      "tag": "nvda-peers-p5-high",
+      "workflow": "company-research",
+      "seconds": 242.9,
+      "status": "script_error",
+      "calls": 26,
+      "errors": 0,
+      "input_tokens": 156475,
+      "output_tokens": 194599,
+      "cache_read_input_tokens": 757504,
+      "cache_creation_input_tokens": 0,
+      "claims": null,
+      "numbers": null,
+      "coverage_rate": null,
+      "support_rate": null,
+      "pending": null,
+      "estimated_usd": 0.142503,
+      "max_tokens": 32768
+    },
+    {
+      "label": "nvda-peers",
+      "tag": "nvda-peers-p5-pair1",
+      "workflow": "company-research",
+      "seconds": 24.1,
+      "status": "script_error",
+      "calls": 11,
+      "errors": 0,
+      "input_tokens": 2445,
+      "output_tokens": 27561,
+      "cache_read_input_tokens": 165888,
+      "cache_creation_input_tokens": 0,
+      "claims": null,
+      "numbers": null,
+      "coverage_rate": null,
+      "support_rate": null,
+      "pending": null,
+      "estimated_usd": 0.017401,
+      "max_tokens": 12000
+    },
+    {
+      "label": "nvda-peers",
+      "tag": "nvda-peers-p5-resume",
+      "workflow": "company-research",
+      "seconds": 98.4,
+      "status": "completed",
+      "calls": 2,
+      "errors": 0,
+      "input_tokens": 18802,
+      "output_tokens": 25328,
+      "cache_read_input_tokens": 30848,
+      "cache_creation_input_tokens": 0,
+      "claims": 42,
+      "numbers": {
+        "checked": 331,
+        "matched": 331
+      },
+      "coverage_rate": 1.0,
+      "support_rate": 1.0,
+      "pending": [
+        "judgments"
+      ],
+      "estimated_usd": 0.01811,
+      "max_tokens": 32768,
+      "removed": 0,
+      "unverified": 1,
+      "editor_ran": true,
+      "scope_version": 5,
+      "restored": [
+        "business",
+        "trends",
+        "risks",
+        "valuation",
+        "peers",
+        "judgments"
+      ]
+    }
+  ],
+  "followups": [
+    {
+      "label": "aapl-new",
+      "tag": "aapl-new-p5-final",
+      "workflow": "research-question",
+      "seconds": 85.9,
+      "status": "completed",
+      "calls": 4,
+      "errors": 0,
+      "input_tokens": 3336,
+      "output_tokens": 21179,
+      "cache_read_input_tokens": 102784,
+      "cache_creation_input_tokens": 0,
+      "estimated_usd": 0.013516,
+      "max_tokens": 32768,
+      "format": null
+    },
+    {
+      "label": "aapl-new",
+      "tag": "aapl-new-p5-resume",
+      "workflow": "research-memo",
+      "seconds": 118.6,
+      "status": "completed",
+      "calls": 4,
+      "errors": 0,
+      "input_tokens": 39476,
+      "output_tokens": 33194,
+      "cache_read_input_tokens": 50944,
+      "cache_creation_input_tokens": 0,
+      "estimated_usd": 0.025991,
+      "max_tokens": 32768,
+      "format": "docx"
+    },
+    {
+      "label": "aapl-new",
+      "tag": "aapl-new-p5-resume",
+      "workflow": "research-memo",
+      "seconds": 1.8,
+      "status": "completed",
+      "calls": 0,
+      "errors": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "cache_creation_input_tokens": 0,
+      "estimated_usd": 0.0,
+      "max_tokens": 32768,
+      "format": "pdf"
+    },
+    {
+      "label": "aapl-new",
+      "tag": "aapl-new-p5-resume",
+      "workflow": "research-question",
+      "seconds": 149.1,
+      "status": "completed",
+      "calls": 4,
+      "errors": 0,
+      "input_tokens": 54461,
+      "output_tokens": 36658,
+      "cache_read_input_tokens": 51456,
+      "cache_creation_input_tokens": 0,
+      "estimated_usd": 0.030318,
+      "max_tokens": 32768,
+      "format": null
+    }
+  ],
+  "interrupted_usage": [
+    {
+      "tag": "aapl-new-p4-pair2",
+      "completed_calls": 4,
+      "known_usd": 0.009214
+    },
+    {
+      "tag": "aapl-review-p5-pair2",
+      "completed_calls": 33,
+      "known_usd": 0.153337
+    },
+    {
+      "tag": "nvda-peers-p5-pair2",
+      "completed_calls": 24,
+      "known_usd": 0.123028
+    },
+    {
+      "tag": "aapl-new-p5-final-memo",
+      "completed_calls": 0,
+      "known_usd": null,
+      "status": "process terminated before usable response"
+    }
+  ],
+  "estimated_recorded_usd": 4.1406
+}
