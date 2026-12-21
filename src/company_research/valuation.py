@@ -171,7 +171,7 @@ def build_valuation(*, ticker, chart, chart_url, metrics, observations, counts, 
             "fcf_yield": round(fcf / market_cap, 4) if fcf is not None and market_cap else None,
             "ev": round(ev) if ev is not None else None,
             "ev_ebitda": round(ev / ebitda, 2) if ev is not None and ebitda and ebitda > 0 else None,
-            "sources": [quote["id"], shares["accession"], *cite(("net_income", "revenue", "operating_cashflow", "capex", "debt", "debt_current", "short_borrowings", "cash", "short_investments", "operating_income", "d_and_a"), end)],
+            "sources": [quote["id"], shares["accession"], *cite(("net_income", "revenue", "operating_cashflow", "capex", "debt", "debt_current", "short_borrowings", "other_short_borrowings", "cash", "short_investments", "operating_income", "d_and_a"), end)],
         }
 
     for period_row in metrics:

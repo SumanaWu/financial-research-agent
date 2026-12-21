@@ -186,7 +186,7 @@ DERIVED_INPUTS = {
     "gross_margin": ("gross_profit", "revenue", "cost_of_revenue"),
     "operating_margin": ("operating_income", "revenue"),
     "ebitda": ("operating_income", "d_and_a"),
-    "net_debt": ("debt", "debt_current", "short_borrowings", "cash", "short_investments"),
+    "net_debt": ("debt", "debt_current", "short_borrowings", "other_short_borrowings", "cash", "short_investments"),
     "roe": ("net_income", "equity"),
     "shareholder_return": ("buybacks", "dividends"),
     "payout_of_fcf": ("buybacks", "dividends", "operating_cashflow", "capex"),

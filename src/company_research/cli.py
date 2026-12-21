@@ -1366,6 +1366,8 @@ def write_quality(root):
             continue
         if key in ("summary", "focus") and analysis.get(key):
             continue
+        if key == "focus" and not (json.loads((root / "request.json").read_text()).get("focus") if (root / "request.json").is_file() else ""):
+            continue  # no research focus was asked: nothing is owed
         if row.get("base_id") and key in reviewed:
             continue
         pending.append(key)

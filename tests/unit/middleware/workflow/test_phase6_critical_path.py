@@ -204,3 +204,13 @@ async def test_a_verifier_remark_about_the_whole_part_is_a_note_not_a_pending_it
     quality = final(host)["quality"]
     assert "risks" not in quality["uncovered"]
     assert quality["verifier_notes"]["risks"] == ["还可以写写汇率风险"]
+
+
+@pytest.mark.asyncio
+async def test_an_editor_focus_answer_without_a_research_focus_is_ignored() -> None:
+    host = Host(new(), editor={"summary": [], "focus": [{"text": "F", "sources": ["a"]}], "drop": [], "judgment_conflicts": []})
+    await run(host)
+    result = final(host)
+    assert "focus" not in result["analysis"]
+    assert not any(r["section"] == "focus" for r in result["quality"]["removed"])
+    assert "focus" not in result["quality"]["unchecked"]

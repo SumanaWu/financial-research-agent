@@ -669,6 +669,8 @@ const editorRun = async () => {
     const numbers = new Set(rows.flatMap(r => numbersIn(r.text)))
     return item.sources.length > 0 && item.sources.every(s => sources.has(s)) && numbersIn(item.text).every(x => numbers.has(x))
   }
+  // A focus answer only when the research has a focus.
+  if (!prepared.focus) edited.focus = []
   if ((edited.summary || []).length || (edited.focus || []).length) {
     items = [...(edited.summary || []), ...(edited.focus || [])].map(item => validCitations(item) ? item : { ...item, sources: [] })
     n = (edited.summary || []).length

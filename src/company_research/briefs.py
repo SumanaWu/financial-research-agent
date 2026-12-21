@@ -53,7 +53,7 @@ DERIVED = (
     ("gross_margin", "毛利率", ("gross_profit", "revenue", "cost_of_revenue"), "毛利润 / 收入"),
     ("operating_margin", "营业利润率", ("operating_income", "revenue"), "营业利润 / 收入"),
     ("ebitda", "EBITDA", ("operating_income", "d_and_a"), "营业利润 + 折旧摊销"),
-    ("net_debt", "净债务", ("debt", "debt_current", "short_borrowings", "cash", "short_investments"), "债务 − 现金及短期投资"),
+    ("net_debt", "净债务", ("debt", "debt_current", "short_borrowings", "other_short_borrowings", "cash", "short_investments"), "债务 − 现金及短期投资"),
     ("roe", "ROE", ("net_income", "equity"), "净利润 / 期末股东权益"),
     ("payout_of_fcf", "股东回报占自由现金流", ("buybacks", "dividends", "operating_cashflow", "capex"), "（回购 + 分红）/ 自由现金流"),
     ("sbc_ratio", "股权激励占收入", ("sbc", "revenue"), "股权激励 / 收入"),

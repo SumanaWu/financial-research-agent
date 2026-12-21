@@ -150,9 +150,17 @@ EXTRA_TAGS = {
     "cash": ["CashCashEquivalentsAndShortTermInvestments", "CashAndCashEquivalentsAtCarryingValue"],
     # Total debt where tagged; otherwise long-term debt, completed below with
     # the current portion and short-term borrowings (see _debt_total).
-    "debt": ["DebtLongtermAndShorttermCombinedAmount", "LongTermDebt", "LongTermDebtNoncurrent"],
-    "debt_current": ["LongTermDebtCurrent", "DebtCurrent"],
-    "short_borrowings": ["CommercialPaper", "ShortTermBorrowings"],
+    "debt": [
+        "DebtLongtermAndShorttermCombinedAmount",
+        "LongTermDebt",
+        "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities",
+        "LongTermDebtNoncurrent",
+        "LongTermDebtAndCapitalLeaseObligations",
+    ],
+    "debt_current": ["LongTermDebtCurrent", "DebtCurrent", "LongTermDebtAndCapitalLeaseObligationsCurrent"],
+    "short_borrowings": ["ShortTermBorrowings", "CommercialPaper"],
+    # Beside commercial paper, other short-term borrowings a company tags apart.
+    "other_short_borrowings": ["OtherShortTermBorrowings"],
     "short_investments": ["ShortTermInvestments", "MarketableSecuritiesCurrent", "AvailableForSaleSecuritiesDebtSecuritiesCurrent"],
     # Banks and lenders (shown only for them; see INDUSTRY_METRICS).
     "net_interest_income": ["InterestIncomeExpenseNet"],
@@ -175,7 +183,10 @@ EXTRA_TAGS = {
     "premiums": ["PremiumsEarnedNet", "PremiumsEarnedNetPropertyAndCasualty", "SupplementaryInsuranceInformationPremiumRevenue"],
     "claims": ["PolicyholderBenefitsAndClaimsIncurredNet", "IncurredClaimsPropertyCasualtyAndLiability"],
 }
-EXTRA_INSTANT = ("cash", "debt", "deposits", "loans", "debt_current", "short_borrowings", "short_investments")
+EXTRA_INSTANT = ("cash", "debt", "deposits", "loans", "debt_current", "short_borrowings", "other_short_borrowings", "short_investments")
+# Long-term debt tags that include the current portion, and those that do not.
+DEBT_WITH_CURRENT = ("LongTermDebt", "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities")
+DEBT_WITHOUT_CURRENT = ("LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations", "NoncurrentPortionOfNoncurrentBorrowings")
 
 # The same line items in the IFRS taxonomy (foreign private issuers filing
 # 20-F). Tags a company does not use are simply not found.
@@ -401,20 +412,25 @@ def _debt_total(values, tags):
     portion, so only short-term borrowings and commercial paper are added;
     ``LongTermDebtNoncurrent`` excludes it, so the current portion is added
     too. Nothing is added twice, and a missing piece is said, not assumed."""
+    tags = tags or {}
     debt = values.get("debt")
     if debt is None:
         return None, None
-    tag = (tags or {}).get("debt") or ""
+    tag = tags.get("debt") or ""
     if tag == "DebtLongtermAndShorttermCombinedAmount":
         return debt, "公司披露的债务合计"
     parts, total = ["长期债务"], debt
-    if tag == "LongTermDebtNoncurrent" and values.get("debt_current") is not None:
+    noncurrent = tag in DEBT_WITHOUT_CURRENT
+    if noncurrent and values.get("debt_current") is not None:
         total += values["debt_current"]
         parts.append("一年内到期部分")
     if values.get("short_borrowings") is not None:
         total += values["short_borrowings"]
-        parts.append("短期借款或商业票据")
-    if tag == "LongTermDebtNoncurrent" and values.get("debt_current") is None:
+        parts.append("短期借款" if tags.get("short_borrowings") == "ShortTermBorrowings" else "商业票据")
+        if tags.get("short_borrowings") == "CommercialPaper" and values.get("other_short_borrowings") is not None:
+            total += values["other_short_borrowings"]
+            parts.append("其他短期借款")
+    if noncurrent and values.get("debt_current") is None:
         parts.append("（未披露一年内到期部分）")
     return total, " + ".join(parts)
 

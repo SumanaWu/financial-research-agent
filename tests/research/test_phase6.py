@@ -283,8 +283,10 @@ def test_the_companys_own_non_gaap_reconciliation_leads_the_trends_evidence() ->
 def test_net_debt_adds_what_the_long_term_debt_tag_leaves_out() -> None:
     from src.company_research.core import _cash_total, _debt_total
 
-    noncurrent = {"debt": 100.0, "debt_current": 10.0, "short_borrowings": 5.0}
+    noncurrent = {"debt": 100.0, "debt_current": 10.0, "short_borrowings": 5.0, "other_short_borrowings": 2.0}
     assert _debt_total(noncurrent, {"debt": "LongTermDebtNoncurrent"})[0] == 115.0
+    # Commercial paper and other short-term borrowings tagged apart are both counted.
+    assert _debt_total(noncurrent, {"debt": "LongTermDebtAndCapitalLeaseObligations", "short_borrowings": "CommercialPaper"})[0] == 117.0
     # LongTermDebt already holds the current portion: only short-term borrowings are added.
     assert _debt_total(noncurrent, {"debt": "LongTermDebt"})[0] == 105.0
     assert _debt_total({"debt": 120.0, "debt_current": 10.0}, {"debt": "DebtLongtermAndShorttermCombinedAmount"})[0] == 120.0
