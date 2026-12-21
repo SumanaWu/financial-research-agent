@@ -442,7 +442,7 @@
         "max"
       ],
       "default": "high",
-      "write": "parameters.output_config.effort",
+      "write": "parameters.reasoning_effort",
       "on": {
         "parameters.thinking.type": "enabled"
       },

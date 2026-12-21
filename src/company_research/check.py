@@ -613,6 +613,27 @@ METRIC_ITEMS = {
 }
 
 
+def anomaly_applies(kind: str, metric: str) -> bool:
+    """Whether a year-over-year swing of ``metric`` must be explained for this
+    kind of company. A bank's, lender's or broker's operating cash flow swings
+    with its trading and lending book, so neither it nor free cash flow is
+    an anomaly to explain; a measure the kind does not use is not either."""
+    if metric in KIND_EXEMPT.get(kind, ()):
+        return False
+    if kind in ("bank", "lender", "broker") and metric in ("operating_cashflow", "free_cashflow", "operating_income", "capex"):
+        return False
+    return True
+
+
+def anomaly_figure_id(refs, metric: str, period: str) -> str | None:
+    """The short ID of an anomaly's figure, so the checklist can name it."""
+    for alias, entry in (getattr(refs, "aliases", None) or {}).items():
+        if alias.split(":")[1:2] == [metric] and alias.count(":") == 2 and any(
+                refs.period_of.get(s) == period for s in entry["sources"]):
+            return alias
+    return None
+
+
 def _kind(kind=None, financial=False):
     return kind or ("bank" if financial else "general")
 
@@ -678,13 +699,14 @@ def coverage_items(refs: References, section: str, *, new_filings=(), financial=
     if section == "trends":
         for anomaly in refs.anomalies:
             label = METRIC_NAMES.get(anomaly["metric"], anomaly["metric"])
-            if anomaly["metric"] in KIND_EXEMPT.get(kind, ()) or (
-                kind in ("bank", "lender") and anomaly["metric"] in ("free_cashflow", "operating_income")):
+            if not anomaly_applies(kind, anomaly["metric"]):
                 continue
+            figure = anomaly_figure_id(refs, anomaly["metric"], anomaly["period"])
             items.append(
                 {
                     "key": f"anomaly:{anomaly['metric']}:{anomaly['period']}",
-                    "label": f"解释{label}在 {anomaly['period']} 财年的异常变动（{anomaly['change']:+.0%}），引用当期申报里说明原因的段落",
+                    "label": f"解释{label}在 {anomaly['period']} 财年的异常变动（{anomaly['change']:+.0%}）：既要引用这个数字"
+                             + (f"（{figure}）" if figure else "") + "，也要引用当期申报里说明原因的段落",
                     "applicable": True,
                 }
             )

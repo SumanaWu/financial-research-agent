@@ -164,7 +164,7 @@ async def test_writers_get_the_shared_brief_first_then_their_own() -> None:
     assert prompt.startswith("<brief common>\n<brief trends>")
     assert "任务单" in prompt and "验收" in prompt
     assert host.prompts["Verify Financial trends"].startswith("<brief common>\n<brief trends>")
-    assert host.opts["Financial trends"]["timeout"] == 300
+    assert host.opts["Financial trends"]["timeout"] == 240
     assert host.opts["Verify Financial trends"]["agentType"] == "verifier"
 
 

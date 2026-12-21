@@ -26,7 +26,7 @@ from ptc_agent.agent.middleware.background_subagent.workflow.engine import (
     run_workflow_script,
 )
 
-STEP = 0.05
+STEP = 0.2
 EDITOR = {"summary": [{"text": "S", "sources": ["a#business-p1"]}], "drop": [], "judgment_conflicts": []}
 
 
@@ -56,7 +56,7 @@ def depth(spans: list[dict]) -> int:
     def d(i: int) -> int:
         if i not in memo:
             start = spans[i]["started_at"]
-            memo[i] = 1 + max([d(j) for j, s in enumerate(spans) if s["ended_at"] <= start + 1e-3] or [0])
+            memo[i] = 1 + max([d(j) for j, s in enumerate(spans) if s["ended_at"] <= start + STEP / 2] or [0])
         return memo[i]
 
     return max(d(i) for i in range(len(spans)))
@@ -194,3 +194,13 @@ def test_every_check_unit_the_scripts_name_passes_the_host_rule() -> None:
     for script in root.glob("*/workflow.js"):
         for name in re.findall(r"unit: '([^']*)'", script.read_text()):
             assert name.isalnum() and len(name) <= 32, (script.parent.name, name)
+
+
+@pytest.mark.asyncio
+async def test_a_verifier_remark_about_the_whole_part_is_a_note_not_a_pending_item() -> None:
+    host = Host(new(), editor={"summary": [], "drop": [], "judgment_conflicts": []},
+                verifier_issues={"Risks": [{"claim": None, "problem": "还可以写写汇率风险"}]})
+    await run(host)
+    quality = final(host)["quality"]
+    assert "risks" not in quality["uncovered"]
+    assert quality["verifier_notes"]["risks"] == ["还可以写写汇率风险"]

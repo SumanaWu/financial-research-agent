@@ -427,7 +427,9 @@ def common_brief(root: Path, spec: dict, company: str | None) -> tuple[str, set[
         out.append("")
         out.append("这是一家保险公司：毛利润、毛利率、EBITDA、资本开支和净债务对它不适用，不要写，也不算缺口。"
                    "用已赚保费、赔付及给付、赔付率说明承保；综合成本率只引用申报原文给出的数值。")
-    found_anomalies = _load(root, "anomalies.json", []) or []
+    from .check import anomaly_applies
+
+    found_anomalies = [a for a in (_load(root, "anomalies.json", []) or []) if anomaly_applies(kind, a["metric"])]
     if found_anomalies:
         out += ["", "## 需要解释的异常变动（程序按同比变动超过 50% 且金额超过收入 2% 标出）", ""]
         from .check import METRIC_NAMES

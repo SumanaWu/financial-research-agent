@@ -14,6 +14,7 @@ from ptc_agent.agent.middleware.closed_book import ClosedBookMiddleware, support
 @dataclass
 class Request:
     tools: list = field(default_factory=lambda: ["read_file", "execute_code"])
+    messages: list = field(default_factory=list)
     model_settings: dict = field(default_factory=dict)
     model: Any = None
 
@@ -66,3 +67,15 @@ async def test_the_async_path_narrows_too() -> None:
     finally:
         closed_book.closed_book_settings = original
     assert out.tools == []
+
+
+def test_a_closed_request_leaves_out_runtime_rows_ahead_of_the_brief() -> None:
+    from langchain_core.messages import HumanMessage
+
+    from ptc_agent.agent.middleware.runtime_context.durable import RUNTIME_UPDATE_SOURCE
+
+    row = HumanMessage("turn opened 2026-12-21 00:41", additional_kwargs={"lc_source": RUNTIME_UPDATE_SOURCE})
+    task = HumanMessage("<brief> task")
+    out = _run({}, Request(messages=[row, task]))
+    assert out.messages == [task]
+    assert _run(None, Request(messages=[row, task])).messages == [row, task]

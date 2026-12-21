@@ -156,3 +156,22 @@ def test_a_calculated_short_id_cites_only_its_own_inputs() -> None:
     aliases = fact_aliases(obs, metrics, [])
     assert sorted(aliases["calc:net_margin:FY2023"]["sources"]) == ["k:net_income:2023", "k:revenue:2023"]
     assert sorted(aliases["calc:revenue_growth:FY2023"]["sources"]) == ["k:revenue:2022", "k:revenue:2023"]
+
+
+def test_cash_flow_swings_are_not_anomalies_for_banks_lenders_or_brokers() -> None:
+    from src.company_research.check import anomaly_applies
+
+    assert not anomaly_applies("broker", "operating_cashflow") and not anomaly_applies("bank", "free_cashflow")
+    assert anomaly_applies("broker", "net_income") and anomaly_applies("general", "operating_cashflow")
+    assert anomaly_applies("insurance", "operating_cashflow")
+
+
+def test_an_anomaly_item_names_the_figure_to_cite() -> None:
+    refs = SimpleNamespace(
+        kind_of={}, metric_of={"k:ocf": "operating_cashflow"}, quarters=[], valuation={}, peers={},
+        anomalies=[{"metric": "operating_cashflow", "period": "2023-12-31", "change": -1.6}],
+        aliases={"fact:operating_cashflow:FY2023": {"sources": ["k:ocf"], "value": -1.0}},
+        period_of={"k:ocf": "2023-12-31"},
+    )
+    item = next(i for i in coverage_items(refs, "trends") if i["key"].startswith("anomaly:"))
+    assert "fact:operating_cashflow:FY2023" in item["label"]

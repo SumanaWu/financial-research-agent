@@ -8,6 +8,12 @@ workflow, the ``closed_book`` configurable key here) therefore reaches the
 model with an empty tool list, whatever tools its role or another middleware
 bound. With no tool to call, the agent loop ends after one model reply.
 
+A closed-book request also leaves out the runtime rows a subagent's stack
+writes into its history (the turn anchor with the minute the child started,
+surface rules): the task states its own dates, and a row that differs for
+every child sat ahead of the shared brief, so the provider's prefix cache
+missed the brief on every dispatch.
+
 When the dispatch also asks for a JSON reply (a schema) and the model speaks
 the OpenAI wire format with JSON output (DeepSeek, OpenAI), the request asks
 for ``response_format: json_object``, so a reply is always parseable JSON and
@@ -55,6 +61,14 @@ def supports_json_object(model: Any) -> bool:
     return "deepseek" in name or "deepseek" in base or "gpt" in name
 
 
+def is_runtime_row(message: Any) -> bool:
+    """A row the runtime context writes into history (turn anchor, changes)."""
+    from ptc_agent.agent.middleware.runtime_context.durable import RUNTIME_UPDATE_SOURCE
+
+    kwargs = getattr(message, "additional_kwargs", None) or {}
+    return kwargs.get("lc_source") == RUNTIME_UPDATE_SOURCE
+
+
 class ClosedBookMiddleware(AgentMiddleware):
     """Empty the tool list (and ask for JSON) for a closed-book dispatch."""
 
@@ -65,7 +79,11 @@ class ClosedBookMiddleware(AgentMiddleware):
         settings = dict(request.model_settings or {})
         if marker.get("json") and "response_format" not in settings and supports_json_object(request.model):
             settings["response_format"] = {"type": "json_object"}
-        return request.override(tools=[], model_settings=settings)
+        messages = [m for m in (request.messages or []) if not is_runtime_row(m)]
+        changes: dict[str, Any] = {"tools": [], "model_settings": settings}
+        if messages and len(messages) != len(request.messages or []):
+            changes["messages"] = messages
+        return request.override(**changes)
 
     def wrap_model_call(
         self, request: ModelRequest, handler: Callable[[ModelRequest], ModelResponse]

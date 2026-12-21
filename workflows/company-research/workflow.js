@@ -61,8 +61,10 @@ const FIXES = {
 
 // Timeouts per kind of work (seconds); a child that times out or fails is sent
 // once more. A closed-book child answers in one model call, so these bound a
-// stuck call, not a search through files.
-const TIMEOUT = { write: 300, verify: 180, edit: 240 }
+// stuck call, not a search through files. Set from the Phase 6 real runs
+// (152 writes: p95 60 s, max 160 s; 154 checks: p95 37 s, max 119 s; the
+// editor on low reasoning: under 100 s), with room above the longest seen.
+const TIMEOUT = { write: 240, verify: 150, edit: 240 }
 
 // Who stands in when an operator switched a role off (subagents.enabled).
 // A writer never stands in for the verifier: no one checks their own work.
@@ -536,15 +538,18 @@ const processUnit = async (unit) => {
         else if (!receipt2.confirmed.has(i)) bad.set(i, ['核验员没有给出结论'])
       }
       if (!receipt2 && rows2.length) unit.q.unchecked.push(unit.key)
+      // What the checklist still lacks is pending; what the verifier adds about
+      // the part as a whole is a note for the reader, not a missing item.
       unit.q.uncovered = second.issues.filter(x => x.claim === null).map(x => x.problem)
-        .concat(receipt2 ? receipt2.issues.filter((x) => x.claim == null).map((x) => x.problem) : [])
+      unit.q.notes = [...receipt.issues, ...(receipt2 ? receipt2.issues : [])].filter((x) => x.claim == null).map((x) => x.problem)
       unit.items = unit.items.filter((item, i) => {
         if (!bad.has(i)) return true
         remove(unit, i, bad.get(i).join('；'))
         return false
       })
     } else {
-      unit.q.uncovered = whole.map((x) => x.problem)
+      unit.q.uncovered = first.issues.filter((x) => x.claim == null).map((x) => x.problem)
+      unit.q.notes = receipt.issues.filter((x) => x.claim == null).map((x) => x.problem)
     }
     coverReviews(unit)
     if (!unit.q.unchecked.length) await finish(unit)
@@ -764,6 +769,7 @@ const quality = {
   unchecked: units.flatMap((u) => u.q.unchecked),
   open_questions: Object.fromEntries(units.filter((u) => u.open && u.open.length).map((u) => [u.key, u.open])),
   uncovered: Object.fromEntries(units.filter((u) => (u.q.uncovered || []).length).map((u) => [u.key, u.q.uncovered])),
+  verifier_notes: Object.fromEntries(units.filter((u) => (u.q.notes || []).length).map((u) => [u.key, u.q.notes])),
   resumed: restored,
 }
 quality.first_issues = quality.program_issues + quality.verifier_issues
