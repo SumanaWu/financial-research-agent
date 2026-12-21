@@ -18,6 +18,10 @@ from pathlib import Path
 # rule below picks the statements.
 SECTIONS_10K = {"1": "business", "1A": "risk", "7": "mdna", "8": "notes"}
 SECTIONS_10Q = {"2": "mdna", "1A": "risk", "1": "notes"}
+# A 20-F: Item 3 (key information, holding the risk factors), Item 4 (the
+# company), Item 5 (operating and financial review) and the statements, which
+# sit under Item 18 or, as F-pages, after Item 19: the longer of the two.
+SECTIONS_20F = {"3": "risk", "4": "business", "5": "mdna", "18": "notes", "19": "notes"}
 MIN_PARAGRAPH = 40
 MAX_PARAGRAPH = 2000
 MAX_PARAGRAPHS = 400
@@ -212,6 +216,29 @@ def _headings(blocks):
     return found
 
 
+# Section titles of reports without 10-K items (a 40-F's annual information
+# form, MD&A and statements), English, as US and Canadian filers write them.
+_TITLES = (
+    ("business", re.compile(r"^(description of (the )?business|general development of (the )?business|our business|business overview)\b", re.I)),
+    ("risk", re.compile(r"^(risk factors|business risks|risks and uncertainties)\b", re.I)),
+    ("mdna", re.compile(r"^management.s discussion and analysis\b", re.I)),
+    ("notes", re.compile(r"^notes to (the )?(audited )?consolidated financial statements\b", re.I)),
+)
+TITLED_SECTIONS = {name: name for name, _ in _TITLES}
+
+
+def _titled_headings(blocks):
+    found = []
+    for index, block in enumerate(blocks):
+        if len(block) > 120:
+            continue
+        for name, pattern in _TITLES:
+            if pattern.match(block.strip()):
+                found.append((index, name))
+                break
+    return found
+
+
 def split_sections(blocks: list[str], form: str, tables: list[dict] | None = None) -> dict[str, list[dict]]:
     """Pick, for each wanted item, the occurrence followed by the most prose.
 
@@ -230,8 +257,13 @@ def split_sections(blocks: list[str], form: str, tables: list[dict] | None = Non
         if press_tables:
             sections["presstable"] = press_tables
         return sections
-    wanted = SECTIONS_10Q if form.startswith("10-Q") else SECTIONS_10K
+    wanted = SECTIONS_10Q if form.startswith("10-Q") else SECTIONS_20F if form.startswith("20-F") else SECTIONS_10K
     headings = _headings(blocks)
+    if form.startswith("40-F") or not any(item in wanted for _, item in headings):
+        # A 40-F's items are not a 10-K's, and some reports have no items at
+        # all: read the sections by their titles instead.
+        wanted = TITLED_SECTIONS
+        headings = _titled_headings(blocks)
     best = {}
     for position, (start, item) in enumerate(headings):
         if item not in wanted:
@@ -241,6 +273,13 @@ def split_sections(blocks: list[str], form: str, tables: list[dict] | None = Non
         size = sum(len(b) for b in body)
         if size > best.get(item, (0, []))[0]:
             best[item] = (size, body, start, end)
+    # Two items read into one section (a 20-F's 18 and 19): the longer one.
+    by_name = {}
+    for item, value in best.items():
+        name = wanted[item]
+        if name not in by_name or value[0] > best[by_name[name]][0]:
+            by_name[name] = item
+    best = {item: value for item, value in best.items() if by_name[wanted[item]] == item}
     sections = {}
     kept_tables, note_tables = [], []
     for item, (_size, _body, start, end) in sorted(best.items(), key=lambda kv: kv[1][2]):
@@ -310,7 +349,7 @@ def press_paragraphs(blocks: list[str]) -> dict[str, list[dict]]:
 # Full-text evidence comes from the latest filings only: a long research range
 # would otherwise hand the analysts dozens of filings to read. Older filings
 # still back the financial values and stay citable by accession number.
-MAX_EVIDENCE_FILINGS = {"10-K": 3, "10-Q": 6, "8-K": 4}
+MAX_EVIDENCE_FILINGS = {"10-K": 3, "10-Q": 6, "8-K": 4, "20-F": 3, "40-F": 3}
 
 
 def evidence_sources(sources: list[dict]) -> list[dict]:

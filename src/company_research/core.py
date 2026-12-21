@@ -176,6 +176,55 @@ EXTRA_TAGS = {
     "claims": ["PolicyholderBenefitsAndClaimsIncurredNet", "IncurredClaimsPropertyCasualtyAndLiability"],
 }
 EXTRA_INSTANT = ("cash", "debt", "deposits", "loans", "debt_current", "short_borrowings", "short_investments")
+
+# The same line items in the IFRS taxonomy (foreign private issuers filing
+# 20-F). Tags a company does not use are simply not found.
+IFRS_TAGS = {
+    "revenue": ["Revenue", "RevenueFromContractsWithCustomers", "RevenueFromSaleOfGoods"],
+    "net_income": ["ProfitLossAttributableToOwnersOfParent", "ProfitLoss"],
+    "assets": ["Assets"],
+    "liabilities": ["Liabilities"],
+    "equity": ["EquityAttributableToOwnersOfParent", "Equity"],
+    "operating_cashflow": ["CashFlowsFromUsedInOperatingActivities"],
+    "capex": ["PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities", "PurchaseOfPropertyPlantAndEquipment"],
+    "cost_of_revenue": ["CostOfSales"],
+    "gross_profit": ["GrossProfit"],
+    "operating_income": ["ProfitLossFromOperatingActivities"],
+    "d_and_a": ["DepreciationAndAmortisationExpense", "AdjustmentsForDepreciationAndAmortisationExpense"],
+    "buybacks": ["PaymentsToAcquireOrRedeemEntitysShares"],
+    "dividends": ["DividendsPaidClassifiedAsFinancingActivities", "DividendsPaid"],
+    "cash": ["CashAndCashEquivalents"],
+    "debt": ["LongtermBorrowings", "Borrowings", "NoncurrentPortionOfNoncurrentBorrowings"],
+    "debt_current": ["CurrentPortionOfLongtermBorrowings"],
+    "short_borrowings": ["ShorttermBorrowings", "CurrentBorrowings"],
+    "short_investments": ["CurrentFinancialAssetsAtFairValueThroughProfitOrLoss", "ShorttermDepositsNotClassifiedAsCashEquivalents"],
+}
+ANNUAL_FORMS = ("10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A")
+QUARTERLY_FORMS = ("10-Q", "10-Q/A")
+
+
+def facts_profile(companyfacts) -> dict:
+    """Which taxonomy and currency a company reports in: the taxonomy that
+    holds its revenue or assets (us-gaap, else ifrs-full), and the unit most
+    of those facts use (its reporting currency, not a convenience translation)."""
+    facts = (companyfacts or {}).get("facts") or {}
+    for taxonomy, tags in (("us-gaap", TAGS), ("ifrs-full", IFRS_TAGS)):
+        group = facts.get(taxonomy) or {}
+        counts = {}
+        for metric in ("revenue", "assets", "net_income"):
+            for tag in tags.get(metric, []):
+                for unit, rows in ((group.get(tag) or {}).get("units") or {}).items():
+                    if unit.isalpha() and unit.isupper() and len(unit) == 3:
+                        counts[unit] = counts.get(unit, 0) + len(rows)
+        if counts:
+            return {"taxonomy": taxonomy, "currency": max(sorted(counts), key=lambda u: counts[u])}
+    return {"taxonomy": "us-gaap", "currency": "USD"}
+
+
+def _tag_table(taxonomy):
+    if taxonomy == "ifrs-full":
+        return {**IFRS_TAGS, "noncontrolling_interest": ["NoncontrollingInterests"]}
+    return _SELECT_TAGS
 # Measures that mean nothing for a bank or insurer, shown as "not applicable".
 NOT_FOR_FINANCIALS = ("gross_profit", "gross_margin", "operating_margin", "ebitda", "cost_of_revenue")
 _SELECT_TAGS = {**TAGS, **EXTRA_TAGS, "_lse": [LSE_TAG], "noncontrolling_interest": [NCI_TAG]}
@@ -205,8 +254,17 @@ def _derive_liabilities(result):
     return [r for r in result if not (r["metric"] == "noncontrolling_interest" and r["end"] in derived)]
 
 
-def select_facts(companyfacts, filings, end, *, annual=True):
-    """Select only facts tied to eligible accessions, never latest frame values."""
+def select_facts(companyfacts, filings, end, *, annual=True, profile=None):
+    """Select only facts tied to eligible accessions, never latest frame values.
+
+    Annual facts come from annual reports (10-K, 20-F, 40-F and amendments);
+    a 40-F filer whose annual figures are tagged only on a 6-K is read from
+    the 6-K facts marked as the full year (fp FY). Facts are read in the
+    company's taxonomy and reporting currency (``facts_profile``)."""
+    profile = profile or facts_profile(companyfacts)
+    taxonomy, currency = profile["taxonomy"], profile["currency"]
+    forty_f = any((f.get("form") or "").startswith("40-F") for f in filings)
+    forms = ANNUAL_FORMS + QUARTERLY_FORMS + (("6-K", "6-K/A") if forty_f and annual else ())
     eligible = {}
     for filing in filings:
         accepted = filing.get("acceptanceDateTime")
@@ -215,18 +273,18 @@ def select_facts(companyfacts, filings, end, *, annual=True):
         stamp = datetime.fromisoformat(accepted)
         if stamp.tzinfo is None:
             stamp = stamp.replace(tzinfo=ZoneInfo("America/New_York"))
-        if stamp <= end and filing.get("form") in ("10-K", "10-K/A", "10-Q", "10-Q/A"):
+        if stamp <= end and filing.get("form") in forms:
             eligible[filing["accessionNumber"]] = filing
     result = []
-    for metric, tags in _SELECT_TAGS.items():
+    for metric, tags in _tag_table(taxonomy).items():
         candidates = {}
         for rank, tag in enumerate(tags):
             records = (
                 companyfacts.get("facts", {})
-                .get("us-gaap", {})
+                .get(taxonomy, {})
                 .get(tag, {})
                 .get("units", {})
-                .get("USD", [])
+                .get(currency, [])
             )
             for fact in records:
                 filing = eligible.get(fact.get("accn"))
@@ -240,15 +298,14 @@ def select_facts(companyfacts, filings, end, *, annual=True):
                 ):
                     continue
                 # Duration facts must be annual; instant facts must come from an annual filing.
-                if filing["form"] not in (
-                    ("10-K", "10-K/A") if annual else ("10-Q", "10-Q/A")
-                ):
+                full_year_6k = filing["form"].startswith("6-K") and fact.get("fp") == "FY"
+                if not (full_year_6k or filing["form"] in (ANNUAL_FORMS if annual else QUARTERLY_FORMS)):
                     continue
                 if metric in _INSTANT:
                     if fact.get("start"):
                         continue
                     # Do not mix quarterly instants into annual comparison columns.
-                    if fact["end"] != filing.get("reportDate"):
+                    if fact["end"] != filing.get("reportDate") and not full_year_6k:
                         continue
                 else:
                     if not fact.get("start"):
@@ -267,7 +324,7 @@ def select_facts(companyfacts, filings, end, *, annual=True):
                         {
                             "metric": metric,
                             "value": value,
-                            "unit": "USD",
+                            "unit": currency,
                             "start": fact.get("start"),
                             "end": fact["end"],
                             "tag": tag,
@@ -445,11 +502,16 @@ def anomalies(rows):
 def validate_bundle(spec, observations, rows):
     errors = []
     end = cutoff(spec)
+    # One reporting currency throughout (USD, or a foreign issuer's own).
+    currencies = {item.get("unit") for item in observations}
+    if len(currencies) > 1:
+        errors.append("mixed_currency:" + ",".join(sorted(str(c) for c in currencies)))
     for item in observations:
         published = datetime.fromisoformat(item["published_at"])
         if published.tzinfo is None:
             published = published.replace(tzinfo=ZoneInfo("America/New_York"))
-        if item.get("unit") != "USD" or not math.isfinite(item["value"]):
+        unit = str(item.get("unit") or "")
+        if not (len(unit) == 3 and unit.isalpha() and unit.isupper()) or not math.isfinite(item["value"]):
             errors.append("invalid_value:" + item["source_id"])
         if published > end:
             errors.append("future_source:" + item["source_id"])
@@ -614,7 +676,11 @@ def validate_analysis(analysis, observations, sources, evidence_ids=()):
 FINANCIAL_GAP = "Financial company: operating cash flow, free cash flow and cash conversion do not measure a bank's cash generation"
 
 
-FOREIGN_GAP = "Foreign private issuer: annual reports are 20-F or 40-F, not 10-K and 10-Q"
+FOREIGN_GAP = "Foreign private issuer: annual analysis only (no 10-Q quarters; interim 6-K reports are not read as quarters)"
+FOREIGN_VALUATION = (
+    "foreign private issuer: the quote is per ADS and the share count per ordinary share, "
+    "and no reliable ADS ratio or exchange rate is on file, so no multiple is computed"
+)
 FOREIGN_FORMS = ("20-F", "20-F/A", "40-F", "40-F/A")
 
 
@@ -706,6 +772,42 @@ INDUSTRY_NOT_APPLICABLE = {
 }
 
 
+CURRENCY_NAMES = {
+    "USD": "美元", "TWD": "新台币", "CAD": "加元", "EUR": "欧元", "JPY": "日元", "CNY": "人民币",
+    "HKD": "港元", "GBP": "英镑", "CHF": "瑞士法郎", "KRW": "韩元", "INR": "印度卢比", "AUD": "澳元",
+    "BRL": "巴西雷亚尔", "DKK": "丹麦克朗", "SEK": "瑞典克朗", "NOK": "挪威克朗", "MXN": "墨西哥比索",
+    "ILS": "以色列谢克尔", "SGD": "新加坡元", "ZAR": "南非兰特",
+}
+
+
+import contextvars
+
+#: The reporting currency of the research being rendered (briefs, report,
+#: workbook): set once by the step that renders, read by the formatters.
+CURRENCY = contextvars.ContextVar("research_currency", default="USD")
+
+
+def money_unit(code: str | None = None) -> str:
+    """亿美元, 亿新台币, …: the amount unit the briefs and reports write."""
+    return "亿" + currency_name(code or CURRENCY.get())
+
+
+def currency_name(code: str | None) -> str:
+    """The reporting currency as the reports write it: 美元, 新台币, … or its code."""
+    return CURRENCY_NAMES.get(code or "USD", code or "USD")
+
+
+def research_currency(root) -> str:
+    """A research folder's reporting currency (its observations' unit)."""
+    import json as _json
+
+    try:
+        observations = _json.loads((root / "observations.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "USD"
+    return next((o.get("unit") for o in observations if isinstance(o, dict) and o.get("unit")), "USD")
+
+
 def is_financial(sic):
     """Banks, lenders and brokers (SIC 6000-6299), whose cash flow metrics mislead."""
     try:
@@ -740,11 +842,12 @@ def valuation_reference_ids(valuation):
 
 def fold_delivery(checks, *, workbook=None, analysis=None, quarters=None, peers=None, valuation=None, snapshot=None):
     """Add quarterly coverage, workbook recalculation and narrative status to bundle checks."""
-    if snapshot and snapshot.get("filer") == "foreign":
-        # Everything else missing follows from this; one clear reason reads better.
-        checks["gaps"] = [FOREIGN_GAP]
-        checks["state"] = "blocked"
-        return checks
+    foreign = bool(snapshot and snapshot.get("filer") == "foreign")
+    if foreign:
+        # Researched from its annual reports; quarters do not apply.
+        checks["gaps"] = [g for g in checks["gaps"] if not g.startswith(("Fewer than", "Only "))]
+        checks["gaps"].append(FOREIGN_GAP)
+        quarters = None
     if snapshot and is_financial(snapshot.get("sic")):
         checks["gaps"].append(FINANCIAL_GAP)
     if valuation and valuation.get("rows"):

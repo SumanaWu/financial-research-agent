@@ -32,8 +32,8 @@ async def resolve_company(request):
         if r["ticker"].upper() == symbol
         or str(r["cik_str"]).zfill(10) == symbol.zfill(10)
     ]
-    # A foreign private issuer files 20-F/40-F, which this research cannot read;
-    # say so at the form rather than after a run.
+    # A foreign private issuer files 20-F/40-F: researched from its annual
+    # reports (no quarters, no multiples); the form shows which kind it is.
     async def mark(match):
         try:
             submissions = await sec_client.submissions(match["cik"], request.identity)
@@ -49,7 +49,7 @@ async def resolve_company(request):
     }
 
 
-UPDATE_FORMS = ("10-K", "10-K/A", "10-Q", "10-Q/A")
+UPDATE_FORMS = ("10-K", "10-K/A", "10-Q", "10-Q/A", "20-F", "20-F/A", "40-F", "40-F/A")
 
 
 def filings_after(submissions, cutoff_at):

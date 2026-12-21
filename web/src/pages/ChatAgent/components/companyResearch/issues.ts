@@ -15,6 +15,7 @@ const RULES: ReadonlyArray<[RegExp, string, (m: RegExpMatchArray) => Record<stri
   [/^Foreign private issuer: /, 'foreign', () => ({})],
   [/^Valuation unavailable: no price or share count/, 'valuationNoData', () => ({})],
   [/^Valuation unavailable: market data unavailable/, 'valuationNoMarket', () => ({})],
+  [/^Valuation unavailable: foreign private issuer/, 'valuationForeign', () => ({})],
   [/^Valuation unavailable: (.*)$/, 'valuationReason', m => ({ reason: m[1] })],
   [/^Peer data unavailable: (\d+)$/, 'peerMissing', m => ({ cik: m[1] })],
   [/^Financial company: /, 'financial', () => ({})],

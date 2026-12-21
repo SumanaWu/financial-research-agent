@@ -292,3 +292,57 @@ def test_net_debt_adds_what_the_long_term_debt_tag_leaves_out() -> None:
     assert total == 100.0 and "未披露一年内到期部分" in basis
     assert _cash_total({"cash": 30.0, "short_investments": 20.0}, {"cash": "CashAndCashEquivalentsAtCarryingValue"})[0] == 50.0
     assert _cash_total({"cash": 30.0, "short_investments": 20.0}, {"cash": "CashCashEquivalentsAndShortTermInvestments"})[0] == 30.0
+
+
+def test_a_foreign_issuer_is_read_in_its_taxonomy_and_reporting_currency() -> None:
+    from src.company_research.core import calculate, facts_profile, select_facts, validate_bundle
+
+    filing = {"accessionNumber": "f", "form": "20-F", "acceptanceDateTime": "2024-04-18T06:00:00.000Z", "reportDate": "2023-12-31"}
+    later = {"accessionNumber": "g", "form": "20-F", "acceptanceDateTime": "2025-04-17T06:00:00.000Z", "reportDate": "2024-12-31"}
+
+    def fact(value, end="2023-12-31", accn="f", start="2023-01-01"):
+        return {"accn": accn, "start": start, "end": end, "val": value}
+
+    facts = {"facts": {"ifrs-full": {
+        "Revenue": {"units": {"TWD": [fact(2_161_736e6), fact(2_894_307e6, "2024-12-31", "g", "2024-01-01")],
+                              "USD": [fact(70_000e6)]}},
+        "ProfitLossAttributableToOwnersOfParent": {"units": {"TWD": [fact(838_498e6)]}},
+        "Assets": {"units": {"TWD": [{"accn": "f", "end": "2023-12-31", "val": 5_532_371e6}]}},
+    }}}
+    assert facts_profile(facts) == {"taxonomy": "ifrs-full", "currency": "TWD"}
+    observations = select_facts(facts, [filing, later], datetime(2024, 12, 31, 23, 59, tzinfo=UTC))
+    # The FY2024 report was filed after the cutoff: not read. No USD convenience figure mixed in.
+    assert {o["end"] for o in observations} == {"2023-12-31"}
+    assert {o["unit"] for o in observations} == {"TWD"}
+    revenue = next(o for o in observations if o["metric"] == "revenue")
+    assert revenue["value"] == 2_161_736e6 and revenue["tag"] == "Revenue"
+    from src.company_research.core import ResearchRequest
+
+    spec = ResearchRequest(cik="0001046179", as_of="2024-12-31")
+    rows = calculate(observations)
+    assert not [e for e in validate_bundle(spec, observations, rows)["errors"] if e.startswith(("invalid_value", "mixed_currency"))]
+
+
+def test_a_forty_f_filers_full_year_six_k_facts_are_annual() -> None:
+    from src.company_research.core import select_facts
+
+    filings = [{"accessionNumber": "a", "form": "40-F", "acceptanceDateTime": "2025-02-01T00:00:00.000Z", "reportDate": "2024-12-31"},
+               {"accessionNumber": "s", "form": "6-K", "acceptanceDateTime": "2025-01-30T00:00:00.000Z", "reportDate": "2024-12-31"}]
+    facts = {"facts": {"us-gaap": {"NetIncomeLoss": {"units": {"CAD": [
+        {"accn": "s", "start": "2024-01-01", "end": "2024-12-31", "val": 4450e6, "fp": "FY"},
+        {"accn": "s", "start": "2024-10-01", "end": "2024-12-31", "val": 1100e6, "fp": "Q4"},
+    ]}}}}}
+    observations = select_facts(facts, filings, datetime(2025, 6, 30, tzinfo=UTC))
+    assert [(o["metric"], o["value"], o["unit"]) for o in observations] == [("net_income", 4450e6, "CAD")]
+
+
+def test_amounts_are_written_in_the_reporting_currency() -> None:
+    from src.company_research.briefs import money
+    from src.company_research.core import CURRENCY
+
+    token = CURRENCY.set("TWD")
+    try:
+        assert money(2e11) == "2,000.00 亿新台币"
+    finally:
+        CURRENCY.reset(token)
+    assert money(2e11) == "2,000.00 亿美元"

@@ -416,7 +416,16 @@ def value_table(root, spec, rows, observations):
     from .valuation import build_valuation
 
     market = json.loads((root / "raw" / "market.json").read_text())
-    if market.get("error") or not market.get("chart"):
+    from .core import FOREIGN_VALUATION
+
+    submissions_path = root / "raw" / "submissions.json"
+    foreign = submissions_path.is_file() and filer_kind(json.loads(submissions_path.read_text())) == "foreign"
+    currencies = {o.get("unit") for o in observations}
+    if foreign or currencies - {"USD"}:
+        # A quote per ADS against ordinary shares, or amounts in another
+        # currency: no multiple without a disclosed ratio and a dated rate.
+        valuation = {"rows": [], "prices": [], "reason": FOREIGN_VALUATION}
+    elif market.get("error") or not market.get("chart"):
         valuation = {"rows": [], "prices": [], "reason": "market data unavailable (" + (market.get("error") or "no prices") + ")"}
     else:
         valuation = build_valuation(
@@ -499,6 +508,9 @@ def peer_table(root, spec):
                 "quarters": len(quarters),
                 "latest_quarter": quarters[-1]["label"] if quarters else None,
                 "values": values,
+                # A peer reporting in another currency: amounts not comparable
+                # without a conversion the table does not make.
+                "currency": next((o.get("unit") for o in observations if o.get("unit")), "USD"),
                 "sources": refs,
                 "valuation": market,
                 "filings": {s["id"]: s.get("url") for s in sources},
@@ -685,6 +697,10 @@ def build(root, *, preserve_workbook=False):
 
     spec = ResearchRequest(**json.loads((root / "request.json").read_text()))
     observations = json.loads((root / "observations.json").read_text())
+    from .core import CURRENCY
+
+    currency = next((o.get("unit") for o in observations if o.get("unit")), "USD")
+    CURRENCY.set(currency)
     rows = calculate(observations, spec.start)
     checks = validate_bundle(spec, observations, rows)
     write(root / "metrics.json", rows)
@@ -774,9 +790,9 @@ def build(root, *, preserve_workbook=False):
         if all_rows:
             latest = len(all_rows) + 1
             overview.append(["Latest fiscal period", f"=Financials!A{latest}"])
-            overview.append(["Revenue (USD)", f"=Financials!B{latest}"])
-            overview.append(["Net income (USD)", f"=Financials!C{latest}"])
-            overview.append(["Free cashflow (USD)", f"=Metrics!B{latest}"])
+            overview.append([f"Revenue ({currency})", f"=Financials!B{latest}"])
+            overview.append([f"Net income ({currency})", f"=Financials!C{latest}"])
+            overview.append([f"Free cashflow ({currency})", f"=Metrics!B{latest}"])
             overview.append(["Net margin", f"=Metrics!C{latest}"])
             overview.cell(overview.max_row, 2).number_format = "0.00%"
         for gap in checks["gaps"]:

@@ -129,8 +129,14 @@ def gap_text(gap):
     return gap
 
 
+def unit():
+    from .core import money_unit
+
+    return money_unit()
+
+
 def money(value):
-    """USD in 亿美元 (1e8), the unit Chinese readers expect."""
+    """An amount in 亿 (1e8) of the reporting currency (see ``unit``)."""
     if value is None:
         return "—"
     amount = value / 1e8
@@ -167,8 +173,8 @@ class Sources:
         form = filing.get("form") or ""
         report = filing.get("report_date") or ""
         accepted = (filing.get("accepted") or "")[:10]
-        if form.startswith("10-K"):
-            kind = f"{report[:4]} 财年年报" if report else "年报"
+        if form.startswith(("10-K", "20-F", "40-F")):
+            kind = (f"{report[:4]} 财年年报" if report else "年报") + (f"（{form.split('/')[0]}）" if not form.startswith("10-K") else "")
         elif form.startswith("10-Q"):
             kind = f"季报（截至 {report}）" if report else "季报"
         elif form.startswith("8-K"):
@@ -209,7 +215,7 @@ class Sources:
         if ref in self.valuation_rows:
             row = self.valuation_rows[ref]
             detail = f"估值表 · {valuation_label(row)}"
-            excerpt = f"市值 {money(row['market_cap'])} 亿美元，市盈率 {multiple(row.get('pe'))}，市销率 {multiple(row.get('ps'))}"
+            excerpt = f"市值 {money(row['market_cap'])} {unit()}，市盈率 {multiple(row.get('pe'))}，市销率 {multiple(row.get('ps'))}"
             return "tables", "本报告中的计算表", "#valuation", detail, excerpt, "#valuation"
         return "other", "其他来源", "", "来源", "", ""
 
@@ -395,11 +401,11 @@ def render_annual(rows, observations, sources, *, financial=False, anomalies=(),
     trend = ""
     if len(rows) > 1 and all(v is not None and v >= 0 for v in revenue) and max(revenue):
         peak = max(revenue)
-        trend = '<figure class="trend"><figcaption>营业收入 · 亿美元</figcaption><ol>' + "".join(
+        trend = '<figure class="trend"><figcaption>营业收入 · ' + unit() + '</figcaption><ol>' + "".join(
             f'<li>{esc(r["period"][:4])} 财年<i aria-hidden="true" style="width:{v / peak:.2%}"></i>{money(v)}</li>'
             for r, v in zip(rows, revenue)
         ) + "</ol></figure>"
-    out = trend + '<p class="note">金额单位：亿美元；比率为百分比。数字旁的小圆点可查看来源申报。毛利润在公司没有直接披露时为收入减营业成本；现金在公司没有披露“现金及短期投资”合计时只含现金及等价物。</p><div class="table-wrap"><table><thead><tr><th>指标</th>' + "".join(f"<th>{esc(r['period'])}</th>" for r in rows) + "</tr></thead><tbody>"
+    out = trend + '<p class="note">金额单位：' + unit() + '；比率为百分比。数字旁的小圆点可查看来源申报。毛利润在公司没有直接披露时为收入减营业成本；现金在公司没有披露“现金及短期投资”合计时只含现金及等价物。</p><div class="table-wrap"><table><thead><tr><th>指标</th>' + "".join(f"<th>{esc(r['period'])}</th>" for r in rows) + "</tr></thead><tbody>"
     for key in ANNUAL_FIELDS:
         if key in INDUSTRY_ROWS and key not in shown_industry:
             continue
@@ -433,7 +439,7 @@ def render_quarters(series, sources):
     if not quarters:
         return _section("季度数据", "quarters", '<p class="note">截止日前没有可核实的季度数据。</p>')
     out = (
-        f'<p class="note">最近 {len(quarters)} 个财季，金额单位：亿美元。带 † 的数值由累计数相减得出（例如第四季度 = 全年 − 前三季度），其余为申报中的单季数值。</p>'
+        f'<p class="note">最近 {len(quarters)} 个财季，金额单位：{unit()}。带 † 的数值由累计数相减得出（例如第四季度 = 全年 − 前三季度），其余为申报中的单季数值。</p>'
         '<div class="table-wrap"><table><thead><tr><th>指标</th>'
         + "".join(f"<th>{esc(q['label'])}<br><small>{esc(q['end'])}</small></th>" for q in quarters)
         + "</tr></thead><tbody>"
@@ -461,7 +467,7 @@ def render_quarters(series, sources):
 def render_peer_table(peers, sources):
     fields = ["revenue", "revenue_growth", "gross_margin", "operating_margin", "net_margin", "free_cashflow", "roe", "cash_conversion", "debt_ratio"]
     out = (
-        '<p class="note">每家公司取研究区间内最近一个财年，口径相同。金额单位：亿美元。</p><div class="table-wrap"><table><thead><tr><th>公司</th><th>财年末</th>'
+        '<p class="note">每家公司取研究区间内最近一个财年，口径相同。金额单位：亿美元（境外公司为其报告币种，未换算的金额不可直接横比）。</p><div class="table-wrap"><table><thead><tr><th>公司</th><th>财年末</th>'
         + "".join(f"<th>{METRIC_NAMES[f]}</th>" for f in fields)
         + "<th>市盈率</th><th>市销率</th></tr></thead><tbody>"
     )
@@ -515,7 +521,7 @@ def render_comparison(comparison):
         ) + "</ul>"
     added = [r for r in comparison["changes"] if r["kind"] == "new_period"]
     if added:
-        out += '<h3>新增期间 · 亿美元</h3><div class="table-wrap"><table><thead><tr><th>期间</th><th>项目</th><th>本版</th></tr></thead><tbody>'
+        out += '<h3>新增期间 · ' + unit() + '</h3><div class="table-wrap"><table><thead><tr><th>期间</th><th>项目</th><th>本版</th></tr></thead><tbody>'
         for row in sorted(added, key=lambda r: r["end"], reverse=True):
             label = row.get("label") or row["end"]
             out += f'<tr><th>{esc(label)}</th><td>{esc(METRIC_NAMES.get(row["metric"], row["metric"]))}</td><td>{money(row.get("to"))}</td></tr>'
@@ -608,7 +614,7 @@ def render_quality(quality):
             if calc["value"] != value:
                 differences.add(
                     f'{calc["start"]} 至 {calc["end"]} 的{METRIC_NAMES.get(calc["metric"], calc["metric"])}'
-                    f'按季相加为 {calc["value"]/1e8:,.2f} 亿美元，申报累计为 {value/1e8:,.2f} 亿美元。'
+                    f'按季相加为 {calc["value"]/1e8:,.2f} {unit()}，申报累计为 {value/1e8:,.2f} {unit()}。'
                 )
     rows.extend(sorted(differences))
     removed = quality.get("removed") or []

@@ -123,12 +123,10 @@ export function CompanyResearchDialog({ workspaceId, onOpenChange, base }: Dialo
       const found = await resolveResearchCompany(symbol.trim(), identity.trim());
       if (found.length === 0) { setError({ field: 'symbol', text: t('companyResearch.form.notFound') }); return; }
       if (found.length > 1) { setError({ field: 'symbol', text: t('companyResearch.ambiguous') }); return; }
-      if (found[0].filer === 'foreign') { setError({ field: 'symbol', text: t('companyResearch.form.foreign', { name: found[0].name }) }); return; }
       const peers: ResearchCompany[] = [];
       for (const peer of peerSymbols) {
         const matches = await resolveResearchCompany(peer, identity.trim());
         if (matches.length !== 1) { setError({ field: 'peers', text: t('companyResearch.form.peers.notFound', { symbol: peer }) }); return; }
-        if (matches[0].filer === 'foreign') { setError({ field: 'peers', text: t('companyResearch.form.foreign', { name: matches[0].name }) }); return; }
         if (matches[0].cik === found[0].cik || peers.some(p => p.cik === matches[0].cik)) continue;
         peers.push(matches[0]);
       }

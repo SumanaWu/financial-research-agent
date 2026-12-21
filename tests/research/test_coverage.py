@@ -70,15 +70,16 @@ def test_sec_responses_are_shared_across_researches_and_refetched_when_stale(tmp
     assert len(calls) == 2
 
 
-def test_foreign_filer_is_blocked_with_one_reason() -> None:
+def test_a_foreign_filer_is_researched_from_its_annual_reports() -> None:
     from src.company_research.core import FOREIGN_GAP, filer_kind, fold_delivery
 
     foreign = {"filings": {"recent": {"form": ["6-K", "20-F", "6-K"]}}}
     assert filer_kind(foreign) == "foreign"
     assert filer_kind({"filings": {"recent": {"form": ["10-K", "20-F"]}}}) == "domestic"
-    checks = {"state": "partial", "errors": [], "gaps": ["Fewer than three fiscal years available"]}
-    out = fold_delivery(checks, analysis=None, quarters={"quarters": []}, snapshot={"filer": "foreign"})
-    assert out["state"] == "blocked" and out["gaps"] == [FOREIGN_GAP]
+    checks = {"state": "partial", "errors": [], "gaps": ["Only 0 fiscal quarters available before the cutoff"]}
+    out = fold_delivery(checks, analysis={}, quarters={"quarters": []}, snapshot={"filer": "foreign"})
+    # Delivered, annual only: no quarter gaps, one note saying why.
+    assert out["state"] == "partial" and out["gaps"] == [FOREIGN_GAP]
 
 
 def test_bank_capex_gaps_fold_into_the_financial_note() -> None:

@@ -101,10 +101,12 @@ def _load(root: Path, name: str, default=None):
 
 
 def money(value) -> str:
-    """USD in 亿美元 with two decimals, the unit the reports use."""
+    """An amount in 亿 of the reporting currency (亿美元 for USD), two decimals."""
+    from .core import money_unit
+
     if value is None:
         return "—"
-    return f"{value / 1e8:,.2f} 亿美元"
+    return f"{value / 1e8:,.2f} {money_unit()}"
 
 
 def number(key, value) -> str:
@@ -180,8 +182,8 @@ def filing_label(source: dict) -> str:
     form = source.get("form") or ""
     report = source.get("reportDate") or source.get("report_date") or ""
     accepted = (source.get("acceptanceDateTime") or source.get("filingDate") or "")[:10]
-    if form.startswith("10-K"):
-        kind = f"{report[:4]} 财年年报" if report else "年报"
+    if form.startswith(("10-K", "20-F", "40-F")):
+        kind = (f"{report[:4]} 财年年报" if report else "年报") + (f"（{form.split('/')[0]}）" if not form.startswith("10-K") else "")
     elif form.startswith("10-Q"):
         kind = f"季报（截至 {report}）" if report else "季报"
     elif form.startswith("8-K"):
@@ -374,6 +376,8 @@ def peer_lines(peers) -> tuple[list[str], set[str]]:
         refs += [r for r in market.get("sources") or [] if r not in refs]
         ids.update(refs)
         mark = "（本公司）" if company.get("primary") else ""
+        if (company.get("currency") or "USD") != "USD":
+            mark += f"（金额为 {company['currency']}，未换算，不能与美元金额直接比较）"
         pe = "—" if market.get("pe") is None else f"{market['pe']:.2f}"
         ps = "—" if market.get("ps") is None else f"{market['ps']:.2f}"
         lines.append(
@@ -404,7 +408,10 @@ def common_brief(root: Path, spec: dict, company: str | None) -> tuple[str, set[
         out.append("- 研究区间：默认窗口（截止日前约 2 年的季度和最近几个财年）")
     if spec.get("focus"):
         out.append(f"- 研究重点：{spec['focus']}")
-    out.append("- 数字单位：金额一律为亿美元（1 亿 = 1e8），比率为百分比。引用时写表格最后一列的 ID。")
+    from .core import CURRENCY, money_unit
+
+    out.append(f"- 数字单位：金额一律为{money_unit()}（1 亿 = 1e8），比率为百分比。引用时写表格最后一列的 ID。"
+               + ("" if CURRENCY.get() == "USD" else f" 这家公司以 {CURRENCY.get()} 报告：写金额时用{money_unit()}，不要换算成美元。"))
     out.append("- 短 ID（如 fact:revenue:FY2024、fact:revenue:FY2025Q3、fact:revenue:FY2025YTD-Q3）可直接作为引用；"
                "也可以在句子里写 {fact:revenue:FY2025Q3}，程序会换成准确的数字和单位。单季、申报累计和单季相加是不同的 ID，不要混用。")
     out += ["", "## 年度数据（metrics.json、observations.json）", ""]
@@ -579,7 +586,10 @@ def _focus_hit(paragraph, terms) -> bool:
 
 def select_paragraphs(filings, task, *, terms=(), new_accessions=(), cited=()):
     """Candidate paragraphs for ``task``, in reading order of priority."""
-    tenks, tenqs, press = _of_form(filings, "10-K"), _of_form(filings, "10-Q"), _of_form(filings, "8-K")
+    # Annual reports: 10-K, or a foreign issuer's 20-F / 40-F, newest first.
+    tenks = sorted(_of_form(filings, "10-K") + _of_form(filings, "20-F") + _of_form(filings, "40-F"),
+                   key=lambda f: (f.get("report_date") or "", f.get("accession")), reverse=True)
+    tenqs, press = _of_form(filings, "10-Q"), _of_form(filings, "8-K")
     chosen = []
     if task == "business":
         if tenks:
@@ -746,6 +756,9 @@ def build_briefs(root: Path, *, sections=(), base_judgments=()) -> dict:
     request = _load(root, "request.json", {}) or {}
     snapshot = _load(root, "snapshot.json", {}) or {}
     comparison = _load(root, "comparison.json") or {}
+    from .core import CURRENCY, research_currency
+
+    CURRENCY.set(research_currency(root))
     folder = root / "briefs"
     folder.mkdir(exist_ok=True)
     for old in folder.glob("*.md"):
