@@ -373,10 +373,23 @@ function JudgmentHistory({ threadId }: { threadId: string }) {
   const timeline = useQuery({ queryKey: queryKeys.companyResearch.timeline(threadId), queryFn: () => getJudgmentTimeline(threadId), staleTime: 60_000, retry: false });
   // Only judgments that have been reviewed at least once have a history worth showing.
   const lines = (timeline.data?.judgments ?? []).filter((line: JudgmentLine) => line.events.some(e => e.kind === 'review'));
+  const locale = useLocale();
   if (!lines.length) return null;
+  const stats = timeline.data?.stats;
   return (
     <section aria-label={t('companyResearch.judgment.history')} className="space-y-2 border-t border-(--color-border-subtle) pt-3">
       <h4 className="text-xs font-medium text-(--color-text-secondary)">{t('companyResearch.judgment.history')}</h4>
+      {stats && (
+        <p className="text-xs text-(--color-text-tertiary)" data-testid="judgment-backtest" title={stats.note}>
+          {stats.total.decided
+            ? t('companyResearch.judgment.backtest', {
+              rate: percent1(stats.total.support_rate ?? 0, locale), decided: stats.total.decided,
+              support: stats.total.support, weaken: stats.total.weaken, mixed: stats.total.mixed,
+              insufficient: stats.total.insufficient, never: stats.never_reviewed,
+            })
+            : t('companyResearch.judgment.backtestEmpty')}
+        </p>
+      )}
       <ul className="space-y-2">
         {lines.map(line => (
           <li key={line.id} className="rounded-md border border-(--color-border-subtle) p-2 text-xs">

@@ -237,7 +237,9 @@ export interface JudgmentLine {
   counts: Partial<Record<Verdict, number>>;
 }
 
-export interface JudgmentTimeline { cik: string; current: string; judgments: JudgmentLine[] }
+export interface BacktestCounts { support: number; weaken: number; mixed: number; insufficient: number; pending: number; decided: number; support_rate: number | null }
+export interface JudgmentBacktest { windows: (BacktestCounts & { window: string })[]; total: BacktestCounts; judgments: number; never_reviewed: number; note: string }
+export interface JudgmentTimeline { cik: string; current: string; judgments: JudgmentLine[]; stats?: JudgmentBacktest }
 
 /** Each judgment of this company across research versions, proposal first, then every review. */
 export async function getJudgmentTimeline(threadId: string) {

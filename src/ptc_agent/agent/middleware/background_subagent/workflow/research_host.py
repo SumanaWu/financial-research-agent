@@ -294,6 +294,11 @@ async def run_research_action(
         )
         if ok is False:
             raise WorkflowHostError("Could not save the base judgments")
+        if scope.get("judgment_history"):
+            await backend.awrite_text(
+                f"{root}/analysis/judgment_history.json",
+                json.dumps(scope["judgment_history"], ensure_ascii=False, indent=1),
+            )
         # Earnings-call transcripts (optional): fetched here, on the server,
         # so the provider key never reaches the research sandbox.
         await _attach_earnings_calls(backend, root, scope)

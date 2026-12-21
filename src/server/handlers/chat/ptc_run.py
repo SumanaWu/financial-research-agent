@@ -549,6 +549,16 @@ async def astream_ptc_workflow(
                     research_scope["base_judgments"] = (
                         (base_meta.get("company_research_judgments") or {}).get("confirmed") or []
                     )
+                if research_scope["base_thread_id"]:
+                    # The judgments' history up to the base version, for the
+                    # workbook's backtest sheet. Optional: never blocks a run.
+                    try:
+                        from src.server.services.company_research import judgment_timeline
+
+                        history = await judgment_timeline(research_scope["base_thread_id"], user_id)
+                        research_scope["judgment_history"] = {"stats": history.get("stats"), "judgments": history.get("judgments")}
+                    except Exception:  # noqa: BLE001 - the sheet is left out instead
+                        logger.debug("judgment history unavailable", exc_info=True)
                 user_input += (
                     "\nCompany research scope (immutable): "
                     + json.dumps(research_spec)

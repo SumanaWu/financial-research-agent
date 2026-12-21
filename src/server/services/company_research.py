@@ -818,6 +818,65 @@ def build_timeline(versions):
     return sorted(lines.values(), key=lambda line: (len(line["id"]), line["id"]))
 
 
+# Windows after a judgment was proposed, by the review's as-of date (days).
+BACKTEST_WINDOWS = (("0-6m", 0, 183), ("6-12m", 184, 366), ("12-24m", 367, 731), ("24m+", 732, None))
+DECIDED = ("support", "weaken", "mixed")
+
+
+def backtest_stats(lines):
+    """How later evidence treated the judgments: per window after proposal,
+    each judgment's latest reviewed verdict (a same-date re-check counts
+    once). Supported, weakened and mixed make the denominator; insufficient,
+    pending and never reviewed are listed apart. This measures support by
+    later filings, not investment returns."""
+    from datetime import date
+
+    def day(value):
+        try:
+            return date.fromisoformat(str(value)[:10])
+        except ValueError:
+            return None
+
+    windows = {name: {"support": 0, "weaken": 0, "mixed": 0, "insufficient": 0, "pending": 0} for name, *_ in BACKTEST_WINDOWS}
+    never = 0
+    for line in lines:
+        proposed = next((e for e in line.get("events") or [] if e.get("kind") == "proposed"), None)
+        reviews = [e for e in line.get("events") or [] if e.get("kind") == "review"]
+        if not reviews:
+            never += 1
+            continue
+        start = day((proposed or {}).get("as_of")) or day(reviews[0].get("as_of"))
+        latest = {}
+        for event in reviews:  # oldest first: a later one in the window replaces it
+            at = day(event.get("as_of"))
+            if not (start and at):
+                continue
+            elapsed = (at - start).days
+            for name, low, high in BACKTEST_WINDOWS:
+                if elapsed >= low and (high is None or elapsed <= high):
+                    latest[name] = event
+        for name, event in latest.items():
+            verdict = event.get("verdict")
+            key = verdict if verdict in windows[name] else "pending"
+            windows[name][key] += 1
+    out = []
+    for name, *_ in BACKTEST_WINDOWS:
+        counts = windows[name]
+        decided = sum(counts[k] for k in DECIDED)
+        if not decided and not counts["insufficient"] and not counts["pending"]:
+            continue
+        out.append({"window": name, **counts, "decided": decided,
+                    "support_rate": round(counts["support"] / decided, 4) if decided else None})
+    total = {k: sum(w[k] for w in out) for k in ("support", "weaken", "mixed", "insufficient", "pending", "decided")}
+    return {
+        "windows": out,
+        "total": {**total, "support_rate": round(total["support"] / total["decided"], 4) if total["decided"] else None},
+        "judgments": len(lines),
+        "never_reviewed": never,
+        "note": "后续申报对判断的支持程度，不代表投资收益或预测胜率。",
+    }
+
+
 async def judgment_timeline(thread_id, user_id):
     """The judgment timeline of this thread's company in its workspace."""
     from src.server.database.conversation.threads_read import (
@@ -868,4 +927,5 @@ async def judgment_timeline(thread_id, user_id):
             "judgments": judgments,
             "decisions": (metadata.get("company_research_judgments") or {}).get("decisions") or {},
         })
-    return {"cik": spec["cik"], "current": str(thread_id), "judgments": build_timeline(versions)}
+    lines = build_timeline(versions)
+    return {"cik": spec["cik"], "current": str(thread_id), "judgments": lines, "stats": backtest_stats(lines)}

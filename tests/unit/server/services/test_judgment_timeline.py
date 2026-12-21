@@ -27,3 +27,35 @@ def test_a_judgment_is_followed_from_proposal_through_each_review():
     # The adopted rewrite becomes the judgment's current wording.
     assert j1["statement"] == "服务增长放缓但仍快于硬件。"
     assert lines["J2"]["events"][0]["decision"] == "rejected"
+
+
+def _line(jid, proposed, *reviews):
+    events = [{"kind": "proposed", "as_of": proposed}] + [{"kind": "review", "as_of": a, "verdict": v} for a, v in reviews]
+    return {"id": jid, "events": events}
+
+
+def test_backtest_takes_the_latest_review_per_window_and_counts_apart():
+    from src.server.services.company_research import backtest_stats
+
+    lines = [
+        # Two reviews in the first window: the later (weaken) counts once.
+        _line("J1", "2022-12-31", ("2023-03-31", "support"), ("2023-06-30", "weaken"), ("2023-12-31", "support")),
+        _line("J2", "2022-12-31", ("2023-06-30", "insufficient")),
+        _line("J3", "2022-12-31"),  # never reviewed
+        _line("J4", "2022-12-31", ("2025-03-31", "mixed")),
+    ]
+    stats = backtest_stats(lines)
+    windows = {w["window"]: w for w in stats["windows"]}
+    assert windows["0-6m"]["weaken"] == 1 and windows["0-6m"]["support"] == 0 and windows["0-6m"]["insufficient"] == 1
+    assert windows["6-12m"]["support"] == 1 and windows["6-12m"]["support_rate"] == 1.0
+    assert windows["24m+"]["mixed"] == 1
+    assert stats["never_reviewed"] == 1 and stats["judgments"] == 4
+    assert stats["total"]["decided"] == 3 and stats["total"]["support_rate"] == round(1 / 3, 4)
+
+
+def test_no_decided_review_reads_as_no_sample():
+    from src.server.services.company_research import backtest_stats
+
+    stats = backtest_stats([_line("J1", "2024-12-31", ("2025-03-31", "insufficient"))])
+    assert stats["total"]["support_rate"] is None and stats["windows"][0]["decided"] == 0
+    assert backtest_stats([])["windows"] == []

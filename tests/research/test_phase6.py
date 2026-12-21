@@ -346,3 +346,24 @@ def test_amounts_are_written_in_the_reporting_currency() -> None:
     finally:
         CURRENCY.reset(token)
     assert money(2e11) == "2,000.00 亿美元"
+
+
+def test_the_workbook_carries_the_judgment_backtest_when_history_is_given(tmp_path) -> None:
+    import json as _json
+
+    from openpyxl import Workbook
+
+    from src.company_research.cli import backtest_sheet
+
+    (tmp_path / "analysis").mkdir()
+    assert backtest_sheet(Workbook(), tmp_path) is None
+    (tmp_path / "analysis" / "judgment_history.json").write_text(_json.dumps({
+        "stats": {"windows": [{"window": "0-6m", "support": 2, "weaken": 1, "mixed": 0, "insufficient": 1, "pending": 0, "decided": 3, "support_rate": 0.6667}],
+                  "total": {"support": 2, "weaken": 1, "mixed": 0, "insufficient": 1, "pending": 0, "decided": 3, "support_rate": 0.6667},
+                  "judgments": 4, "never_reviewed": 1},
+        "judgments": [{"id": "J1", "statement": "S", "events": [{"as_of": "2024-12-31", "kind": "proposed"}, {"as_of": "2025-03-31", "kind": "review", "verdict": "support"}]}],
+    }))
+    ws = backtest_sheet(Workbook(), tmp_path)
+    rows = list(ws.values)
+    assert rows[1][:8] == ("0-6m", 2, 1, 0, 1, 0, 3, 0.6667) and rows[2][0] == "All"
+    assert any(r and r[0] == "J1" and "support" in r[2] for r in rows)

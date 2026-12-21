@@ -89,10 +89,13 @@ it('shows how each reviewed judgment fared across versions', async () => {
       ] },
       { id: 'J9', statement: 'New idea.', counts: {}, events: [{ thread_id: 'test', as_of: '2024-12-28', version: 2, kind: 'proposed', decision: null }] },
     ],
+    stats: { windows: [], judgments: 2, never_reviewed: 1, note: 'n',
+      total: { support: 0, weaken: 1, mixed: 0, insufficient: 0, pending: 0, decided: 1, support_rate: 0 } },
   });
   renderCard();
   fireEvent.click(await screen.findByRole('tab', { name: 'companyResearch.tab.judgments' }));
   const history = await screen.findByRole('region', { name: 'companyResearch.judgment.history' });
+  expect(await screen.findByTestId('judgment-backtest')).toHaveTextContent('companyResearch.judgment.backtest');
   expect(history).toHaveTextContent('Slower growth.');
   expect(history).toHaveTextContent('companyResearch.verdict.weaken');
   // A judgment never reviewed yet has no history line.

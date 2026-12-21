@@ -690,6 +690,39 @@ def industry_sheet(wb, root, rows, observations):
     return ws
 
 
+def backtest_sheet(wb, root):
+    """Judgment backtest: how later filings treated the company's earlier
+    judgments, per window after each was proposed (server-computed history
+    up to the base version, analysis/judgment_history.json)."""
+    path = root / "analysis" / "judgment_history.json"
+    if not path.is_file():
+        return None
+    try:
+        history = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        return None
+    stats = history.get("stats") or {}
+    ws = wb.create_sheet("Judgment backtest")
+    ws.append(["Window after proposal", "Supported", "Weakened", "Mixed", "Insufficient", "Pending", "Decided", "Support rate"])
+    for row in [*(stats.get("windows") or []), {"window": "All", **(stats.get("total") or {})}]:
+        ws.append([row.get("window"), row.get("support"), row.get("weaken"), row.get("mixed"), row.get("insufficient"),
+                   row.get("pending"), row.get("decided"), row.get("support_rate") if row.get("decided") else "No decided sample"])
+    ws.append([])
+    ws.append(["Judgments", stats.get("judgments"), "Never reviewed", stats.get("never_reviewed")])
+    ws.append(["Note", "Support by later filings, not investment returns or a forecast hit rate."])
+    ws.append([])
+    ws.append(["Judgment", "Statement", "Events (as of: verdict)"])
+    for line in history.get("judgments") or []:
+        events = "; ".join(
+            f"{e.get('as_of')}: {e.get('verdict') or e.get('kind')}" for e in line.get("events") or [])
+        ws.append([line.get("id"), line.get("statement"), events])
+    for row in ws.iter_rows(min_row=2, min_col=8, max_col=8):
+        for cell in row:
+            if isinstance(cell.value, float):
+                cell.number_format = "0.0%"
+    return ws
+
+
 def build(root, *, preserve_workbook=False):
     from openpyxl import Workbook
     from openpyxl.comments import Comment
@@ -849,6 +882,7 @@ def build(root, *, preserve_workbook=False):
                         "\n".join(refs) or "Missing", "Source"
                     )
         industry_sheet(wb, root, all_rows, observations)
+        backtest_sheet(wb, root)
         ws = wb.create_sheet("Sources")
         ws.append(["Accession", "URL", "Published"])
         for s in sources:

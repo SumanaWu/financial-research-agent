@@ -200,7 +200,9 @@
       "decided": {
         "adopted": "已采纳",
         "rejected": "未采纳"
-      }
+      },
+      "backtest": "后续财报支持 {{rate}}（{{decided}} 次可判定复核：支持 {{support}}、削弱 {{weaken}}、好坏参半 {{mixed}}；另有证据不足 {{insufficient}}、从未复核 {{never}}）。这是后续申报对判断的支持程度，不代表投资收益。",
+      "backtestEmpty": "暂无可判定样本：还没有得到“支持”“削弱”或“好坏参半”的复核。"
     },
     "runningHint": "正在研究，完成后这里会自动更新。",
     "metric": {

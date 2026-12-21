@@ -200,7 +200,9 @@
       "decided": {
         "adopted": "adopted",
         "rejected": "rejected"
-      }
+      },
+      "backtest": "Later filings supported {{rate}} ({{decided}} decided reviews: {{support}} supported, {{weaken}} weakened, {{mixed}} mixed; plus {{insufficient}} insufficient, {{never}} never reviewed). This is support by later filings, not investment returns.",
+      "backtestEmpty": "No decided sample yet: no review has supported, weakened or mixed a judgment."
     },
     "runningHint": "Research is running; this card updates by itself.",
     "metric": {
