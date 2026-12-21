@@ -1,0 +1,130 @@
+[
+ {
+  "company": "aapl",
+  "cik": "320193",
+  "steps": [
+   {
+    "as_of": "2022-12-31",
+    "thread_id": "7cfe9dc0-6d85-423f-a40b-8379672b5720",
+    "state": "partial",
+    "adopted": 5,
+    "pending": []
+   },
+   {
+    "as_of": "2023-12-31",
+    "thread_id": "c9cc276e-bcbf-4577-a0bd-21cfa0d723ea",
+    "state": "partial",
+    "adopted": 5,
+    "pending": []
+   },
+   {
+    "as_of": "2024-12-31",
+    "thread_id": "4e7358d1-b4ae-4c52-873b-b6efb3184ce5",
+    "state": "partial",
+    "adopted": 5,
+    "pending": []
+   }
+  ],
+  "stats": {
+   "windows": [
+    {
+     "window": "6-12m",
+     "support": 4,
+     "weaken": 0,
+     "mixed": 1,
+     "insufficient": 0,
+     "pending": 0,
+     "decided": 5,
+     "support_rate": 0.8
+    },
+    {
+     "window": "12-24m",
+     "support": 3,
+     "weaken": 0,
+     "mixed": 2,
+     "insufficient": 0,
+     "pending": 0,
+     "decided": 5,
+     "support_rate": 0.6
+    }
+   ],
+   "total": {
+    "support": 7,
+    "weaken": 0,
+    "mixed": 3,
+    "insufficient": 0,
+    "pending": 0,
+    "decided": 10,
+    "support_rate": 0.7
+   },
+   "judgments": 5,
+   "never_reviewed": 0,
+   "note": "后续申报对判断的支持程度，不代表投资收益或预测胜率。"
+  }
+ },
+ {
+  "company": "jpm",
+  "cik": "19617",
+  "steps": [
+   {
+    "as_of": "2022-12-31",
+    "thread_id": "abf8e380-1f06-4369-9e08-4ddb01240c17",
+    "state": "partial",
+    "adopted": 4,
+    "pending": []
+   },
+   {
+    "as_of": "2023-12-31",
+    "thread_id": "1c8818d7-c6b5-4189-b6a6-a3f88de0353c",
+    "state": "partial",
+    "adopted": 4,
+    "pending": [
+     "trends"
+    ]
+   },
+   {
+    "as_of": "2024-12-31",
+    "thread_id": "915aa9cf-962a-4aab-9c1e-0cf6dc6a1c9c",
+    "state": "partial",
+    "adopted": 4,
+    "pending": []
+   }
+  ],
+  "stats": {
+   "windows": [
+    {
+     "window": "6-12m",
+     "support": 2,
+     "weaken": 2,
+     "mixed": 0,
+     "insufficient": 0,
+     "pending": 0,
+     "decided": 4,
+     "support_rate": 0.5
+    },
+    {
+     "window": "12-24m",
+     "support": 1,
+     "weaken": 1,
+     "mixed": 2,
+     "insufficient": 0,
+     "pending": 0,
+     "decided": 4,
+     "support_rate": 0.25
+    }
+   ],
+   "total": {
+    "support": 3,
+    "weaken": 3,
+    "mixed": 2,
+    "insufficient": 0,
+    "pending": 0,
+    "decided": 8,
+    "support_rate": 0.375
+   },
+   "judgments": 4,
+   "never_reviewed": 0,
+   "note": "后续申报对判断的支持程度，不代表投资收益或预测胜率。"
+  }
+ }
+]
