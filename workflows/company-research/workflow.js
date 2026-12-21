@@ -362,8 +362,13 @@ const applyFixes = (unit, reply, open) => {
   // fully checked. They are listed apart from what the checks removed.
   unit.q.withdrawn = [...(unit.q.withdrawn || []), ...[...dropped].map(i => ({ section: unit.key,
     ...(items[i].base_id ? { base_id: items[i].base_id } : {}), text: textOf(unit, items[i]).slice(0, 200) }))]
-  return items.map((item, i) => dropped.has(i) ? null : item).filter(Boolean).concat(added)
+  // Additions never take a part past its own size (5 judgments, 14 claims, a
+  // review per judgment): what was kept comes first.
+  const kept = items.map((item, i) => dropped.has(i) ? null : item).filter(Boolean)
+  const room = Math.max(0, (MAX_ITEMS[unit.kind] || 14) - kept.length)
+  return kept.concat(added.slice(0, room))
 }
+const MAX_ITEMS = { claims: 14, judgments: 5, reviews: 4 }
 // The program check of a whole part. Its own corrections (short IDs and
 // placeholders turned into figures and filing IDs, a fact ID of the wrong
 // period whose numbers match the right one) are applied before anyone reads
@@ -684,7 +689,7 @@ const editorRun = async () => {
     }
     if (widened.size) {
       const order = [...widened.keys()]
-      const again = await research('check', { unit: 'summary-sources', analysis: { summary: order.map(i => widened.get(i)) } })
+      const again = await research('check', { unit: 'summarysources', analysis: { summary: order.map(i => widened.get(i)) } })
       const rechecked = again.sections && again.sections.summary
       if (rechecked) {
         order.forEach((i, k) => {
@@ -863,7 +868,7 @@ if (wantSummary || wantFocus || gaps.length) {
       const rows = [...(wantSummary ? (reply.summary || []) : []).map((x) => ['summary', x]), ...(wantFocus ? (reply.focus || []) : []).map((x) => ['focus', x])]
         .filter(([, x]) => validCitations(x))
       if (!rows.length) return
-      const program = await research('check', { unit: 'fill-summary', analysis: { summary: rows.map(([, x]) => x) } })
+      const program = await research('check', { unit: 'fillsummary', analysis: { summary: rows.map(([, x]) => x) } })
       const sec = program.sections && program.sections.summary
       const bad = new Set(((sec && sec.issues) || []).map((x) => x.claim))
       const candidates = rows.map(([where, x], i) => [where, { text: x.text, sources: x.sources, basis: x.basis }, i]).filter(([, , i]) => !bad.has(i))

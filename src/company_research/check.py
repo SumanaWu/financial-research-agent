@@ -174,6 +174,30 @@ _RATIO_KEYS = {
 }
 
 
+# The line items each calculated measure is made of (its citations).
+DERIVED_INPUTS = {
+    "revenue_growth": ("revenue",),
+    "net_margin": ("net_income", "revenue"),
+    "free_cashflow": ("operating_cashflow", "capex"),
+    "cash_conversion": ("operating_cashflow", "net_income"),
+    "debt_ratio": ("liabilities", "assets"),
+    "gross_profit": ("gross_profit", "revenue", "cost_of_revenue"),
+    "gross_margin": ("gross_profit", "revenue", "cost_of_revenue"),
+    "operating_margin": ("operating_income", "revenue"),
+    "ebitda": ("operating_income", "d_and_a"),
+    "net_debt": ("debt", "cash"),
+    "roe": ("net_income", "equity"),
+    "shareholder_return": ("buybacks", "dividends"),
+    "payout_of_fcf": ("buybacks", "dividends", "operating_cashflow", "capex"),
+    "sbc_ratio": ("sbc", "revenue"),
+    "efficiency_ratio": ("noninterest_expense", "revenue"),
+    "loan_to_deposit": ("loans", "deposits"),
+    "provision_ratio": ("provision", "loans"),
+    "roa": ("net_income", "assets"),
+    "loss_ratio": ("claims", "premiums"),
+}
+
+
 def _fy_label(start: str | None, end: str) -> str:
     from datetime import date, timedelta
 
@@ -206,14 +230,24 @@ def fact_aliases(observations, metrics, quarters) -> dict[str, dict]:
             starts.setdefault(o["end"], o["start"])
     for o in observations or []:
         put(f"fact:{o['metric']}:{_fy_label(o.get('start') or starts.get(o['end']), o['end'])}", o["value"], [o["source_id"]], o["metric"])
-    by_period = {}
+    by_metric = {}
     for o in observations or []:
-        by_period.setdefault(o["end"], []).append(o["source_id"])
-    for row in metrics or []:
+        by_metric.setdefault((o["end"], o["metric"]), []).append(o["source_id"])
+    periods = [row["period"] for row in metrics or []]
+    for index, row in enumerate(metrics or []):
         label = _fy_label(starts.get(row["period"]), row["period"])
         for key in DERIVED_KEYS:
-            if row.get(key) is not None:
-                put(f"calc:{key}:{label}", row[key], by_period.get(row["period"], []), key, key in _RATIO_KEYS)
+            if row.get(key) is None:
+                continue
+            # A calculated measure cites the line items it is made of, not
+            # every figure of its year.
+            sources = [r for m in DERIVED_INPUTS.get(key, (key,)) for r in by_metric.get((row["period"], m), [])]
+            if key == "revenue_growth":
+                earlier = periods[index - 1] if index > 0 else max(
+                    (e for (e, m) in by_metric if m == "revenue" and e < row["period"]), default=None)
+                if earlier:
+                    sources += by_metric.get((earlier, "revenue"), [])
+            put(f"calc:{key}:{label}", row[key], sources, key, key in _RATIO_KEYS)
     singles: dict[tuple[str, str], dict[int, dict]] = {}
     for quarter in quarters or []:
         label = str(quarter.get("label") or "")

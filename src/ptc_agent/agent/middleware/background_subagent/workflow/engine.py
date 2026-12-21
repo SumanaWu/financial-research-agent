@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import hashlib
 import json
 import re
@@ -96,6 +97,9 @@ class WorkflowOutcome:
     result: Any = None
     error: str | None = None
     error_stack: str | None = None
+    #: CPU seconds the run's worker thread used (JavaScript, marshalling),
+    #: next to the wall-clock budget that limited it.
+    cpu_s: float | None = None
 
 
 class WorkflowHost(Protocol):
@@ -464,6 +468,15 @@ async def run_workflow_script(
     preemption = _Preemption()
 
     async def _inner() -> WorkflowOutcome:
+        started_cpu = time.thread_time()
+        try:
+            outcome = await _run_inner()
+        finally:
+            used = round(time.thread_time() - started_cpu, 2)
+            logger.info("Workflow worker CPU", cpu_s=used, budget_s=limits.cpu_budget_s)
+        return dataclasses.replace(outcome, cpu_s=used)
+
+    async def _run_inner() -> WorkflowOutcome:
         runtime = None
         ctx = None
 

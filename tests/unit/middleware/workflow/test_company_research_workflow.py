@@ -760,7 +760,7 @@ async def test_a_focus_answer_borrows_its_basis_sources_before_it_is_removed():
             reply = await super().research(action, opts)
             if action == "check" and opts.get("unit") == "summary":
                 reply["sections"]["summary"] = {"issues": [{"claim": 0, "problem": "12% 与所引来源不一致"}]}
-            if action == "check" and opts.get("unit") == "summary-sources":
+            if action == "check" and opts.get("unit") == "summarysources":
                 self.widened = opts["analysis"]["summary"]
                 reply["sections"]["summary"] = {"issues": []}
             return reply

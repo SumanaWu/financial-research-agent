@@ -143,3 +143,16 @@ def test_placeholders_and_short_ids_become_figures_and_filing_ids() -> None:
     assert out[1]["sources"] == ["c:Revenues:2025-06-30"]
     assert [f["claim"] for f in fixes] == [0, 1] and fixes[0]["text"] == out[0]["text"]
     assert out[2] == claims[2]
+
+
+def test_a_calculated_short_id_cites_only_its_own_inputs() -> None:
+    from src.company_research.check import fact_aliases
+
+    obs = [
+        {"metric": m, "start": "2023-01-01", "end": "2023-12-31", "value": v, "source_id": f"k:{m}:2023"}
+        for m, v in (("revenue", 100.0), ("net_income", 10.0), ("capex", 5.0), ("operating_cashflow", 20.0))
+    ] + [{"metric": "revenue", "start": "2022-01-01", "end": "2022-12-31", "value": 90.0, "source_id": "k:revenue:2022"}]
+    metrics = [{"period": "2023-12-31", "net_margin": 0.1, "revenue_growth": 100 / 90 - 1}]
+    aliases = fact_aliases(obs, metrics, [])
+    assert sorted(aliases["calc:net_margin:FY2023"]["sources"]) == ["k:net_income:2023", "k:revenue:2023"]
+    assert sorted(aliases["calc:revenue_growth:FY2023"]["sources"]) == ["k:revenue:2022", "k:revenue:2023"]

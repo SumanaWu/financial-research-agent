@@ -163,3 +163,34 @@ def test_critical_path_follows_the_chain_that_ended_last() -> None:
     path = critical_path(rows)
     assert [link["label"] for link in path["links"]] == ["write b", "verify b", "editor"]
     assert path["layers"] == 3 and path["span_s"] == 90 and path["queued_s"] == 2
+
+
+@pytest.mark.asyncio
+async def test_a_revision_never_takes_the_judgments_past_five() -> None:
+    class Grow(Host):
+        def draft(self, name, revising):
+            if name == "Core judgments" and not revising:
+                return {"status": "done", "judgments": [{"statement": f"J{i}.", "sources": ["a#mdna-p1"]} for i in range(1, 6)]}
+            return super().draft(name, revising)
+
+        async def agent(self, prompt, opts):
+            if opts["label"] == "Revise Core judgments":
+                self.labels.append(opts["label"])
+                return {"fixes": [{"index": 0, "statement": "J1 fixed.", "sources": ["a#mdna-p1"]}]
+                        + [{"index": None, "statement": f"extra {i}.", "sources": ["a#mdna-p1"]} for i in range(4)]}
+            return await super().agent(prompt, opts)
+
+    host = Grow(new(), editor={"summary": [], "drop": [], "judgment_conflicts": []},
+                verifier_issues={"Core judgments": [{"claim": 0, "problem": "x"}]})
+    await run(host)
+    assert len(final(host)["judgments"]["candidates"]) == 5
+
+
+def test_every_check_unit_the_scripts_name_passes_the_host_rule() -> None:
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[4] / "workflows"
+    for script in root.glob("*/workflow.js"):
+        for name in re.findall(r"unit: '([^']*)'", script.read_text()):
+            assert name.isalnum() and len(name) <= 32, (script.parent.name, name)

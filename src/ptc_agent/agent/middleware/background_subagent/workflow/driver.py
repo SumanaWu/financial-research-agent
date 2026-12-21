@@ -63,6 +63,8 @@ _CANCEL_SETTLE_TIMEOUT = 5.0
 # Dispatches a shipped workflow's ordinary calls leave for its essential ones:
 # two editor attempts and two attempts of the check after it.
 BUILTIN_RESERVE = 4
+# The least JavaScript budget a shipped workflow runs with (see _cpu_budget).
+BUILTIN_CPU_BUDGET_S = 300.0
 
 
 # The configurable key a closed-book dispatch carries; read by
@@ -334,6 +336,7 @@ class WorkflowDriver:
         # is read as part of that teardown rather than as a child-alone stop.
         self._stopping = False
         self._progress: Any = None
+        self._cpu_s: float | None = None
 
     async def run(self, _request: Any = None) -> str:
         """Drive the run to a terminal state.
@@ -363,9 +366,10 @@ class WorkflowDriver:
                     host=self,
                     limits=WorkflowLimits(
                         memory_limit_mb=caps.memory_limit_mb,
-                        cpu_budget_s=caps.cpu_budget_s,
+                        cpu_budget_s=self._cpu_budget(),
                     ),
                 )
+            self._cpu_s = outcome.cpu_s
             # Terminal bookkeeping runs outside the deadline — a run that
             # beat the timeout must not have its finalize killed by it.
             terminal = await self._finish_outcome(outcome)
@@ -810,6 +814,18 @@ class WorkflowDriver:
         await self._write_json(f"children/{seq:03d}.json", run.to_record())
         return run
 
+    def _cpu_budget(self) -> float:
+        """The script's budget: the configured one, or for a shipped workflow
+        at least ``BUILTIN_CPU_BUDGET_S``. The budget is wall-clock time while
+        JavaScript runs on the run's worker thread, which a busy server (many
+        children streaming at once) stretches far past the CPU the script
+        actually uses; a shipped script is trusted and light, a user's keeps
+        the configured guard against runaway loops."""
+        caps = self.spec.caps
+        if self.spec.source == "builtin":
+            return max(caps.cpu_budget_s, BUILTIN_CPU_BUDGET_S)
+        return caps.cpu_budget_s
+
     def _child_configurable(self, rec: dict[str, Any], schema: dict[str, Any] | None) -> dict[str, Any]:
         """The run's configurable, plus the closed-book marker for a child
         that must answer from its prompt alone (``ClosedBookMiddleware``)."""
@@ -996,6 +1012,8 @@ class WorkflowDriver:
         """
         duration = round(time.time() - self._started_at, 1) if self._started_at is not None else None
         ledger = run_ledger(self._ledger, run_id=self.wf_task_id, workflow=self.spec.meta.name, status=status, duration_s=duration)
+        ledger["script_cpu_s"] = getattr(self, "_cpu_s", None)
+        ledger["script_budget_s"] = self._cpu_budget()
         if self._substitutions:
             ledger["substitutions"] = list(self._substitutions)
         await self._emitter.emit(
