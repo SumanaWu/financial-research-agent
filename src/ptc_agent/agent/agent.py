@@ -1040,12 +1040,15 @@ class PTCAgent:
                 PatchToolCallsMiddleware(),
                 # Innermost: carries the turn's rows in the shape this model
                 # accepts and pins the tail breakpoint on the last block.
+# A closed-book workflow dispatch reaches the model with no tools,
+                # whatever the wrappers above bound, and without the runtime
+                # rows (its start time), which sat ahead of the shared brief and
+                # broke the prefix cache: outside the carrier, which folds those
+                # rows into the request (Phase 6).
+                ClosedBookMiddleware(),
                 RowCarrierMiddleware(),
                 SystemPinMiddleware(),
                 ReasoningCompatibilityMiddleware(),
-                # A closed-book workflow dispatch reaches the model with no
-                # tools, whatever the wrappers above bound (Phase 6).
-                ClosedBookMiddleware(),
                 # Last, so it sits innermost in every subagent built on this
                 # stack: it captures the tool calls of the response the model
                 # returned and counts only the calls that reach their tool.

@@ -89,6 +89,7 @@ def parse(scenario: str) -> dict:
 def wait_for(thread_id: str, *, since: float, limit_s: float = 2400) -> dict:
     """The research card's view once its run has settled."""
     deadline = time.time() + limit_s
+    interrupted_at = None
     while time.time() < deadline:
         time.sleep(10)
         try:
@@ -96,9 +97,44 @@ def wait_for(thread_id: str, *, since: float, limit_s: float = 2400) -> dict:
         except urllib.error.HTTPError:
             continue
         progress = (view or {}).get("progress") or {}
-        if progress.get("status") in ("completed", "failed", "interrupted", "blocked") and (progress.get("started_at") or 0) >= since - 5:
+        status = progress.get("status")
+        if (progress.get("started_at") or 0) < since - 5:
+            continue
+        if status == "interrupted":
+            # A backend restart: the server resumes the research by itself
+            # once (restart resume); wait for that before calling it settled.
+            interrupted_at = interrupted_at or time.time()
+            if time.time() - interrupted_at < 180:
+                continue
+            return view
+        interrupted_at = None
+        if status in ("completed", "failed", "blocked"):
             return view
     raise TimeoutError(f"research {thread_id} did not settle in {limit_s}s")
+
+
+def workflow_after(thread_id: str, since: float, limit_s: float = 1200) -> dict:
+    """The thread's workflow run started after ``since`` (a follow-up or a
+    memo), once it has ended: its status, seconds and model calls."""
+    deadline = time.time() + limit_s
+    while time.time() < deadline:
+        time.sleep(5)
+        rows = psql(
+            "select r.status, extract(epoch from r.started_at), extract(epoch from r.finalized_at) "
+            "from subagent_tasks t join subagent_runs r on r.task_run_id = t.latest_run_id "
+            f"where t.thread_id = '{thread_id}' and t.subagent_type = 'workflow' "
+            f"and r.started_at >= to_timestamp({since - 2}) order by r.started_at desc limit 1"
+        )
+        if rows and rows[0][0] not in ("in_progress", "") and rows[0][2]:
+            started, ended = float(rows[0][1]), float(rows[0][2])
+            usage = psql(
+                "select coalesce(sum((m.value->>'call_count')::int), 0), coalesce(sum((u.token_usage->>'total_cost')::numeric), 0) "
+                "from conversation_usages u left join lateral jsonb_each(u.token_usage->'by_model') m on true "
+                f"where u.conversation_thread_id = '{thread_id}' and u.msg_type = 'task' and u.created_at >= to_timestamp({since - 2})"
+            )
+            return {"status": rows[0][0], "seconds": round(ended - started, 1), "turn_to_end_s": round(ended - since, 1),
+                    "calls": int(usage[0][0]) if usage else None}
+    return {"status": "timeout"}
 
 
 def measured(thread_id: str, label: str) -> tuple[dict, dict]:
@@ -148,12 +184,12 @@ def run_one(spec: dict, workspace: str, sec_identity: str | None, args) -> dict:
     if args.followup:
         t0 = time.time()
         call("POST", f"/threads/{thread_id}/messages", {"messages": [{"role": "user", "content": args.followup}], "workspace_id": workspace}, stream=True, timeout=900)
-        row["followup"] = {"question": args.followup, "seconds": round(time.time() - t0, 1)}
+        row["followup"] = {"question": args.followup, **workflow_after(thread_id, t0)}
     if args.memo:
         t0 = time.time()
         call("POST", f"/threads/{thread_id}/messages", {"messages": [{"role": "user", "content": "写一份投资备忘录"}], "workspace_id": workspace,
                                                      "additional_context": [{"type": "company_research", "action": "memo", "format": "docx"}]}, stream=True, timeout=900)
-        row["memo"] = {"seconds": round(time.time() - t0, 1)}
+        row["memo"] = workflow_after(thread_id, t0)
     return row
 
 

@@ -19,7 +19,8 @@ the OpenAI wire format with JSON output (DeepSeek, OpenAI), the request asks
 for ``response_format: json_object``, so a reply is always parseable JSON and
 a malformed one no longer costs another dispatch.
 
-Sits innermost in the subagent stack, so no wrapper inside it adds a tool back.
+Sits inside every wrapper that binds tools and outside the row carrier, which
+folds runtime rows into the request where they could no longer be told apart.
 """
 
 from __future__ import annotations
