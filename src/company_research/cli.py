@@ -47,7 +47,9 @@ from .check import run_check
 from .memo import MEMO_WORK
 from .evidence import build_evidence, evidence_ids, paragraph_lookup
 
-MAX_FILING_BYTES = 20_000_000
+# A filing document larger than this is not read (its XBRL figures still are):
+# a bank's 10-K can pass 20 MB; one oversized document must not stop a research.
+MAX_FILING_BYTES = 60_000_000
 # SEC asks automated clients to stay under 10 requests per second.
 _MIN_INTERVAL = 0.15
 _rate_lock = threading.Lock()
@@ -274,10 +276,15 @@ def collect(spec, root, identity, *, documents=True):
             {"id": accession, "url": base + filing.get("primaryDocument", ""), **filing}
         )
 
+    skipped = []
+
     def download(source):
         content = fetch(source["url"], identity, limit=MAX_FILING_BYTES)
         if len(content) > MAX_FILING_BYTES:
-            raise ValueError("Filing exceeds 20 MB limit")
+            # Its text is not read; the research goes on with the rest.
+            source["skipped"] = "too_large"
+            skipped.append(source["id"])
+            return
         (raw / (source["id"] + ".html")).write_bytes(content)
         source["sha256"] = hashlib.sha256(content).hexdigest()
 
@@ -297,6 +304,7 @@ def collect(spec, root, identity, *, documents=True):
             "sic": submissions.get("sic"),
             "sic_description": submissions.get("sicDescription"),
             "filer": filer_kind(submissions),
+            "skipped_documents": sorted(skipped),
             "facts_sha256": digest(facts),
         },
     )

@@ -369,3 +369,12 @@ def test_the_workbook_carries_the_judgment_backtest_when_history_is_given(tmp_pa
     rows = list(ws.values)
     assert rows[1][:8] == ("0-6m", 2, 1, 0, 1, 0, 3, 0.6667) and rows[2][0] == "All"
     assert any(r and r[0] == "J1" and "support" in r[2] for r in rows)
+
+
+def test_a_document_too_large_to_read_is_a_gap_not_a_failure() -> None:
+    from src.company_research.core import fold_delivery
+
+    checks = {"state": "partial", "errors": [], "gaps": []}
+    out = fold_delivery(checks, analysis={}, snapshot={"skipped_documents": ["0000019617-23-000231"]})
+    assert out["state"] == "partial"
+    assert out["gaps"] == ["Filing document too large to read: 0000019617-23-000231"]

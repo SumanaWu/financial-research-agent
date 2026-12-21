@@ -147,6 +147,7 @@
       "financial": "This is a bank or financial firm: operating cash flow, free cash flow and cash conversion do not measure its cash generation; read those figures as reference only.",
       "foreign": "This is a foreign private issuer: researched from its annual reports (20-F or 40-F); it files no 10-Q, so there are no quarters.",
       "valuationForeign": "No valuation: a foreign private issuer's quote is per ADS and its share count per ordinary share, and no reliable ADS ratio or exchange rate is on file, so no multiple is computed.",
+      "documentTooLarge": "Filing {{accession}} is too large to read; its text is left out, its financial data is used.",
       "valuationNoData": "No valuation: no share price or share count near the research dates.",
       "valuationNoMarket": "No valuation: historical market data was unavailable.",
       "missingMetric": "{{date}}: {{metric}} not reported.",

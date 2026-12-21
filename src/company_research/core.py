@@ -864,6 +864,8 @@ def fold_delivery(checks, *, workbook=None, analysis=None, quarters=None, peers=
         checks["gaps"] = [g for g in checks["gaps"] if not g.startswith(("Fewer than", "Only "))]
         checks["gaps"].append(FOREIGN_GAP)
         quarters = None
+    for accession in (snapshot or {}).get("skipped_documents") or []:
+        checks["gaps"].append(f"Filing document too large to read: {accession}")
     if snapshot and is_financial(snapshot.get("sic")):
         checks["gaps"].append(FINANCIAL_GAP)
     if valuation and valuation.get("rows"):
