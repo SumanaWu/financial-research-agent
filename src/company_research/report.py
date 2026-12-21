@@ -70,7 +70,7 @@ DERIVED_INPUTS = {
     "gross_margin": ("gross_profit", "revenue", "cost_of_revenue"),
     "operating_margin": ("operating_income", "revenue"),
     "ebitda": ("operating_income", "d_and_a"),
-    "net_debt": ("debt", "cash"),
+    "net_debt": ("debt", "debt_current", "short_borrowings", "cash", "short_investments"),
     "roe": ("net_income", "equity"),
     "shareholder_return": ("buybacks", "dividends"),
     "payout_of_fcf": ("buybacks", "dividends", "operating_cashflow", "capex"),
@@ -82,7 +82,8 @@ DERIVED_INPUTS = {
     "loss_ratio": ("claims", "premiums"),
 }
 QUARTER_FIELDS = ["revenue", "net_income", "operating_cashflow", "capex", "assets", "liabilities", "equity"]
-EVIDENCE_SECTIONS = {"business": "业务概览", "risk": "风险因素", "mdna": "管理层讨论与分析", "press": "业绩新闻稿", "table": "表格"}
+EVIDENCE_SECTIONS = {"business": "业务概览", "risk": "风险因素", "mdna": "管理层讨论与分析", "press": "业绩新闻稿", "table": "表格",
+                     "notes": "财报附注", "notetable": "附注表格", "presstable": "业绩公告表格", "call": "业绩电话会"}
 VERDICTS = {
     "support": ("支持", "good"),
     "weaken": ("削弱", "bad"),

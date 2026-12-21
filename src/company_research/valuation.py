@@ -171,7 +171,7 @@ def build_valuation(*, ticker, chart, chart_url, metrics, observations, counts, 
             "fcf_yield": round(fcf / market_cap, 4) if fcf is not None and market_cap else None,
             "ev": round(ev) if ev is not None else None,
             "ev_ebitda": round(ev / ebitda, 2) if ev is not None and ebitda and ebitda > 0 else None,
-            "sources": [quote["id"], shares["accession"], *cite(("net_income", "revenue", "operating_cashflow", "capex", "debt", "cash", "operating_income", "d_and_a"), end)],
+            "sources": [quote["id"], shares["accession"], *cite(("net_income", "revenue", "operating_cashflow", "capex", "debt", "debt_current", "short_borrowings", "cash", "short_investments", "operating_income", "d_and_a"), end)],
         }
 
     for period_row in metrics:
@@ -188,7 +188,7 @@ def build_valuation(*, ticker, chart, chart_url, metrics, observations, counts, 
     result = {
         "ticker": ticker,
         "as_of": as_of.isoformat(),
-        "method": "Market cap = unadjusted close × cover-page shares outstanding; P/E and P/S on the fiscal year's net income and revenue; FCF yield = free cash flow / market cap; EV = market cap + debt − cash at the fiscal year end; EV/EBITDA on the fiscal year's operating income plus depreciation and amortization.",
+        "method": "Market cap = unadjusted close × cover-page shares outstanding; P/E and P/S on the fiscal year's net income and revenue; FCF yield = free cash flow / market cap; EV = market cap + total debt (long-term debt with its current portion and short-term borrowings, as tagged) − cash and short-term investments at the fiscal year end; EV/EBITDA on the fiscal year's operating income plus depreciation and amortization.",
         "rows": rows,
         "prices": sorted(prices.values(), key=lambda p: p["date"]),
         "splits": [{"date": d.isoformat(), "ratio": r} for d, r in splits],

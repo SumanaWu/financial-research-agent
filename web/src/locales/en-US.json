@@ -242,6 +242,19 @@
       "fcfYield": "FCF yield",
       "evEbitda": "EV/EBITDA"
     },
+    "fundamentals": {
+      "title": "Fiscal {{period}}",
+      "gross_margin": "Gross margin",
+      "operating_margin": "Operating margin",
+      "net_margin": "Net margin",
+      "net_debt": "Net debt",
+      "efficiency_ratio": "Efficiency ratio",
+      "roe": "ROE",
+      "roa": "ROA",
+      "loan_to_deposit": "Loan-to-deposit",
+      "provision_ratio": "Provision / loans",
+      "loss_ratio": "Loss ratio"
+    },
     "peersTable": {
       "company": "Company",
       "missing": "Data unavailable"

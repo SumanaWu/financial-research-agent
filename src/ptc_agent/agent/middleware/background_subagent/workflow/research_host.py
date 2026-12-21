@@ -294,6 +294,9 @@ async def run_research_action(
         )
         if ok is False:
             raise WorkflowHostError("Could not save the base judgments")
+        # Earnings-call transcripts (optional): fetched here, on the server,
+        # so the provider key never reaches the research sandbox.
+        await _attach_earnings_calls(backend, root, scope)
 
     task = None
     if action == "check" and opts.get("unit"):
@@ -414,6 +417,57 @@ async def run_research_action(
     if action in ("answer", "memo", "convert_memo") and run_id and _RUN_ID.match(run_id):
         await _write_report(backend, root, run_id, action, opts, result)
     return result
+
+
+MAX_CALL_CHARS = 200_000
+
+
+async def _attach_earnings_calls(backend: Any, root: str, scope: dict[str, Any]) -> None:
+    """raw/transcripts.json: the earnings calls of the latest annual and
+    quarterly filing, held before the research cutoff (a call on or after the
+    as-of date is left out: nothing proves its transcript was out then). No
+    FMP key, no ticker or no matching call is recorded as such; the research
+    goes on without it. Errors never fail the research."""
+    import os
+    from datetime import date
+
+    record: dict[str, Any] = {"status": "ok", "calls": []}
+    try:
+        if not os.environ.get("FMP_API_KEY"):
+            record = {"status": "not_configured", "calls": []}
+        else:
+            from src.tools.sec.earnings_call import fetch_matching_earnings_call
+            from src.tools.sec.types import FilingType
+
+            market = json.loads(await backend.aread_text(f"{root}/raw/market.json") or "{}")
+            sources = json.loads(await backend.aread_text(f"{root}/sources.json") or "[]")
+            ticker = market.get("ticker")
+            as_of = str(((scope.get("spec") or {}).get("as_of")) or "")[:10]
+            if not ticker:
+                record = {"status": "no_ticker", "calls": []}
+            else:
+                latest = {}
+                for source in sorted(sources, key=lambda x: x.get("reportDate") or "", reverse=True):
+                    form = (source.get("form") or "").split("/")[0]
+                    if form in ("10-K", "10-Q") and form not in latest and source.get("reportDate"):
+                        latest[form] = source
+                for form, source in latest.items():
+                    kind = FilingType.FORM_10K if form == "10-K" else FilingType.FORM_10Q
+                    call = await fetch_matching_earnings_call(ticker, kind, source["reportDate"])
+                    if call is None or not call.transcript:
+                        continue
+                    if as_of and call.call_date >= date.fromisoformat(as_of):
+                        continue
+                    record["calls"].append({
+                        "accession": source["id"], "form": form, "period_end": source["reportDate"],
+                        "fiscal_year": call.fiscal_year, "quarter": call.quarter,
+                        "call_date": call.call_date.isoformat(), "content": call.transcript[:MAX_CALL_CHARS],
+                    })
+                if not record["calls"]:
+                    record["status"] = "no_match"
+    except Exception as error:  # noqa: BLE001 - optional evidence never fails a research
+        record = {"status": "error", "error": type(error).__name__, "calls": []}
+    await backend.awrite_text(f"{root}/raw/transcripts.json", json.dumps(record, ensure_ascii=False))
 
 
 async def _write_report(backend: Any, root: str, run_id: str, action: str, opts: dict[str, Any], result: dict[str, Any]) -> None:

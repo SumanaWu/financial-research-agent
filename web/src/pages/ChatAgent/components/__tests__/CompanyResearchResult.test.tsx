@@ -236,3 +236,29 @@ it.each(['invalid', 'blocked'] as const)('hides files and adoption for %s resear
   expect(screen.queryByRole('tab', { name: 'companyResearch.tab.files' })).toBeNull();
   expect(screen.queryByRole('tab', { name: 'companyResearch.tab.judgments' })).toBeNull();
 });
+
+it('shows the measures that fit the kind of company', async () => {
+  vi.mocked(getResearchDelivery).mockResolvedValue({
+    ...delivery, company: 'Apple Inc.', files: ['report.html'], industry: 'general',
+    valuation: { price_date: '2024-12-31', market_cap: 3.78e12, pe: 40.38, ps: 9.68, fcf_yield: 0.0287 },
+    fundamentals: { period: '2024-09-28', gross_margin: 0.462, operating_margin: 0.315, net_debt: 4.4e10, net_debt_basis: '长期债务 + 短期借款或商业票据 − 现金及等价物 + 短期投资' },
+  });
+  renderCard();
+  const card = await screen.findByTestId('research-fundamentals');
+  expect(card).toHaveTextContent('companyResearch.fundamentals.gross_margin');
+  expect(card).toHaveTextContent('companyResearch.fundamentals.net_debt');
+  expect(screen.getByTestId('research-valuation')).toHaveTextContent('companyResearch.valuation.fcfYield');
+});
+
+it('leaves free-cash-flow yield off a bank and shows its own measures', async () => {
+  vi.mocked(getResearchDelivery).mockResolvedValue({
+    ...delivery, company: 'JPMorgan', files: ['report.html'], industry: 'bank',
+    valuation: { price_date: '2025-06-30', market_cap: 8e11, pe: 13.8, ps: 4.6, fcf_yield: -0.2 },
+    fundamentals: { period: '2024-12-31', efficiency_ratio: 0.52, roe: 0.17, roa: 0.014 },
+  });
+  renderCard();
+  const card = await screen.findByTestId('research-fundamentals');
+  expect(card).toHaveTextContent('companyResearch.fundamentals.efficiency_ratio');
+  expect(card).not.toHaveTextContent('companyResearch.fundamentals.gross_margin');
+  expect(screen.getByTestId('research-valuation')).not.toHaveTextContent('companyResearch.valuation.fcfYield');
+});

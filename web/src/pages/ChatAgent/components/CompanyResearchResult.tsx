@@ -29,7 +29,7 @@ import {
   type ResearchPeerRow,
   type ResearchQuality,
   type ResearchRunLedger,
-  type ResearchValuation,
+  type ResearchValuation, type ResearchFundamentals, type ResearchIndustry,
   type ResearchState,
   type ResearchStepName,
 } from '../utils/api/companyResearch';
@@ -132,15 +132,42 @@ function multiple(value: number | null | undefined) {
   return value === null || value === undefined ? '—' : `${value.toFixed(1)}x`;
 }
 
-function Valuation({ valuation }: { valuation: ResearchValuation }) {
+const FUNDAMENTAL_KEYS = ['gross_margin', 'operating_margin', 'net_margin', 'efficiency_ratio', 'roe', 'roa', 'loan_to_deposit', 'provision_ratio', 'loss_ratio', 'net_debt'] as const;
+
+/** The latest fiscal year's measures for this kind of company, as the filings give them. */
+function Fundamentals({ fundamentals }: { fundamentals: ResearchFundamentals }) {
+  const { t } = useTranslation();
+  const locale = useLocale();
+  const items = FUNDAMENTAL_KEYS.flatMap((key) => {
+    const value = fundamentals[key];
+    if (value === undefined || value === null) return [];
+    const shown = key === 'net_debt' ? compactNumber(value, locale) : percent1(value, locale);
+    return [[key, t(`companyResearch.fundamentals.${key}`), shown] as const];
+  });
+  if (!items.length) return null;
+  return (
+    <div className="grid grid-cols-2 gap-2 @xl:grid-cols-4" data-testid="research-fundamentals" aria-label={t('companyResearch.fundamentals.title', { period: fundamentals.period })}>
+      {items.map(([key, label, value]) => (
+        <div key={key} className="rounded-lg bg-(--color-bg-subtle) px-3 py-2" title={key === 'net_debt' ? fundamentals.net_debt_basis : undefined}>
+          <p className="text-base font-semibold tabular-nums text-(--color-text-primary)">{value}</p>
+          <p className="text-xs text-(--color-text-tertiary)">{label} · {t('companyResearch.fundamentals.title', { period: fundamentals.period.slice(0, 4) })}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Valuation({ valuation, industry }: { valuation: ResearchValuation; industry?: ResearchIndustry }) {
   const { t } = useTranslation();
   const locale = useLocale();
   if (!valuation.price_date) return null;
+  // Free cash flow says little about a bank's, lender's or broker's cash generation.
+  const showFcf = !industry || industry === 'general' || industry === 'insurance';
   const items: [string, string][] = [
     [t('companyResearch.valuation.marketCap', { date: valuation.price_date }), compactNumber(valuation.market_cap ?? 0, locale)],
     [t('companyResearch.valuation.pe'), multiple(valuation.pe)],
     [t('companyResearch.valuation.ps'), multiple(valuation.ps)],
-    [t('companyResearch.valuation.fcfYield'), valuation.fcf_yield === null || valuation.fcf_yield === undefined ? '—' : percent1(valuation.fcf_yield, locale)],
+    ...(showFcf ? [[t('companyResearch.valuation.fcfYield'), valuation.fcf_yield === null || valuation.fcf_yield === undefined ? '—' : percent1(valuation.fcf_yield, locale)] as [string, string]] : []),
     ...(valuation.ev_ebitda === null || valuation.ev_ebitda === undefined ? [] : [[t('companyResearch.valuation.evEbitda'), multiple(valuation.ev_ebitda)] as [string, string]]),
   ];
   return (
@@ -424,7 +451,7 @@ function useSectionLabel() {
   return (key: string) => {
     if (/^J\d+$/.test(key)) return key;
     const part = key.replace(' (revised)', '').replace(/\d+$/, '');
-    const label = t('companyResearch.quality.part.' + part, { defaultValue: key });
+    const label = t(`companyResearch.quality.part.${part}`, { defaultValue: key });
     return part === 'reviews' ? label + ' ' + key.slice(part.length) : label;
   };
 }
@@ -691,7 +718,8 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
           </div>
         )}
         <div role="tabpanel">
-          {activeTab === 'overview' && delivered && data.valuation?.price_date && <div className="mb-3"><Valuation valuation={data.valuation} /></div>}
+          {activeTab === 'overview' && delivered && data.valuation?.price_date && <div className="mb-3"><Valuation valuation={data.valuation} industry={data.industry} /></div>}
+          {activeTab === 'overview' && delivered && data.fundamentals && <div className="mb-3"><Fundamentals fundamentals={data.fundamentals} /></div>}
           {activeTab === 'quality' && data.quality && <Quality quality={data.quality} run={data.run} />}
           {activeTab === 'peers' && data.peers && <Peers rows={data.peers.companies} />}
           {activeTab === 'overview' && (delivered || data.state === 'invalid' || data.state === 'blocked' ? <Issues data={data} /> : data.state === 'running' || data.state === 'pending'

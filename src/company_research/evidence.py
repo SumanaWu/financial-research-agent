@@ -11,9 +11,13 @@ import re
 from html.parser import HTMLParser
 from pathlib import Path
 
-# Sections worth reading for business, trend and risk analysis.
-SECTIONS_10K = {"1": "business", "1A": "risk", "7": "mdna"}
-SECTIONS_10Q = {"2": "mdna", "1A": "risk"}
+# Sections worth reading for business, trend and risk analysis, plus the
+# financial statements and their notes (10-K Item 8, 10-Q Part I Item 1:
+# segment and revenue breakdowns, debt, contingencies). A 10-Q's Part II
+# Item 1 (legal proceedings) is shorter than Part I's, so the longest-span
+# rule below picks the statements.
+SECTIONS_10K = {"1": "business", "1A": "risk", "7": "mdna", "8": "notes"}
+SECTIONS_10Q = {"2": "mdna", "1A": "risk", "1": "notes"}
 MIN_PARAGRAPH = 40
 MAX_PARAGRAPH = 2000
 MAX_PARAGRAPHS = 400
@@ -32,6 +36,10 @@ _VOID_TAGS = {"br", "hr", "img", "meta", "link", "input", "col", "area", "base",
 
 
 MAX_TABLES = 60
+# Tables of the notes are kept apart ("notetable"), so the IDs of the
+# sections' own tables ("table") stay what they were before notes were read.
+MAX_NOTE_TABLES = 80
+MAX_PRESS_TABLES = 20
 MAX_TABLE_CHARS = 4000
 _NUMERIC_CELL = re.compile(r"^[\(\-−—$€]*\s*[\d,]+(\.\d+)?\s*[%\)]*$")
 
@@ -212,7 +220,16 @@ def split_sections(blocks: list[str], form: str, tables: list[dict] | None = Non
     chosen section go to a "table" section, each noting the section it is in.
     """
     if form.startswith("8-K"):
-        return press_paragraphs(blocks)
+        sections = press_paragraphs(blocks)
+        # The release's tables (its non-GAAP reconciliations among them).
+        press_tables = [
+            {"heading": next((b for b in reversed(blocks[max(0, t["at"] - 3): t["at"]]) if len(b) < 200), ""),
+             "text": table_text(t["rows"]), "rows": t["rows"][:80], "within": "press"}
+            for t in (tables or [])[:MAX_PRESS_TABLES]
+        ]
+        if press_tables:
+            sections["presstable"] = press_tables
+        return sections
     wanted = SECTIONS_10Q if form.startswith("10-Q") else SECTIONS_10K
     headings = _headings(blocks)
     best = {}
@@ -225,16 +242,18 @@ def split_sections(blocks: list[str], form: str, tables: list[dict] | None = Non
         if size > best.get(item, (0, []))[0]:
             best[item] = (size, body, start, end)
     sections = {}
-    kept_tables = []
+    kept_tables, note_tables = [], []
     for item, (_size, _body, start, end) in sorted(best.items(), key=lambda kv: kv[1][2]):
+        notes = wanted[item] == "notes"
+        into = note_tables if notes else kept_tables
         for table in tables or []:
-            if start < table["at"] <= end and len(kept_tables) < MAX_TABLES:
+            if start < table["at"] <= end and len(into) < (MAX_NOTE_TABLES if notes else MAX_TABLES):
                 # The caption: the nearest short block before the table.
                 caption = next(
                     (b for b in reversed(blocks[max(start + 1, table["at"] - 3) : table["at"]]) if len(b) < 200),
                     "",
                 )
-                kept_tables.append(
+                into.append(
                     {"heading": caption, "text": table_text(table["rows"]), "rows": table["rows"][:80], "within": wanted[item]}
                 )
     for item, (_size, body, _start, _end) in best.items():
@@ -252,7 +271,23 @@ def split_sections(blocks: list[str], form: str, tables: list[dict] | None = Non
             sections[name] = paragraphs
     if kept_tables:
         sections["table"] = kept_tables
+    if note_tables:
+        sections["notetable"] = note_tables
     return sections
+
+
+TABLE_SECTIONS = ("table", "notetable", "presstable")
+
+
+def cell_ids(paragraph: dict) -> list[str]:
+    """Citable cells of one table paragraph: ``<table id>:r<row>c<col>``,
+    1-based over the rows and cells as the brief shows them, numbers only."""
+    out = []
+    for r, row in enumerate(paragraph.get("rows") or [], 1):
+        for c, cell in enumerate(row, 1):
+            if _NUMERIC_CELL.match(str(cell).strip()):
+                out.append(f"{paragraph['id']}:r{r}c{c}")
+    return out
 
 
 def press_paragraphs(blocks: list[str]) -> dict[str, list[dict]]:
@@ -328,12 +363,75 @@ def build_evidence(root: Path) -> dict:
                 "sections": {k: len(v) for k, v in payload["sections"].items()},
             }
         )
+    calls = earnings_calls(root)
+    for call in calls:
+        # Filed with the filing whose period the call reports, as its "call" section.
+        path = out / (call["accession"] + ".json")
+        if not path.is_file():
+            continue
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload["sections"]["call"] = [
+            {"id": f"{call['accession']}#call-p{n}", **turn}
+            for n, turn in enumerate(call_turns(call["content"]), 1)
+        ][:MAX_CALL_TURNS]
+        payload["call"] = {k: call[k] for k in ("fiscal_year", "quarter", "call_date")}
+        path.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+        for entry in index:
+            if entry["accession"] == call["accession"]:
+                entry["sections"]["call"] = len(payload["sections"]["call"])
     index.sort(key=lambda item: item.get("report_date") or "", reverse=True)
     (out / "ids.json").write_text(json.dumps(sorted(evidence_ids(root))), encoding="utf-8")
     (out / "index.json").write_text(
         json.dumps(index, ensure_ascii=False, indent=1), encoding="utf-8"
     )
     return {"filings": len(index), "paragraphs": sum(sum(i["sections"].values()) for i in index)}
+
+
+MAX_CALL_TURNS = 120
+_SPEAKER = re.compile(r"^([A-Z][\w.'\- ]{1,60}?):\s+(.+)$")
+
+
+def earnings_calls(root: Path) -> list[dict]:
+    """The transcripts the server fetched (raw/transcripts.json), if any."""
+    path = root / "raw" / "transcripts.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    except (OSError, ValueError):
+        return []
+    return [c for c in data.get("calls") or [] if isinstance(c, dict) and c.get("accession") and c.get("content")]
+
+
+def transcript_status(root: Path) -> str:
+    path = root / "raw" / "transcripts.json"
+    try:
+        return (json.loads(path.read_text(encoding="utf-8")) or {}).get("status") or "missing"
+    except (OSError, ValueError):
+        return "missing"
+
+
+def call_turns(content: str) -> list[dict]:
+    """A transcript split into speaker turns: {"heading": speaker, "text"},
+    a long turn cut into paragraphs of at most MAX_PARAGRAPH characters."""
+    turns, speaker, buffer = [], "", []
+
+    def flush():
+        text = " ".join(buffer).strip()
+        while text:
+            turns.append({"heading": speaker, "text": text[:MAX_PARAGRAPH]})
+            text = text[MAX_PARAGRAPH:].strip()
+
+    for line in (content or "").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        match = _SPEAKER.match(line)
+        if match:
+            flush()
+            speaker, buffer = match.group(1).strip(), [match.group(2)]
+        else:
+            buffer.append(line)
+    flush()
+    return [t for t in turns if len(t["text"]) >= MIN_PARAGRAPH]
 
 
 def evidence_ids(root: Path) -> set[str]:
@@ -345,8 +443,11 @@ def evidence_ids(root: Path) -> set[str]:
         if path.name in ("index.json", "ids.json"):
             continue
         data = json.loads(path.read_text())
-        for paragraphs in data.get("sections", {}).values():
+        for section, paragraphs in data.get("sections", {}).items():
             ids.update(p["id"] for p in paragraphs)
+            if section in TABLE_SECTIONS:
+                for p in paragraphs:
+                    ids.update(cell_ids(p))
     return ids
 
 
@@ -366,4 +467,7 @@ def paragraph_lookup(root: Path) -> dict[str, dict]:
                 if p.get("rows"):
                     found[p["id"]]["rows"] = p["rows"]
                     found[p["id"]]["heading"] = p.get("heading") or ""
+                    # A cell cites its table: the reader sees the table.
+                    for cell in cell_ids(p):
+                        found[cell] = found[p["id"]]
     return found

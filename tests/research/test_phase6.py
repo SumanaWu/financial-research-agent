@@ -175,3 +175,120 @@ def test_an_anomaly_item_names_the_figure_to_cite() -> None:
     )
     item = next(i for i in coverage_items(refs, "trends") if i["key"].startswith("anomaly:"))
     assert "fact:operating_cashflow:FY2023" in item["label"]
+
+
+def test_notes_and_their_tables_are_read_apart_from_the_sections_tables() -> None:
+    from src.company_research.evidence import cell_ids, split_sections
+
+    blocks = ["Item 7. Management's Discussion", "Revenue grew because of services demand across regions." * 2,
+              "Item 8. Financial Statements and Supplementary Data", "Note 12 - Segment Information",
+              "The Company reports five segments based on geography and product lines." * 2]
+    tables = [
+        {"at": 2, "rows": [["", "2024", "2023"], ["Revenue", "100", "90"], ["Cost", "60", "55"]]},
+        {"at": 5, "rows": [["Segment", "2024", "2023"], ["Americas", "1,000", "900"], ["Europe", "(50)", "40%"]]},
+    ]
+    sections = split_sections(blocks, "10-K", tables)
+    assert sections["table"][0]["within"] == "mdna" and sections["notetable"][0]["within"] == "notes"
+    assert "notes" in sections
+    table = {"id": "a#notetable-p1", **sections["notetable"][0]}
+    assert cell_ids(table) == ["a#notetable-p1:r1c2", "a#notetable-p1:r1c3", "a#notetable-p1:r2c2",
+                               "a#notetable-p1:r2c3", "a#notetable-p1:r3c2", "a#notetable-p1:r3c3"]
+
+
+def test_a_cell_citation_carries_only_its_own_figure(tmp_path) -> None:
+    import json as _json
+
+    from src.company_research.check import References, _check_text
+
+    (tmp_path / "evidence").mkdir()
+    (tmp_path / "evidence" / "a.json").write_text(_json.dumps({"report_date": "2024-12-31", "sections": {"notetable": [
+        {"id": "a#notetable-p1", "heading": "(In millions)", "text": "Americas | 1,000 | 900",
+         "rows": [["Segment", "2024", "2023"], ["Americas", "1,000", "900"], ["Margin", "12.5%", "11%"]]}]}}))
+    refs = References(tmp_path)
+    assert refs.values["a#notetable-p1:r2c2"] == [1_000_000_000.0]
+    assert refs.values["a#notetable-p1:r3c2"] == [0.125]
+    assert not _check_text(refs, 0, "美洲收入 10.00 亿美元。", ["a#notetable-p1:r2c2"])
+    # The other year's figure in the same table does not pass through this cell.
+    assert _check_text(refs, 0, "美洲收入 9.00 亿美元。", ["a#notetable-p1:r2c2"])
+    assert refs.kind_of["a#notetable-p1:r2c2"] == "cell"
+
+
+def test_an_earnings_call_is_cited_by_speaker_turn() -> None:
+    from src.company_research.evidence import call_turns
+
+    content = ("Tim Cook: Services revenue reached an all-time record this quarter, up strongly year over year.\n"
+               "Analyst: Thanks.\n"
+               "Luca Maestri: Gross margin was 46.2%, above the high end of our guidance range for the quarter.")
+    turns = call_turns(content)
+    assert [t["heading"] for t in turns] == ["Tim Cook", "Luca Maestri"]  # a one-word turn is too short to cite
+
+
+def test_calls_held_before_the_cutoff_reach_the_evidence(monkeypatch) -> None:
+    import asyncio
+    import json as _json
+    from datetime import date
+
+    from ptc_agent.agent.middleware.background_subagent.workflow import research_host
+    from src.tools.sec import earnings_call
+    from src.tools.sec.earnings_call import EarningsCall
+
+    class Backend:
+        def __init__(self):
+            self.files = {
+                "r/raw/market.json": _json.dumps({"ticker": "AAPL"}),
+                "r/sources.json": _json.dumps([
+                    {"id": "k", "form": "10-K", "reportDate": "2024-09-28"},
+                    {"id": "q", "form": "10-Q", "reportDate": "2024-12-28"},
+                ]),
+            }
+
+        async def aread_text(self, path):
+            return self.files.get(path)
+
+        async def awrite_text(self, path, text):
+            self.files[path] = text
+            return True
+
+    async def fake(symbol, kind, period_end):
+        held = date(2024, 10, 31) if period_end == "2024-09-28" else date(2025, 1, 30)
+        return EarningsCall("CEO: words " * 20, 2024, 4, held)
+
+    monkeypatch.setattr(earnings_call, "fetch_matching_earnings_call", fake)
+    backend = Backend()
+    monkeypatch.setenv("FMP_API_KEY", "x")
+    asyncio.run(research_host._attach_earnings_calls(backend, "r", {"spec": {"as_of": "2024-12-31"}}))
+    record = _json.loads(backend.files["r/raw/transcripts.json"])
+    # The 10-Q's call was held after the cutoff: left out.
+    assert record["status"] == "ok" and [c["accession"] for c in record["calls"]] == ["k"]
+    monkeypatch.delenv("FMP_API_KEY")
+    asyncio.run(research_host._attach_earnings_calls(backend, "r", {"spec": {"as_of": "2024-12-31"}}))
+    assert _json.loads(backend.files["r/raw/transcripts.json"])["status"] == "not_configured"
+
+
+def test_the_companys_own_non_gaap_reconciliation_leads_the_trends_evidence() -> None:
+    from src.company_research.briefs import select_paragraphs
+
+    filing = {"accession": "e", "form": "8-K", "report_date": "2025-02-11", "sections": {
+        "press": [{"id": "e#press-p1", "heading": "", "text": "Revenue grew 3% on higher volumes across all regions."}],
+        "presstable": [
+            {"id": "e#presstable-p1", "heading": "Condensed balance sheet", "text": "Assets | 100", "rows": [["Assets", "100"]]},
+            {"id": "e#presstable-p2", "heading": "Reconciliation of free cash flow excluding the IRS tax deposit (non-GAAP)",
+             "text": "Free cash flow | 4,741", "rows": [["Free cash flow", "4,741"]]},
+        ]}}
+    order = [p["id"] for p in select_paragraphs([filing], "trends")]
+    assert order[0] == "e#presstable-p2"
+    assert "e#presstable-p1" in order  # the release's other tables still follow
+
+
+def test_net_debt_adds_what_the_long_term_debt_tag_leaves_out() -> None:
+    from src.company_research.core import _cash_total, _debt_total
+
+    noncurrent = {"debt": 100.0, "debt_current": 10.0, "short_borrowings": 5.0}
+    assert _debt_total(noncurrent, {"debt": "LongTermDebtNoncurrent"})[0] == 115.0
+    # LongTermDebt already holds the current portion: only short-term borrowings are added.
+    assert _debt_total(noncurrent, {"debt": "LongTermDebt"})[0] == 105.0
+    assert _debt_total({"debt": 120.0, "debt_current": 10.0}, {"debt": "DebtLongtermAndShorttermCombinedAmount"})[0] == 120.0
+    total, basis = _debt_total({"debt": 100.0}, {"debt": "LongTermDebtNoncurrent"})
+    assert total == 100.0 and "未披露一年内到期部分" in basis
+    assert _cash_total({"cash": 30.0, "short_investments": 20.0}, {"cash": "CashAndCashEquivalentsAtCarryingValue"})[0] == 50.0
+    assert _cash_total({"cash": 30.0, "short_investments": 20.0}, {"cash": "CashCashEquivalentsAndShortTermInvestments"})[0] == 30.0

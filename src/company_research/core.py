@@ -148,8 +148,12 @@ EXTRA_TAGS = {
     # Cash, cash equivalents and short-term investments where the company
     # tags the total; otherwise cash and cash equivalents alone.
     "cash": ["CashCashEquivalentsAndShortTermInvestments", "CashAndCashEquivalentsAtCarryingValue"],
-    # Total debt where tagged; otherwise long-term debt.
+    # Total debt where tagged; otherwise long-term debt, completed below with
+    # the current portion and short-term borrowings (see _debt_total).
     "debt": ["DebtLongtermAndShorttermCombinedAmount", "LongTermDebt", "LongTermDebtNoncurrent"],
+    "debt_current": ["LongTermDebtCurrent", "DebtCurrent"],
+    "short_borrowings": ["CommercialPaper", "ShortTermBorrowings"],
+    "short_investments": ["ShortTermInvestments", "MarketableSecuritiesCurrent", "AvailableForSaleSecuritiesDebtSecuritiesCurrent"],
     # Banks and lenders (shown only for them; see INDUSTRY_METRICS).
     "net_interest_income": ["InterestIncomeExpenseNet"],
     "noninterest_income": ["NoninterestIncome"],
@@ -171,7 +175,7 @@ EXTRA_TAGS = {
     "premiums": ["PremiumsEarnedNet", "PremiumsEarnedNetPropertyAndCasualty", "SupplementaryInsuranceInformationPremiumRevenue"],
     "claims": ["PolicyholderBenefitsAndClaimsIncurredNet", "IncurredClaimsPropertyCasualtyAndLiability"],
 }
-EXTRA_INSTANT = ("cash", "debt", "deposits", "loans")
+EXTRA_INSTANT = ("cash", "debt", "deposits", "loans", "debt_current", "short_borrowings", "short_investments")
 # Measures that mean nothing for a bank or insurer, shown as "not applicable".
 NOT_FOR_FINANCIALS = ("gross_profit", "gross_margin", "operating_margin", "ebitda", "cost_of_revenue")
 _SELECT_TAGS = {**TAGS, **EXTRA_TAGS, "_lse": [LSE_TAG], "noncontrolling_interest": [NCI_TAG]}
@@ -296,6 +300,7 @@ def calculate(observations, start=None):
     previous = None
     for period in periods:
         values = {r["metric"]: r["value"] for r in observations if r["end"] == period}
+        tags = {r["metric"]: r.get("tag") for r in observations if r["end"] == period}
         row = {"period": period, **values}
         revenue = values.get("revenue")
         income = values.get("net_income")
@@ -320,7 +325,7 @@ def calculate(observations, start=None):
             if cfo is not None and capex is not None and capex >= 0
             else None
         )
-        _extra_measures(row, values)
+        _extra_measures(row, values, tags)
         previous = revenue
         rows.append(row)
     if start is None:
@@ -332,7 +337,43 @@ def _ratio(numerator, denominator):
     return numerator / denominator if numerator is not None and denominator else None
 
 
-def _extra_measures(row, values):
+def _debt_total(values, tags):
+    """(total debt, how it was built) from the tags the company used.
+
+    The combined tag is total debt. ``LongTermDebt`` includes the current
+    portion, so only short-term borrowings and commercial paper are added;
+    ``LongTermDebtNoncurrent`` excludes it, so the current portion is added
+    too. Nothing is added twice, and a missing piece is said, not assumed."""
+    debt = values.get("debt")
+    if debt is None:
+        return None, None
+    tag = (tags or {}).get("debt") or ""
+    if tag == "DebtLongtermAndShorttermCombinedAmount":
+        return debt, "公司披露的债务合计"
+    parts, total = ["长期债务"], debt
+    if tag == "LongTermDebtNoncurrent" and values.get("debt_current") is not None:
+        total += values["debt_current"]
+        parts.append("一年内到期部分")
+    if values.get("short_borrowings") is not None:
+        total += values["short_borrowings"]
+        parts.append("短期借款或商业票据")
+    if tag == "LongTermDebtNoncurrent" and values.get("debt_current") is None:
+        parts.append("（未披露一年内到期部分）")
+    return total, " + ".join(parts)
+
+
+def _cash_total(values, tags):
+    cash = values.get("cash")
+    if cash is None:
+        return None, None
+    if (tags or {}).get("cash") == "CashCashEquivalentsAndShortTermInvestments":
+        return cash, "现金、等价物及短期投资合计"
+    if values.get("short_investments") is not None:
+        return cash + values["short_investments"], "现金及等价物 + 短期投资"
+    return cash, "现金及等价物（未单独披露短期投资）"
+
+
+def _extra_measures(row, values, tags=None):
     """Margins, EBITDA, net debt, ROE and payout measures from the extra line items."""
     revenue = values.get("revenue")
     gross = values.get("gross_profit")
@@ -346,8 +387,12 @@ def _extra_measures(row, values):
     row["operating_margin"] = _ratio(operating, revenue)
     depreciation = values.get("d_and_a")
     row["ebitda"] = operating + depreciation if operating is not None and depreciation is not None else None
-    debt, cash = values.get("debt"), values.get("cash")
+    debt, debt_basis = _debt_total(values, tags)
+    cash, cash_basis = _cash_total(values, tags)
+    row["debt_total"], row["cash_total"] = debt, cash
     row["net_debt"] = debt - cash if debt is not None and cash is not None else None
+    if row["net_debt"] is not None:
+        row["net_debt_basis"] = f"{debt_basis} − {cash_basis}"
     equity = values.get("equity")
     row["roe"] = _ratio(values.get("net_income"), equity) if equity and equity > 0 else None
     buybacks, dividends = values.get("buybacks"), values.get("dividends")

@@ -53,7 +53,7 @@ DERIVED = (
     ("gross_margin", "毛利率", ("gross_profit", "revenue", "cost_of_revenue"), "毛利润 / 收入"),
     ("operating_margin", "营业利润率", ("operating_income", "revenue"), "营业利润 / 收入"),
     ("ebitda", "EBITDA", ("operating_income", "d_and_a"), "营业利润 + 折旧摊销"),
-    ("net_debt", "净债务", ("debt", "cash"), "债务 − 现金及短期投资"),
+    ("net_debt", "净债务", ("debt", "debt_current", "short_borrowings", "cash", "short_investments"), "债务 − 现金及短期投资"),
     ("roe", "ROE", ("net_income", "equity"), "净利润 / 期末股东权益"),
     ("payout_of_fcf", "股东回报占自由现金流", ("buybacks", "dividends", "operating_cashflow", "capex"), "（回购 + 分红）/ 自由现金流"),
     ("sbc_ratio", "股权激励占收入", ("sbc", "revenue"), "股权激励 / 收入"),
@@ -266,6 +266,8 @@ def annual_table(metrics, observations, kind: str = "general") -> tuple[list[str
                 if earlier:
                     refs += _source_ids(observations, "revenue", earlier[-1])
             ids.update(refs)
+            if key == "net_debt" and row.get("net_debt_basis"):
+                formula = row["net_debt_basis"]
             short = f"calc:{key}:{label_fy}"
             if short in aliases:
                 ids.add(short)
@@ -438,7 +440,8 @@ def common_brief(root: Path, spec: dict, company: str | None) -> tuple[str, set[
             out.append(
                 f"- {METRIC_NAMES.get(a['metric'], a['metric'])}：{a['previous_period']} 财年 {money(a['previous'])} → "
                 f"{a['period']} 财年 {money(a['value'])}（{a['change']:+.0%}）。写趋势时引用申报原文说明原因；"
-                "原文给出一次性金额时，写“剔除后约为 X”并引用原文，不要自己估算。"
+                "原文给出一次性金额时，写“剔除后约为 X”并引用原文，不要自己估算；"
+                "剔除一次性项目的口径只能取公司自己的调节表（本段证据开头的表格），按单元格引用，并写明属于非 GAAP 口径。"
             )
     out += ["", "## 季度数据（quarters.json，单季值）", ""]
     lines, found = quarter_table(series, kind)
@@ -464,6 +467,17 @@ def common_brief(root: Path, spec: dict, company: str | None) -> tuple[str, set[
             if accession:
                 ids.add(accession)
                 out.append(f"- 新申报 {accession}：{filing.get('form', '')} {filing.get('report_date') or filing.get('reportDate') or ''}")
+    from .evidence import transcript_status
+
+    call_note = {
+        "ok": "业绩电话会：已收入截止日前召开的电话会发言（证据里的 call 段落，按发言人引用；数字以财报为准）。",
+        "not_configured": "业绩电话会：没有配置数据源，本研究不含电话会内容（可选资料，不影响交付）。",
+        "no_ticker": "业绩电话会：公司没有交易代码，无法匹配电话会（可选资料）。",
+        "no_match": "业绩电话会：没有找到截止日前召开、且已有文字稿的电话会（可选资料）。",
+        "error": "业绩电话会：读取失败（可选资料，不影响交付）。",
+    }.get(transcript_status(root))
+    if call_note:
+        out += ["", "- " + call_note]
     out += ["", "## 申报清单（sources.json；accession 可作为整份申报的引用）", ""]
     for source in sorted(sources, key=lambda s: (s.get("reportDate") or "", s["id"]), reverse=True):
         ids.add(source["id"])
@@ -509,6 +523,49 @@ def _tables(filing, within):
     return [t for t in _paragraphs(filing, "table") if t.get("within") in within][:MAX_TABLES_PER_FILING]
 
 
+# Notes a section reads, by words of the note's heading or caption (US GAAP
+# note titles, English): segment and revenue breakdowns for business and
+# trends, debt and leases for trends, contingencies and litigation for risks.
+NOTE_WORDS = {
+    "business": re.compile(r"\b(segment|segments|disaggregat\w*|revenue|geograph\w*|products?)\b", re.I),
+    "trends": re.compile(r"\b(segment|segments|disaggregat\w*|revenue|debt|borrowings?|income tax\w*|restructur\w*|impairment|share repurchase\w*|earnings per share)\b", re.I),
+    "risks": re.compile(r"\b(contingenc\w*|commitments?|litigation|legal|guarantee\w*|concentration\w*|credit risk)\b", re.I),
+    "judgments": re.compile(r"\b(segment|segments|disaggregat\w*|revenue)\b", re.I),
+}
+MAX_NOTE_ITEMS = 25
+# A company's own reconciliation of a non-GAAP measure (free cash flow or
+# earnings excluding items): the only basis for an "excluding one-off items"
+# figure. The program adds back nothing itself.
+NON_GAAP = re.compile(r"\b(non-gaap|adjusted|excluding|exclude[sd]?|one-time|one-off|special items|free cash flow)\b", re.I)
+
+
+def non_gaap_tables(filings) -> list[dict]:
+    """Earnings-release and note tables that reconcile a non-GAAP measure."""
+    found = []
+    for filing in filings:
+        for section in ("presstable", "notetable", "table"):
+            for p in _paragraphs(filing, section):
+                if NON_GAAP.search((p.get("heading") or "") + " " + p["text"][:400]):
+                    found.append(p)
+    return found[:8]
+# Rows of one table a brief shows (the rest stay citable in the evidence file).
+MAX_BRIEF_ROWS = 40
+# Speaker turns of an earnings call a section reads.
+MAX_CALL_ITEMS = 30
+
+
+def _notes_for(filing, task):
+    """The note tables and paragraphs of one filing that ``task`` reads."""
+    words = NOTE_WORDS.get(task)
+    if not words:
+        return []
+    hits = [
+        p for p in _paragraphs(filing, "notetable") + _paragraphs(filing, "notes")
+        if words.search((p.get("heading") or "") + " " + p["text"][:200])
+    ]
+    return hits[:MAX_NOTE_ITEMS]
+
+
 def _normal(text: str) -> str:
     return re.sub(r"[^a-z]+", " ", text.lower()).strip()
 
@@ -533,7 +590,11 @@ def select_paragraphs(filings, task, *, terms=(), new_accessions=(), cited=()):
             ]
             chosen += _paragraphs(tenks[0], "business")
             chosen += [p for p in _paragraphs(tenks[0], "mdna") if _BUSINESS_WORDS.search(p["heading"] + " " + p["text"])]
+            chosen += _notes_for(tenks[0], "business")
     elif task == "trends":
+        # The company's own non-GAAP reconciliations first: an "excluding
+        # one-off items" figure may come only from them.
+        chosen += non_gaap_tables(press[:2] + tenks[:1])
         for filing in tenks + tenqs[:2]:
             chosen += _tables(filing, ("mdna",))
         for filing in tenks:
@@ -542,9 +603,17 @@ def select_paragraphs(filings, task, *, terms=(), new_accessions=(), cited=()):
             chosen += _paragraphs(filing, "mdna")
         for filing in press:
             chosen += _paragraphs(filing, "press")
+        for filing in press[:2]:
+            chosen += _paragraphs(filing, "presstable")
+        for filing in tenks[:1] + tenqs[:1]:
+            # Management's words on the quarter, with the figures in the filings.
+            chosen += _paragraphs(filing, "call")[:MAX_CALL_ITEMS]
+        for filing in tenks[:1] + tenqs[:1]:
+            chosen += _notes_for(filing, "trends")
     elif task == "risks":
         if tenks:
             chosen += _paragraphs(tenks[0], "risk")
+            chosen += _notes_for(tenks[0], "risks")
         known = {_normal(p["text"]) for p in chosen}
         for filing in tenqs:
             for p in _paragraphs(filing, "risk"):
@@ -553,6 +622,8 @@ def select_paragraphs(filings, task, *, terms=(), new_accessions=(), cited=()):
                     known.add(key)
                     chosen.append(p)
     elif task == "judgments":
+        for filing in tenks[:1] + tenqs[:1]:
+            chosen += _paragraphs(filing, "call")[:MAX_CALL_ITEMS // 2]
         if tenks:
             chosen += _paragraphs(tenks[0], "business")[:40]
             chosen += _paragraphs(tenks[0], "mdna")
@@ -652,8 +723,10 @@ def task_brief(task, title, paragraphs, left, common_ids, checklist=()):
             out += ["", f"## {p.get('form')} {p.get('report_date') or ''}（{p['accession']}）", ""]
         heading = f"〔{p['heading']}〕" if p.get("heading") else ""
         if p.get("rows"):
-            # A table: its caption, then one row per line.
-            out.append(f"[{p['id']}] 表格{heading}\n{p['text']}")
+            # A table: its caption, then one numbered row per line, so a
+            # writer can cite one cell (<table ID>:r<row>c<column>).
+            rows = "\n".join(f"r{r}: " + " | ".join(row) for r, row in enumerate(p["rows"][:MAX_BRIEF_ROWS], 1))
+            out.append(f"[{p['id']}] 表格{heading}\n{rows}")
         else:
             out.append(f"[{p['id']}] {heading}{p['text']}")
     if left:
@@ -663,6 +736,8 @@ def task_brief(task, title, paragraphs, left, common_ids, checklist=()):
     out.append(", ".join(ids) if ids else "（无，引用共用简报表格里的 ID）")
     out.append("")
     out.append("共用简报表格里的数字 ID（含短 ID）和申报 accession 同样可以引用。不要引用两份简报里都没有出现的 ID。")
+    if any(p.get("rows") for p in paragraphs):
+        out.append("表格里的单个数字可以按单元格引用：表格 ID 后加 :r行c列（行号见每行开头，列按“|”分隔从 1 数），例如 …#notetable-p3:r2c4。")
     return "\n".join(out) + "\n", set(ids) | common_ids
 
 

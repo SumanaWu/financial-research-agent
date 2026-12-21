@@ -464,6 +464,9 @@ async def research_result(thread_id, user_id, *, acquire=False, fresh=False):
             if checks["errors"]:
                 checks["state"] = "invalid"
             company = snapshot.get("company")
+            from src.company_research.core import industry_from
+
+            industry = industry_from(snapshot.get("sic"), {o.get("metric") for o in observations if isinstance(o, dict)})
             judgments = await read_json("judgments.json")
             comparison = await read_json("comparison.json")
             quality = await read_json("quality.json")
@@ -483,6 +486,8 @@ async def research_result(thread_id, user_id, *, acquire=False, fresh=False):
         "comparison": _comparison_view(comparison),
         "peers": _peers_view(peers),
         "valuation": _valuation_view(valuation),
+        "industry": industry,
+        "fundamentals": _fundamentals_view(metrics, industry),
         "quality": _quality_view(quality),
         "highlight": ((analysis or {}).get("focus") or (analysis or {}).get("summary") or [{}])[0].get("text") if checks["state"] == "partial" else None,
         "files": [name for name in entries if "/" not in name],
@@ -682,6 +687,29 @@ def _latest_view(metrics):
     rows = metrics if isinstance(metrics, list) else []
     last = next((r for r in reversed(rows) if isinstance(r, dict) and r.get("period")), None)
     return {k: last.get(k) for k in _LATEST_FIELDS if k in last} if last else None
+
+
+# The latest fiscal year's measures the card shows beside the multiples,
+# by kind of company; a measure the company's filings do not give is left out.
+_FUNDAMENTALS = {
+    "general": ("gross_margin", "operating_margin", "net_margin", "net_debt"),
+    "bank": ("efficiency_ratio", "roe", "roa", "loan_to_deposit"),
+    "lender": ("efficiency_ratio", "roe", "roa", "provision_ratio"),
+    "broker": ("efficiency_ratio", "net_margin", "roe", "roa"),
+    "insurance": ("loss_ratio", "net_margin", "roe", "roa"),
+}
+
+
+def _fundamentals_view(metrics, industry):
+    rows = metrics if isinstance(metrics, list) else []
+    last = next((r for r in reversed(rows) if isinstance(r, dict) and r.get("period")), None)
+    if not last:
+        return None
+    keys = _FUNDAMENTALS.get(industry or "general", _FUNDAMENTALS["general"])
+    values = {k: last[k] for k in keys if last.get(k) is not None}
+    if "net_debt" in values and last.get("net_debt_basis"):
+        values["net_debt_basis"] = last["net_debt_basis"]
+    return {"period": last["period"], **values} if values else None
 
 
 def _valuation_view(valuation):

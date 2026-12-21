@@ -77,6 +77,24 @@ export interface ResearchPeerRow {
   ps?: number | null;
 }
 
+export type ResearchIndustry = 'general' | 'bank' | 'lender' | 'broker' | 'insurance';
+
+/** The latest fiscal year's measures, by kind of company; absent when the filings do not give them. */
+export interface ResearchFundamentals {
+  period: string;
+  gross_margin?: number;
+  operating_margin?: number;
+  net_margin?: number;
+  net_debt?: number;
+  net_debt_basis?: string;
+  efficiency_ratio?: number;
+  roe?: number;
+  roa?: number;
+  loan_to_deposit?: number;
+  provision_ratio?: number;
+  loss_ratio?: number;
+}
+
 export interface ResearchValuation {
   ticker?: string | null;
   price_date?: string;
@@ -107,6 +125,8 @@ export interface ResearchDelivery {
   comparison?: ResearchComparison | null;
   peers?: { companies: ResearchPeerRow[] } | null;
   valuation?: ResearchValuation | null;
+  industry?: ResearchIndustry;
+  fundamentals?: ResearchFundamentals | null;
   quality?: ResearchQuality | null;
   /** The run ledger: how long the research took, how many model calls, what it cost. */
   run?: ResearchRunLedger | null;

@@ -242,6 +242,19 @@
       "fcfYield": "自由现金流收益率",
       "evEbitda": "EV/EBITDA"
     },
+    "fundamentals": {
+      "title": "{{period}} 财年",
+      "gross_margin": "毛利率",
+      "operating_margin": "营业利润率",
+      "net_margin": "净利率",
+      "net_debt": "净债务",
+      "efficiency_ratio": "效率比",
+      "roe": "ROE",
+      "roa": "ROA",
+      "loan_to_deposit": "贷存比",
+      "provision_ratio": "拨备占贷款",
+      "loss_ratio": "赔付率"
+    },
     "peersTable": {
       "company": "公司",
       "missing": "数据没有取到"

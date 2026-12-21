@@ -102,6 +102,7 @@ def paragraph_numbers(text: str) -> list[float]:
     return values
 
 
+_NUMERIC_CELL = re.compile(r"^[\(\-−—$€]*\s*[\d,]+(\.\d+)?\s*[%\)]*$")
 _TABLE_NUMBER = re.compile(r"\(?-?[\d,]*\d(?:\.\d+)?\)?%?")
 
 
@@ -185,7 +186,7 @@ DERIVED_INPUTS = {
     "gross_margin": ("gross_profit", "revenue", "cost_of_revenue"),
     "operating_margin": ("operating_income", "revenue"),
     "ebitda": ("operating_income", "d_and_a"),
-    "net_debt": ("debt", "cash"),
+    "net_debt": ("debt", "debt_current", "short_borrowings", "cash", "short_investments"),
     "roe": ("net_income", "equity"),
     "shareholder_return": ("buybacks", "dividends"),
     "payout_of_fcf": ("buybacks", "dividends", "operating_cashflow", "capex"),
@@ -401,10 +402,28 @@ class References:
                 for section, paragraphs in (data.get("sections") or {}).items():
                     for p in paragraphs:
                         self.paragraphs[p["id"]] = p["text"]
-                        if section == "table":
-                            self.table_scale[p["id"]] = table_scale(p.get("heading", "") + " " + p["text"][:300])
+                        if section in ("table", "notetable", "presstable"):
+                            scale = table_scale(p.get("heading", "") + " " + p["text"][:300])
+                            self.table_scale[p["id"]] = scale
+                            self._add_cells(p, scale, data.get("report_date") or "")
                         self.paragraph_dates[p["id"]] = data.get("report_date") or ""
                         self.kind_of[p["id"]] = "paragraph:" + section
+
+    def _add_cells(self, paragraph, scale, report_date):
+        """Each numeric cell of a table is citable on its own and carries
+        only its own value, so a claim citing a cell is checked against that
+        one figure (scaled as the table says, a percentage as a ratio)."""
+        for r, row in enumerate(paragraph.get("rows") or [], 1):
+            for c, cell in enumerate(row, 1):
+                text = str(cell).strip()
+                if not _NUMERIC_CELL.match(text):
+                    continue
+                ref = f"{paragraph['id']}:r{r}c{c}"
+                values = table_numbers(text, 1.0 if text.endswith(("%", "%)")) else scale)
+                for v in values:
+                    self.values.setdefault(ref, []).append(v)
+                self.kind_of[ref] = "cell"
+                self.paragraph_dates[ref] = report_date
 
     def _add(self, ref, value, metric, kind):
         if isinstance(value, (int, float)):
@@ -445,7 +464,7 @@ class References:
                 primary.append(own[0])
                 rest.extend(own[1:])
             if ref in self.paragraphs:
-                if self.kind_of.get(ref) == "paragraph:table":
+                if self.kind_of.get(ref) in ("paragraph:table", "paragraph:notetable", "paragraph:presstable"):
                     rest.extend(table_numbers(self.paragraphs[ref], self.table_scale.get(ref, 1e6)))
                 else:
                     rest.extend(paragraph_numbers(self.paragraphs[ref]))
