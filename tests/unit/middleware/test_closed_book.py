@@ -42,14 +42,22 @@ def test_a_closed_dispatch_sees_no_tools() -> None:
     assert out.tools == [] and "response_format" not in out.model_settings
 
 
-def test_json_output_only_for_models_that_take_it() -> None:
+def test_json_output_only_for_models_that_take_it_and_only_when_on(monkeypatch) -> None:
     assert "response_format" not in _run({"json": True}).model_settings  # no model: never asked
     from langchain_deepseek import ChatDeepSeek
 
     model = ChatDeepSeek(model="deepseek-chat", api_key="x")
     assert supports_json_object(model)
+    assert "response_format" not in _run({"json": True}, Request(model=model)).model_settings  # off by default
+    monkeypatch.setattr(closed_book, "JSON_OUTPUT", True)
     out = _run({"json": True}, Request(model=model))
     assert out.model_settings["response_format"] == {"type": "json_object"}
+
+
+def test_a_closed_reply_is_capped() -> None:
+    assert _run({}).model_settings["max_tokens"] == closed_book.MAX_OUTPUT_TOKENS
+    assert _run({}, Request(model_settings={"max_tokens": 1000})).model_settings["max_tokens"] == 1000
+    assert "max_tokens" not in _run(None).model_settings
 
 
 def test_outside_a_graph_there_is_no_marker() -> None:
