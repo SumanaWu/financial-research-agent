@@ -238,10 +238,16 @@ subagents:
   # Phase 6 step 6: the research editor runs on low reasoning. Its summary is
   # accepted by the program only when it restates checked claims; in the real
   # runs low halved its time (median ~100 s -> ~48 s) with no summary sentence
-  # rejected. The verifier stays on the default (high): it decides whether a
-  # wrong sentence gets through, and needs a labelled trial before it moves.
+  # rejected.
+  # The verifier too, since the labelled trial of Phase 7 (scripts/
+  # verifier_trial.py, docs/validation/phase7-verifier.jsonl): on 162 wrong
+  # sentences the program's checks let through, judged twice at each effort, low
+  # caught 292 of 324 and high 288, with as few false alarms and a third fewer
+  # output tokens. High now and then thinks for minutes over one section.
   definitions:
     research-editor:
+      reasoning_effort: low
+    verifier:
       reasoning_effort: low
 
   # User-defined subagents (optional). Each key becomes a subagent name.

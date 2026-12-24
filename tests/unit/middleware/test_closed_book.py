@@ -161,3 +161,31 @@ def test_an_open_child_keeps_its_own_system_prompt() -> None:
 
     request = _WithSystem(messages=[HumanMessage("task")], system_message=SystemMessage("mine"))
     assert _run(None, request).system_message.content == "mine"
+
+
+@pytest.mark.asyncio
+async def test_a_closed_child_stays_closed_on_the_fallback_model(monkeypatch) -> None:
+    """The primary fails for good; the fallback is sent the same closed request."""
+    from ptc_agent.agent.middleware import model_resilience
+
+    monkeypatch.setattr(closed_book, "closed_book_settings", lambda: {"json": True})
+    primary, backup = "main", "backup"
+    resilience = model_resilience.ModelResilienceMiddleware(
+        primary_name="main", primary_client=primary, fallbacks=[("backup", backup)], initial_delay=0.0, jitter=False,
+    )
+    sent = []
+
+    async def provider(request):
+        sent.append(request)
+        if request.model != backup:
+            error = Exception("bad request")
+            error.status_code = 400
+            raise error
+        return "answer"
+
+    async def through_resilience(request):
+        return await resilience.awrap_model_call(request, provider)
+
+    out = await ClosedBookMiddleware().awrap_model_call(Request(model=primary), through_resilience)
+    assert out == "answer" and [r.model for r in sent] == ["main", "backup"]
+    assert all(r.tools == [] and r.model_settings["max_tokens"] == closed_book.MAX_OUTPUT_TOKENS for r in sent)

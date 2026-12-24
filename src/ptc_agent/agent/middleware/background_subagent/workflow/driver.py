@@ -995,7 +995,9 @@ class WorkflowDriver:
             except Exception:  # noqa: BLE001 - the next turn makes the copy
                 logger.warning("research copy failed", thread_id=thread_id, exc_info=True)
         self._emitter.log(
-            f"[research] {action} done in {result.get('wall_s')}s · state {result.get('state', '-')}"
+            f"[research] {action} done"
+            + (f" in {result['wall_s']}s" if result.get("wall_s") is not None else "")
+            + (f" · state {result['state']}" if result.get("state") else "")
         )
         return result
 
