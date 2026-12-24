@@ -29,7 +29,7 @@ import StructuredResultBlock from './messageList/StructuredResultBlock';
 // Dependency-free module, not `../utils/api`: the predicate must survive the
 // tests that mock the api barrel wholesale.
 import { isNoOpCancellation } from '../utils/cancelOutcome';
-import { parseResultPreview } from '../utils/structuredResult';
+import { forReader, parseResultPreview } from '../utils/structuredResult';
 import type { AgentInfo, SubagentInfo } from './chatView/types';
 
 /** A run-ledger cost: cents for a cent or more, else two significant figures. */
@@ -326,7 +326,10 @@ function WorkflowRunDetail({
   // is byte-clipped server-side, so a large result may only be partly
   // recoverable — and one that yields nothing at all keeps the raw block below.
   const resultStructured = useMemo(
-    () => parseResultPreview(run?.resultPreview),
+    () => {
+      const parsed = parseResultPreview(run?.resultPreview);
+      return parsed && forReader(parsed);
+    },
     [run?.resultPreview]
   );
   // Fallback for an unsalvageable preview: pretty-print when it parses, else raw.

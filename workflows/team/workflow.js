@@ -136,6 +136,7 @@ const whole = { steps: [...steps, final, file], output: 'file' }
 const end = await plan.run(whole, args, { results, topic, keep: true })
 const answer = results[FINAL]
 return {
+  ...(end.how_to_report ? { how_to_report: end.how_to_report } : {}),
   status: end.status,
   answer: end.summary || null,
   ...(answer.status === 'failed' ? { summary: `撰写没有完成（${answer.reason}），各步骤的结果在协作板上` } : {}),

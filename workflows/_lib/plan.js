@@ -133,7 +133,7 @@
         : wants === 'findings' ? FINDINGS_NOTE : ''
       const prompt = [material, note, rules].filter(Boolean).join('\n')
       const label = step.title || step.id
-      const base = { label, phase: options.phase, ...(step.timeout ? { timeout: step.timeout } : {}) }
+      const base = { label, phase: options.phase || label, ...(step.timeout ? { timeout: step.timeout } : {}) }
       const opts = closed ? gate.roleOf(role, base) : { agentType: role, fallback: gate.roles[role] || [], ...base }
 
       if (wants === 'claims') {
@@ -146,8 +146,8 @@
         const id = shared ? shared.id : null
         const unit = {
           key: step.id, label, items: claims, needs, max: step.max || 14, evidence: material, write: () => prompt,
-          writer: { agentType: role, ...(step.timeout ? { timeout: step.timeout } : {}) },
-          verifier: { essential: true },
+          writer: { agentType: role, phase: base.phase, ...(step.timeout ? { timeout: step.timeout } : {}) },
+          verifier: { essential: true, phase: base.phase },
           check: (items) => act('check_claims', { ...target, ...(id ? { id } : {}), claims: items }),
           lookup: async (u) => {
             if (!u.needs.length) return null
@@ -212,7 +212,10 @@
     const out = results[last]
     const failed = steps.filter((s) => !DONE.has(results[s.id].status) && !(results[s.id].status === 'skipped' && !results[s.id].reason))
     const hard = failed.filter((s) => !s.optional)
+    // A rendered file is as checked as the sentences it was made from.
+    const checked = (id) => Boolean(results[id].checked) || (/^action:render_claims$/.test(byId[id].by) && (byId[id].needs || []).some(checked))
     return {
+      ...(checked(last) ? { how_to_report: gate.HOW_TO_REPORT } : {}),
       status: !DONE.has(out.status) ? 'blocked' : hard.length || out.status === 'partial' ? 'partial' : 'done',
       output: last,
       ...(out.claims ? { claims: out.claims } : {}),

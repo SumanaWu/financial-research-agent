@@ -139,9 +139,10 @@ interface FieldProps extends ValueProps {
 }
 
 function Field({ label, value, depth, onOpenFile }: FieldProps): React.ReactElement {
+  const { t } = useTranslation();
   return (
     <div className="flex flex-col gap-1">
-      <div style={LABEL_STYLE}>{humanizeKey(label)}</div>
+      <div style={LABEL_STYLE}>{t(`chat.resultKeys.${label}`, { defaultValue: humanizeKey(label) })}</div>
       <Value value={value} depth={depth} onOpenFile={onOpenFile} />
     </div>
   );

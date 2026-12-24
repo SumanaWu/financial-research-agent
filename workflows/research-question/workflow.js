@@ -50,6 +50,7 @@ const open = [...(draft.value.open_questions || []), ...(unit.q.notes || [])]
 phase('Answer')
 const answer = await research('answer', { qid, claims: unit.items, notes: { checked: true, unverified, open: draft.value.open_questions || [] } })
 return {
+  how_to_report: gate.HOW_TO_REPORT,
   qid,
   question,
   answer: answer.markdown,

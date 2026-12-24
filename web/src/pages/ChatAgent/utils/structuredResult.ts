@@ -87,6 +87,29 @@ export function parseStructuredResult(
   return { entries, raw: JSON.stringify(parsed, null, 2) };
 }
 
+/** What a workflow hands to the program or the main agent, not to a reader. */
+const HANDOVER_KEYS = new Set([
+  'how_to_report', 'how_to_continue', 'status', 'output', 'steps', 'plan', 'claims', 'qid', 'replans', 'checked',
+]);
+/** The text a reader came for, in the order it is looked for. */
+const ANSWER_KEYS = ['answer', 'summary', 'markdown', 'text'];
+
+/**
+ * A workflow's result as its reader wants it: the answer first, then what it
+ * left behind (files, gaps, conflicts); empty fields and the ones that only
+ * serve the machinery are dropped. A result with no answer text is a script's
+ * own shape and stays as it is. The raw view always keeps everything.
+ */
+export function forReader(result: StructuredResult): StructuredResult {
+  const answer = ANSWER_KEYS.find((key) =>
+    result.entries.some(([k, v]) => k === key && typeof v === 'string' && v.trim())
+  );
+  if (!answer) return result;
+  const empty = (v: StructuredValue) => v === null || v === '' || (Array.isArray(v) && v.length === 0);
+  const rest = result.entries.filter(([k, v]) => k !== answer && !HANDOVER_KEYS.has(k) && !empty(v));
+  return { ...result, entries: [...result.entries.filter(([k]) => k === answer), ...rest] };
+}
+
 /** Mirrors the marker the driver appends to a clipped payload. */
 const TRUNCATION_MARKER_RE = /\n?\.\.\. \[truncated\]\s*$/;
 

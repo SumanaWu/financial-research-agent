@@ -91,6 +91,8 @@ async def test_declared_steps_run_through_the_board_and_the_gate() -> None:
     )
     summary = await driver.run()
     result = json.loads(backend.writes[f"{driver.base_rel}/result.json"])
+    # What the main agent adds in its own words is not covered by the check.
+    assert "was not checked" in result["how_to_report"]
     assert result["status"] == "done", summary
     assert [c["text"] for c in result["claims"]] if result.get("claims") else True
     written = next(v for k, v in backend.writes.items() if k.startswith("reports/"))

@@ -337,8 +337,13 @@
     return unit
   }
 
+  // Goes back to the main agent with every checked result: what it adds to it
+  // in its own reply has been through no check.
+  const HOW_TO_REPORT = 'Every sentence here was checked against its sources by the program and an independent verifier. Give them to the user as written, with their [n] sources; you may leave sentences out or group them, not reword figures. A figure, calculation or claim you add yourself was not checked: leave it out, or put it under its own heading that says it was not checked.'
+
   Object.defineProperty(globalThis, 'gate', {
     value: Object.freeze({
+      HOW_TO_REPORT,
       roles: Object.freeze(roles), roleOf, attempt, ask, taskNote,
       STATUS, claimsSchema, VERDICT, FIXES, list, strings,
       validCitations, textOf, numbered, mergeFixes, receiptOf, verify, REVISE, applyFixes, freshRecord, verified,

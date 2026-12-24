@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
-import { humanizeKey, parseResultPreview, parseStructuredResult } from '../structuredResult';
+import { forReader, humanizeKey, parseResultPreview, parseStructuredResult } from '../structuredResult';
 
 describe('parseStructuredResult', () => {
   it('parses a bare JSON object and keeps the emitted field order', () => {
@@ -112,5 +112,18 @@ describe('parseStructuredResult number fidelity', () => {
     expect(parseStructuredResult('{"n": 9007199254740991}')?.entries).toEqual([
       ['n', 9007199254740991],
     ]);
+  });
+});
+
+describe('forReader', () => {
+  const read = (value: object) => forReader(parseStructuredResult(JSON.stringify(value))!).entries.map(([k]) => k);
+
+  it('puts the answer first and leaves out what only serves the machinery', () => {
+    expect(read({ how_to_report: 'x', status: 'done', output: 'out', gaps: ['a'], conflicts: [], summary: '正文', files: [{ path: 'a.md' }], steps: [] }))
+      .toEqual(['summary', 'gaps', 'files']);
+  });
+
+  it('keeps a script result that has no answer text as it is', () => {
+    expect(read({ status: 'needs_input', question: '哪个口径？' })).toEqual(['status', 'question']);
   });
 });

@@ -2840,6 +2840,23 @@
       "inputPlaceholder": "Add instruction for this agent...",
       "avatarAlt": "Agent"
     },
+    "resultKeys": {
+      "answer": "Answer",
+      "summary": "Summary",
+      "markdown": "Text",
+      "file": "File",
+      "files": "Files",
+      "gaps": "Not covered",
+      "needs": "Still missing",
+      "conflicts": "Sources disagree",
+      "removed": "Removed as unverified",
+      "unverified": "Unverified",
+      "open_issues": "Open issues",
+      "title": "Title",
+      "sections": "Sections",
+      "question": "Question",
+      "missing": "Missing parts"
+    },
     "workflowRun": {
       "titleFallback": "Workflow run",
       "openRunning": "Click to view running workflow",

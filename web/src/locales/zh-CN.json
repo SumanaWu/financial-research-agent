@@ -2874,6 +2874,23 @@
       "inputPlaceholder": "为该 Agent 添加指令…",
       "avatarAlt": "Agent"
     },
+    "resultKeys": {
+      "answer": "回答",
+      "summary": "摘要",
+      "markdown": "正文",
+      "file": "文件",
+      "files": "文件",
+      "gaps": "没有覆盖到的部分",
+      "needs": "还缺的资料",
+      "conflicts": "来源不一致",
+      "removed": "未能核实、已去掉",
+      "unverified": "未能核实",
+      "open_issues": "未解决的问题",
+      "title": "标题",
+      "sections": "章节",
+      "question": "问题",
+      "missing": "缺少的部分"
+    },
     "workflowRun": {
       "titleFallback": "工作流运行",
       "openRunning": "点击查看运行中的工作流",
