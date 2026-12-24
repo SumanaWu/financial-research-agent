@@ -948,6 +948,38 @@ def _fields(claim):
         yield "text", claim.get("text") or claim.get("statement") or ""
 
 
+_UP = r"升至|升到|增至|增加至|增加到|增长至|增长到|上升至|上升到|提高至|提高到|提升至|提升到|回升至|回升到|涨至|涨到|扩大至|扩大到|攀升至"
+_DOWN = r"降至|降到|减至|减少至|减少到|下降至|下降到|降低至|降低到|回落至|回落到|下滑至|下滑到|跌至|跌到|收窄至|收窄到|缩小至"
+_AMOUNT = r"(?P<{0}>[-−]?\d[\d,]*(?:\.\d+)?)\s*(?P<{0}u>%|倍|万亿|亿|个百分点|万)"
+_MOVE = re.compile(
+    r"(?:从|由)(?P<head>[^，。；、（）()]{0,24}?(?:的|为)?\s*)" + _AMOUNT.format("a") + r"(?P<mid>[^，。；、（）()\d]{0,10})(?P<verb>" + _UP + "|" + _DOWN
+    + r")(?P<gap>\s*(?:(?:FY\s*)?20\d\d\s*(?:财年末|财年|年末|年底|年)?\s*(?:的|为)?\s*|[^，。；、（）()\d]{0,8}))" + _AMOUNT.format("b"))
+_THEN = re.compile(
+    r"^[^，。；（）()\d]{0,4}[，；]\s*(?:此后|随后|之后|而后|又|再|并)(?P<mid>[^，。；、（）()\d]{0,6})(?P<verb>" + _UP + "|" + _DOWN
+    + r")(?P<gap>\s*(?:(?:FY\s*)?20\d\d\s*(?:财年末|财年|年末|年底|年)?\s*(?:的|为)?\s*|[^，。；、（）()\d]{0,8}))" + _AMOUNT.format("b"))
+# Of a loss, a gap or a negative figure "扩大" and "增至" may go either way.
+_SIGNED = re.compile(r"亏|负|赤字|逆差|缺口|净流出|[-−]\s*\d")
+
+
+def direction_issues(text: str) -> list[str]:
+    """Changes told the wrong way round: "从 2.80% 升至 1.68%". Only the plain
+    pattern with both figures in the same unit is read."""
+    found = []
+    text = str(text)
+    for match in _MOVE.finditer(text):
+        if _SIGNED.search(text[max(0, match.start() - 24): match.end()]):
+            continue
+        before, unit, rest = match["a"], match["au"], text[match.end():]
+        while match and match["bu"] == unit:
+            a, b = (float(x.replace(",", "").replace("−", "-")) for x in (before, match["b"]))
+            if a != b and (re.fullmatch(_UP, match["verb"]) is not None) != (b > a):
+                found.append(f"{before}{unit}{match['verb']}{match['b']}{unit}")
+            # "……，此后回落至 5.55 倍": the same measure goes on.
+            before, match = match["b"], _THEN.match(rest)
+            rest = rest[match.end():] if match else ""
+    return found
+
+
 def check_claims(refs, section, claims):
     issues = []
     for index, claim in enumerate(claims or []):
@@ -957,6 +989,9 @@ def check_claims(refs, section, claims):
         for field, text in _fields(claim):
             for issue in _check_text(refs, index, text, claim.get("sources") or []):
                 issues.append({**issue, "field": field})
+            for wrong in direction_issues(text):
+                issues.append({"claim": index, "field": field, "problem": f"变化方向与数字不符：“{wrong}”",
+                               "fix": "按前后两个数字的大小改写升降，或改正数字和期间"})
     return issues
 
 

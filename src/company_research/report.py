@@ -434,6 +434,53 @@ def render_annual(rows, observations, sources, *, financial=False, anomalies=(),
 BASE_ROWS = {"revenue", "net_income", "assets", "liabilities", "equity", "operating_cashflow", "capex", "free_cashflow", "net_margin", "revenue_growth", "debt_ratio", "cash_conversion"}
 
 
+# Columns of one reconciliation the report shows; the workbook holds them all.
+MAX_ADJUSTED_COLUMNS = 6
+
+
+def render_adjustments(data, sources):
+    """The company's own reconciliations, as printed, each figure linked to its
+    filing. Nothing here is calculated by the program but the check itself."""
+    from .adjustments import main_ones, shown, unit_of
+
+    currency = unit().replace("亿", "")
+    items = main_ones(data)
+    unmatched = data.get("unmatched") or []
+    if not items:
+        text = "公司的业绩新闻稿和年报、季报正文里没有找到非 GAAP 调节表（公司未披露，或以其他形式披露）。" if not unmatched else "找到了非 GAAP 调节表，但程序没能把它们逐行核对上，所以不在这里列出数字。"
+        inner = f'<p class="note">{text}</p>'
+    else:
+        inner = (
+            '<p class="note">下列数字和名称都取自公司自己的调节表，程序只检查各行相加是否等于调整后数值、起始数值是否与 XBRL 申报值一致，没有自行加回任何项目。'
+            "股权激励、摊销等项目可能每年都发生，不应一概看作一次性项目。完整列表见 Excel 的 Adjustments 工作表。</p>"
+        )
+    for item in items:
+        whole = [i for i, c in enumerate(item["columns"]) if not c["part"]] or list(range(len(item["columns"])))
+        picked = whole[:MAX_ADJUSTED_COLUMNS]
+        columns = [item["columns"][i] for i in picked]
+        units = list(dict.fromkeys(unit_of(c, currency) for c in columns))
+        inner += f"<h3>{esc(item['from'])} → {esc(item['to'])}</h3>"
+        inner += f'<p class="note">{esc(sources.filing_name(item["accession"]))}；单位：{esc("、".join(units))}'
+        agreed = sum(c["xbrl"]["status"] == "agrees" for c in columns)
+        inner += f"；{agreed} 列的起始数值与 XBRL 一致" if agreed else ""
+        inner += '。</p><div class="table-wrap"><table><thead><tr><th>公司列示的项目</th>' + "".join(f"<th>{esc(c['heading'] or c['measure'])}</th>" for c in columns) + "</tr></thead><tbody>"
+        for line in item["lines"]:
+            name = ("减：" if line["role"] == "adjustment" and line["sign"] < 0 else "") + line["label"]
+            strong = line["role"] in ("start", "end", "subtotal")
+            inner += f"<tr><th>{'<b>' if strong else ''}{esc(name)}{'</b>' if strong else ''}</th>"
+            for i, column in zip(picked, columns):
+                value, cell = line["values"][i], line["cells"][i]
+                inner += f"<td>{'—' if value is None or not cell else shown(value, column) + sources.dot([cell])}</td>"
+            inner += "</tr>"
+        inner += "</tbody></table></div>"
+    if unmatched:
+        inner += '<h3>没有核对上的调节表</h3><ul class="plain">' + "".join(
+            f'<li>{esc(m["measure"])}：{esc(m["reason"])}（<a href="{esc(sources.filings.get(m["accession"], {}).get("url", ""), quote=True)}" target="_blank" rel="noopener">{esc(sources.filing_name(m["accession"]))}</a>）</li>'
+            for m in unmatched[:8]
+        ) + "</ul>"
+    return _section("公司披露的非 GAAP 调整", "adjustments", inner)
+
+
 def render_quarters(series, sources):
     quarters = (series or {}).get("quarters") or []
     if not quarters:
@@ -748,6 +795,9 @@ def render(root, *, spec, company, rows, observations, sources_list, checks, ana
         anomalies=(_load_json(root / "anomalies.json") if root is not None else None) or [],
     )
     body += render_quarters(quarters, sources)
+    adjusted = _load_json(root / "adjustments.json") if root is not None else None
+    if adjusted is not None:  # a research made before they were read has none
+        body += render_adjustments(adjusted, sources)
     body += render_quality(quality)
     if quality.get("calculations"):
         lines = []

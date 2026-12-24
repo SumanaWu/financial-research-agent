@@ -450,6 +450,9 @@ def common_brief(root: Path, spec: dict, company: str | None) -> tuple[str, set[
                 "原文给出一次性金额时，写“剔除后约为 X”并引用原文，不要自己估算；"
                 "剔除一次性项目的口径只能取公司自己的调节表（本段证据开头的表格），按单元格引用，并写明属于非 GAAP 口径。"
             )
+    lines, found = adjusted_table(root)
+    out += lines
+    ids |= found
     out += ["", "## 季度数据（quarters.json，单季值）", ""]
     lines, found = quarter_table(series, kind)
     out += lines
@@ -544,6 +547,27 @@ MAX_NOTE_ITEMS = 25
 # earnings excluding items): the only basis for an "excluding one-off items"
 # figure. The program adds back nothing itself.
 NON_GAAP = re.compile(r"\b(non-gaap|adjusted|excluding|exclude[sd]?|one-time|one-off|special items|free cash flow)\b", re.I)
+
+
+def adjusted_table(root) -> tuple[list[str], set]:
+    """The company's own reconciliations the program could add up, by cell."""
+    from .adjustments import load, main_ones, shown, unit_of
+    from .core import money_unit
+
+    items = main_ones(load(root), 4)
+    if not items:
+        return [], set()
+    out = ["", "## 公司披露的非 GAAP 调整（程序已核对各行相加等于调整后数值；名称是公司原文，不要称为一次性项目，写明属于非 GAAP 口径）", ""]
+    ids = set()
+    for item in items:
+        whole = [i for i, c in enumerate(item["columns"]) if not c["part"]] or list(range(len(item["columns"])))
+        for i in whole[:3]:
+            column = item["columns"][i]
+            out.append(f"- {item['to']}｜{column['heading'] or column['measure']}｜{column['measure']}｜单位 {unit_of(column, money_unit().replace('亿', ''))}：" + "；".join(
+                f"{'减 ' if line['role'] == 'adjustment' and line['sign'] < 0 else ''}{line['label']} {shown(line['values'][i], column)} [{line['cells'][i]}]"
+                for line in item["lines"] if line["cells"][i]))
+            ids |= {line["cells"][i] for line in item["lines"] if line["cells"][i]}
+    return out, ids
 
 
 def non_gaap_tables(filings) -> list[dict]:

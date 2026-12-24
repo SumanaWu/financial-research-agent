@@ -699,6 +699,38 @@ def industry_sheet(wb, root, rows, observations):
     return ws
 
 
+def adjustments_sheet(wb, root):
+    """Every reconciliation read from the filings, as printed, with a formula
+    that adds its lines up again."""
+    from openpyxl.comments import Comment
+    from openpyxl.utils import get_column_letter
+
+    from .adjustments import UNIT_WORDS, load as load_adjustments
+
+    data = load_adjustments(root)
+    if not data.get("items"):
+        return None
+    ws = wb.create_sheet("Adjustments")
+    ws.append(["Company's own non-GAAP reconciliations, as printed in its filings. The program adds nothing back; 'Check' repeats the sum."])
+    for item in data["items"]:
+        ws.append([])
+        ws.append([f"{item['from']} -> {item['to']}", f"{item['form']} {item.get('report_date') or ''}", *[c["heading"] or c["measure"] for c in item["columns"]]])
+        ws.append(["Unit", "", *["per share" if c["unit"] == "per_share" else {"千": "thousands", "百万": "millions", "十亿": "billions"}.get(UNIT_WORDS.get(c["scale"], ""), "") for c in item["columns"]]])
+        ws.append(["Measure", "Sign", *[c["measure"] + (f" ({c['part']})" if c["part"] else "") for c in item["columns"]]])
+        first = ws.max_row + 1
+        for line in item["lines"]:
+            sign = line["sign"] if line["role"] == "adjustment" else 1 if line["role"] == "start" else 0
+            ws.append([line["label"], sign, *line["values"]])
+            for i, cell in enumerate(line["cells"]):
+                if cell:
+                    ws.cell(ws.max_row, i + 3).comment = Comment(cell, "Source")
+        last = ws.max_row
+        ws.append(["Check (sum - adjusted figure; rounding only)", "", *[
+            f"=ROUND(SUMPRODUCT($B{first}:$B{last - 1},{get_column_letter(i + 3)}{first}:{get_column_letter(i + 3)}{last - 1})-{get_column_letter(i + 3)}{last},4)"
+            for i in range(len(item["columns"]))]])
+    return ws
+
+
 def backtest_sheet(wb, root):
     """Judgment backtest: how later filings treated the company's earlier
     judgments, per window after each was proposed (server-computed history
@@ -898,6 +930,7 @@ def build(root, *, preserve_workbook=False):
             ws.append([s["id"], s["url"], s["acceptanceDateTime"]])
         series = load_quarters(root)
         quarter_sheet(wb, series)
+        adjustments_sheet(wb, root)
         comparison = load_comparison(root)
         if comparison is not None:
             changes_sheet(wb, comparison)

@@ -11,6 +11,9 @@ import re
 from html.parser import HTMLParser
 from pathlib import Path
 
+from .adjustments import build as build_adjustments
+from .adjustments import is_candidate
+
 # Sections worth reading for business, trend and risk analysis, plus the
 # financial statements and their notes (10-K Item 8, 10-Q Part I Item 1:
 # segment and revenue breakdowns, debt, contingencies). A 10-Q's Part II
@@ -62,19 +65,26 @@ class _TextBlocks(HTMLParser):
         self._buffer = []
         self._stack = []  # (tag, starts_skip)
         self._skip = 0
-        self._tables = []  # open tables: {"at", "rows", "cell"}
+        self._tables = []  # open tables: {"at", "rows", "spans", "cell"}
 
-    def _table_start(self, tag):
+    def _table_start(self, tag, attrs=()):
         if tag == "table":
-            self._tables.append({"at": len(self.blocks), "rows": [], "cell": None})
+            self._tables.append({"at": len(self.blocks), "rows": [], "spans": [], "cell": None})
         elif self._tables:
             table = self._tables[-1]
-            if tag == "tr":
+            if tag == "tr" or (tag in ("td", "th") and not table["rows"]):
                 table["rows"].append([])
-            elif tag in ("td", "th"):
-                if not table["rows"]:
-                    table["rows"].append([])
+                table["spans"].append([])
+            if tag in ("td", "th"):
                 table["cell"] = []
+                # Where the cell stands: its first column and the one after it.
+                given = dict(attrs)
+                wide = str(given.get("colspan") or "1").strip()
+                width = int(wide) if wide.isdigit() and 0 < int(wide) < 200 else 1
+                # A hidden cell takes no place, and its text is not kept either.
+                if "display:none" not in (given.get("style") or "").replace(" ", "").lower():
+                    start = table["spans"][-1][-1][1] if table["spans"][-1] else 0
+                    table["spans"][-1].append((start, start + width))
 
     def _table_end(self, tag):
         if not self._tables:
@@ -86,9 +96,9 @@ class _TextBlocks(HTMLParser):
             table["cell"] = None
         elif tag == "table":
             self._tables.pop()
-            rows = _clean_rows(table["rows"])
+            rows, spans = _clean_cells(table["rows"], table["spans"])
             if _is_data_table(rows):
-                self.tables.append({"at": table["at"], "rows": rows})
+                self.tables.append({"at": table["at"], "rows": rows, "spans": spans})
 
     def _flush(self):
         text = re.sub(r"\s+", " ", "".join(self._buffer)).strip()
@@ -101,7 +111,7 @@ class _TextBlocks(HTMLParser):
         if tag in _BLOCK_TAGS:
             self._flush()
         if not self._skip:
-            self._table_start(tag)
+            self._table_start(tag, attrs)
         if tag in _VOID_TAGS:
             return
         style = (dict(attrs).get("style") or "").replace(" ", "").lower()
@@ -143,22 +153,29 @@ class _TextBlocks(HTMLParser):
 
 def _clean_rows(rows):
     """Rows without empty cells, with "$", "%" and ")" folded into their numbers."""
-    cleaned = []
-    for row in rows:
+    return _clean_cells(rows, [[(0, 0)] * len(row) for row in rows])[0]
+
+
+def _clean_cells(rows, spans):
+    """``_clean_rows`` with the place each kept cell had in its table."""
+    cleaned, places = [], []
+    for row, places_of in zip(rows, spans):
         cells = []
-        for cell in row:
+        for cell, place in zip(row, places_of):
             if not cell:
                 continue
             if cell in ("%", ")", "%)") and cells:
-                cells[-1] += cell
-            elif cells and cells[-1] in ("$", "(", "($", "$("):
-                cells[-1] = cells[-1].replace("$", "") + cell
+                cells[-1] = (cells[-1][0] + cell, cells[-1][1])
+            elif cells and cells[-1][0] in ("$", "(", "($", "$("):
+                # The number's own place, not its sign's, is the column's.
+                cells[-1] = (cells[-1][0].replace("$", "") + cell, place)
             else:
-                cells.append(cell)
-        cells = [c for c in cells if c not in ("$", "(")]
+                cells.append((cell, place))
+        cells = [c for c in cells if c[0] not in ("$", "(")]
         if cells:
-            cleaned.append(cells)
-    return cleaned
+            cleaned.append([c for c, _ in cells])
+            places.append([p for _, p in cells])
+    return cleaned, places
 
 
 def _is_data_table(rows) -> bool:
@@ -239,6 +256,16 @@ def _titled_headings(blocks):
     return found
 
 
+def _context(blocks, at) -> str:
+    return " / ".join(b for b in blocks[max(0, at - 3): at] if len(b) < 300)
+
+
+def _placed(table, blocks) -> dict:
+    """What only the reader of reconciliations needs (dropped before the
+    evidence file is written): each cell's column, the words above the table."""
+    return {"spans": (table.get("spans") or [])[:80], "context": _context(blocks, table["at"])}
+
+
 def split_sections(blocks: list[str], form: str, tables: list[dict] | None = None) -> dict[str, list[dict]]:
     """Pick, for each wanted item, the occurrence followed by the most prose.
 
@@ -249,10 +276,13 @@ def split_sections(blocks: list[str], form: str, tables: list[dict] | None = Non
     if form.startswith("8-K"):
         sections = press_paragraphs(blocks)
         # The release's tables (its non-GAAP reconciliations among them).
+        # Past the first ones only the reconciliations are kept: they often
+        # stand last, and the earlier tables' IDs stay what they were.
         press_tables = [
             {"heading": next((b for b in reversed(blocks[max(0, t["at"] - 3): t["at"]]) if len(b) < 200), ""),
-             "text": table_text(t["rows"]), "rows": t["rows"][:80], "within": "press"}
-            for t in (tables or [])[:MAX_PRESS_TABLES]
+             "text": table_text(t["rows"]), "rows": t["rows"][:80], "within": "press", **_placed(t, blocks)}
+            for n, t in enumerate(tables or [])
+            if n < MAX_PRESS_TABLES or n < MAX_PRESS_TABLES * 4 and is_candidate(t, _context(blocks, t["at"]))
         ]
         if press_tables:
             sections["presstable"] = press_tables
@@ -293,7 +323,7 @@ def split_sections(blocks: list[str], form: str, tables: list[dict] | None = Non
                     "",
                 )
                 into.append(
-                    {"heading": caption, "text": table_text(table["rows"]), "rows": table["rows"][:80], "within": wanted[item]}
+                    {"heading": caption, "text": table_text(table["rows"]), "rows": table["rows"][:80], "within": wanted[item], **_placed(table, blocks)}
                 )
     for item, (_size, body, _start, _end) in best.items():
         name = wanted[item]
@@ -370,7 +400,7 @@ def build_evidence(root: Path) -> dict:
     sources = evidence_sources(json.loads((root / "sources.json").read_text()))
     out = root / "evidence"
     out.mkdir(exist_ok=True)
-    index = []
+    index, tabled = [], []
     for source in sources:
         path = root / "raw" / (source["id"] + ".html")
         if not path.is_file():
@@ -390,6 +420,12 @@ def build_evidence(root: Path) -> dict:
                 {"id": f"{source['id']}#{name}-p{n}", **paragraph}
                 for n, paragraph in enumerate(paragraphs, 1)
             ]
+        tabled.append({"accession": source["id"], "form": form, "report_date": source.get("reportDate"),
+                       "tables": [dict(p) for name in ("presstable", "table") for p in payload["sections"].get(name) or []]})
+        for paragraphs in payload["sections"].values():
+            for paragraph in paragraphs:
+                paragraph.pop("spans", None)
+                paragraph.pop("context", None)
         (out / (source["id"] + ".json")).write_text(
             json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8"
         )
@@ -423,7 +459,8 @@ def build_evidence(root: Path) -> dict:
     (out / "index.json").write_text(
         json.dumps(index, ensure_ascii=False, indent=1), encoding="utf-8"
     )
-    return {"filings": len(index), "paragraphs": sum(sum(i["sections"].values()) for i in index)}
+    adjusted = build_adjustments(root, tabled)
+    return {"filings": len(index), "paragraphs": sum(sum(i["sections"].values()) for i in index), "adjustments": len(adjusted["items"])}
 
 
 MAX_CALL_TURNS = 120
