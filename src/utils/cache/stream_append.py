@@ -125,6 +125,17 @@ def _note_recovery(label: str, event_id: int, attempt: int, how: str) -> None:
         )
 
 
+def _own_stall_s(started: float, window_s: float) -> float:
+    """How long past ``window_s`` a bounded wait came back.
+
+    ``asyncio.timeout`` is late only when this process's loop was not running
+    (a busy machine, CPU work on the loop). Redis did not take that time, so it
+    is not charged to the budget: one 9 s stall used to end a whole turn with
+    two attempts still unused. The attempt count stays the hard limit.
+    """
+    return max(0.0, time.monotonic() - started - window_s)
+
+
 async def _probe_tail(
     cache, stream_key: str, deadline: float
 ) -> Optional[tuple[int, Optional[bytes], Optional[bytes]]]:
@@ -208,8 +219,9 @@ async def stream_append_with_retry(
                 f"transport_lost: event write for {label} exceeded the "
                 f"{budget_s}s budget (id={event_id})"
             ) from last_exc
+        started, window_s = time.monotonic(), min(attempt_timeout_s, remaining)
         try:
-            async with asyncio.timeout(min(attempt_timeout_s, remaining)):
+            async with asyncio.timeout(window_s):
                 await cache.pipelined_event_buffer(
                     stream_key,
                     event_id=event_id,
@@ -225,6 +237,7 @@ async def stream_append_with_retry(
             ) from exc
         except Exception as exc:
             last_exc = exc
+            deadline += _own_stall_s(started, window_s)
             if not _nothing_was_written(exc):
                 if not may_have_landed and isinstance(exc, ResponseError):
                     # Fatal for every ResponseError, not just the duplicate id:
@@ -244,7 +257,9 @@ async def stream_append_with_retry(
                         f"transport_lost: {label} {detail} ({exc})"
                     ) from exc
                 may_have_landed = True
+                started, window_s = time.monotonic(), _PROBE_TIMEOUT_S
                 tail = await _probe_tail(cache, stream_key, deadline)
+                deadline += _own_stall_s(started, window_s)
                 if tail is not None:
                     tail_id, tail_event, tail_record = tail
                     if tail_id == event_id:

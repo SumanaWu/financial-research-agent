@@ -15,6 +15,8 @@ compares both fields whenever the caller wrote both.
 
 from __future__ import annotations
 
+import asyncio
+import time
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -425,3 +427,45 @@ async def test_a_broken_counter_does_not_fail_a_write_that_survived(monkeypatch)
     )
 
     await _append(cache, event_id=5)
+
+
+@pytest.mark.asyncio
+async def test_a_stall_of_this_process_is_not_charged_to_redis(monkeypatch):
+    """The machine was busy and the loop did not run for longer than the whole
+    budget. Redis is fine, so the second attempt must still be made."""
+    from src.utils.cache import stream_append
+
+    monkeypatch.setattr(stream_append, "_acquire_timeout_s", lambda: 0.05)
+    monkeypatch.setattr(stream_append, "_attempt_timeout_s", lambda: 0.1)
+    monkeypatch.setattr(stream_append, "_default_budget_s", lambda: 0.4)
+    calls = 0
+
+    async def write(*_args, **_kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            time.sleep(0.6)
+            await asyncio.sleep(1)
+
+    cache = _cache(pipelined_event_buffer=write)
+    await _append(cache)
+    assert calls == 2
+
+
+@pytest.mark.asyncio
+async def test_a_slow_redis_still_runs_out_of_budget(monkeypatch):
+    from src.utils.cache import stream_append
+
+    monkeypatch.setattr(stream_append, "_acquire_timeout_s", lambda: 0.05)
+    monkeypatch.setattr(stream_append, "_attempt_timeout_s", lambda: 0.1)
+    monkeypatch.setattr(stream_append, "_default_budget_s", lambda: 0.12)
+    calls = 0
+
+    async def write(*_args, **_kwargs):
+        nonlocal calls
+        calls += 1
+        await asyncio.sleep(5)
+
+    with pytest.raises(StreamAppendError, match="budget"):
+        await _append(_cache(pipelined_event_buffer=write))
+    assert calls == 1
