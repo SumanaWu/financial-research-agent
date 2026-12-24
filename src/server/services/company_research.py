@@ -500,6 +500,8 @@ async def research_result(thread_id, user_id, *, acquire=False, fresh=False):
             if checks["errors"]:
                 checks["state"] = "invalid"
             company = snapshot.get("company")
+            # What its amounts are stated in; they are never converted.
+            currency = next((o["unit"] for o in observations if isinstance(o, dict) and o.get("unit")), "USD")
             from src.company_research.core import industry_from
 
             industry = industry_from(snapshot.get("sic"), {o.get("metric") for o in observations if isinstance(o, dict)})
@@ -518,6 +520,7 @@ async def research_result(thread_id, user_id, *, acquire=False, fresh=False):
         **checks,
         "root": root,
         "company": company,
+        "currency": currency,
         "judgments": _judgment_view(judgments, metadata),
         "comparison": _comparison_view(comparison),
         "peers": _peers_view(peers),

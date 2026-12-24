@@ -177,8 +177,50 @@ def _yi(value):
     return None if value is None else round(value / 1e8, 2)
 
 
+def _as_is(value):
+    return value
+
+
+# The table's figures, once for both the table and the check of what is
+# written from it: (column, where in the result, field, how shown, the words
+# that name it). Longer names stand before the ones they contain.
+FIGURES = (
+    ("revenue_growth_pct", "latest", "revenue_growth", _pct, ("收入同比", "收入增长", "营收增长", "营收同比")),
+    ("gross_margin_pct", "latest", "gross_margin", _pct, ("毛利率",)),
+    ("operating_margin_pct", "latest", "operating_margin", _pct, ("营业利润率",)),
+    ("net_income_yi", "latest", "net_income", _yi, ("净利润",)),
+    ("free_cashflow_yi", "latest", "free_cashflow", _yi, ("自由现金流",)),
+    ("revenue_yi", "latest", "revenue", _yi, ("收入", "营收")),
+    ("pe", "valuation", "pe", _as_is, ("市盈率",)),
+    ("ev_ebitda", "valuation", "ev_ebitda", _as_is, ("EV/EBITDA",)),
+    ("number_rate_pct", "quality", "number_rate", _pct, ("数字核对", "数字匹配")),
+    ("coverage_rate_pct", "quality", "coverage_rate", _pct, ("覆盖率", "清单覆盖")),
+    ("support_rate_pct", "backtest", "support_rate", _pct, ("支持率", "支持比例")),
+)
+# How later filings treated a company's judgments, and the words for each.
+VERDICTS = (("support", "支持"), ("weaken", "削弱"), ("mixed", "好坏参半"), ("insufficient", "证据不足"), ("never_reviewed", "从未复核"))
+# Below this many settled reviews a combined rate says nothing.
+MIN_DECIDED = 10
+
+
+async def _backtest(thread_id: str, user_id: str) -> dict | None:
+    """The counts behind a company's judgment backtest (its own timeline)."""
+    from src.server.services.company_research import judgment_timeline
+
+    try:
+        stats = (await judgment_timeline(thread_id, user_id))["stats"]
+    except Exception as e:  # noqa: BLE001 - the table stands without the backtest
+        logger.info(f"No judgment timeline for {thread_id}: {e}")
+        return None
+    total = stats.get("total") or {}
+    return {**{k: total.get(k) or 0 for k in ("support", "weaken", "mixed", "insufficient", "decided")},
+            "never_reviewed": stats.get("never_reviewed") or 0, "support_rate": total.get("support_rate")}
+
+
 async def summary_table(batch: dict, user_id: str) -> list[dict]:
-    """One row per company from its delivered files: figures in 亿美元 and %."""
+    """One row per company from its delivered files: amounts in 亿 of the
+    currency the company reports in (never converted), rates in %."""
+    from src.company_research.core import money_unit
     from src.server.services.company_research import research_result
 
     table = []
@@ -191,23 +233,17 @@ async def summary_table(batch: dict, user_id: str) -> list[dict]:
                 line["error"] = f"结果读取失败：{e}"[:200]
                 table.append(line)
                 continue
-            latest = result.get("latest") or {}
-            valuation = result.get("valuation") or {}
-            quality = result.get("quality") or {}
+            backtest = await _backtest(row["thread_id"], user_id)
+            parts = {"latest": result.get("latest") or {}, "valuation": result.get("valuation") or {}, "quality": result.get("quality") or {}, "backtest": backtest or {}}
             judgments = (result.get("judgments") or {}).get("items") or []
+            currency = result.get("currency") or "USD"
             line.update(
                 company=result.get("company") or row["title"],
-                period=latest.get("period"),
-                revenue_yi=_yi(latest.get("revenue")),
-                revenue_growth_pct=_pct(latest.get("revenue_growth")),
-                net_income_yi=_yi(latest.get("net_income")),
-                gross_margin_pct=_pct(latest.get("gross_margin")),
-                operating_margin_pct=_pct(latest.get("operating_margin")),
-                free_cashflow_yi=_yi(latest.get("free_cashflow")),
-                pe=valuation.get("pe"),
-                ev_ebitda=valuation.get("ev_ebitda"),
-                number_rate_pct=_pct(quality.get("number_rate")),
-                coverage_rate_pct=_pct(quality.get("coverage_rate")),
+                period=parts["latest"].get("period"),
+                currency=currency,
+                amount_unit=money_unit(currency),
+                **{column: shown(parts[part].get(field)) for column, part, field, shown, _ in FIGURES},
+                backtest=backtest,
                 judgments=[j.get("statement") for j in judgments if j.get("statement")][:5],
                 report=f"{result.get('root')}/report.html",
             )
@@ -217,33 +253,76 @@ async def summary_table(batch: dict, user_id: str) -> list[dict]:
     return table
 
 
-def check_summary(text: str, table: list[dict]) -> list[str]:
-    """Numbers in the written summary that are not in the program's table."""
+def backtest_total(table: list[dict]) -> dict | None:
+    """All companies' judgments together: counts are added first, and one rate
+    is taken of the sum, only when enough reviews have settled."""
+    rows = [r["backtest"] for r in table if r.get("backtest")]
+    if not rows:
+        return None
+    total = {k: sum(r[k] for r in rows) for k in ("support", "weaken", "mixed", "insufficient", "never_reviewed", "decided")}
+    enough = total["decided"] >= MIN_DECIDED
+    return {
+        **total, "companies": len(rows),
+        "support_rate_pct": _pct(total["support"] / total["decided"]) if enough else None,
+        "note": "后续申报对判断的支持程度，不代表投资收益或预测胜率。" + ("" if enough else f"已有定论的复核只有 {total['decided']} 条，少于 {MIN_DECIDED} 条，不计算合计比例。"),
+    }
+
+
+_VERDICT_WORDS = "|".join(word for _, word in VERDICTS)
+_COUNTED = re.compile(rf"(?:(?P<n1>\d+)\s*条[^，。；、\d]{{0,8}}?(?P<w1>{_VERDICT_WORDS})|(?P<w2>{_VERDICT_WORDS})[^，。；、\d]{{0,4}}(?P<n2>\d+)\s*条)")
+_COMPARED = re.compile(r"高于|低于|超过|多于|少于|最高|最低|最大|最小|最多|最少|排名|领先|合计|总计|共计|加起来|平均|两倍|是.{0,12}的.{0,6}倍")
+_AMOUNT_WORDS = re.compile(r"收入(?!增长|同比)|营收(?!增长|同比)|净利润(?!率)|自由现金流|市值")
+
+
+def check_summary(text: str, table: list[dict], total: dict | None = None) -> list[str]:
+    """What the written summary says that the program's table does not hold."""
     from src.company_research.check import matches, text_numbers
+    from src.company_research.core import CURRENCY_NAMES, currency_name
 
     problems = []
     valid = [r for r in table if not r.get("error") and r.get("state", "partial") == "partial"]
-    metrics = {"收入同比": "revenue_growth_pct", "收入增长": "revenue_growth_pct", "毛利率": "gross_margin_pct",
-               "营业利润率": "operating_margin_pct", "净利润": "net_income_yi", "自由现金流": "free_cashflow_yi",
-               "收入": "revenue_yi", "营收": "revenue_yi", "市盈率": "pe", "EV/EBITDA": "ev_ebitda"}
+    labels = [(word, column) for column, _, _, _, words in FIGURES for word in words]
+    currencies = sorted(set(CURRENCY_NAMES.values()), key=len, reverse=True)
+
+    def named_in(words):
+        return [row for row in table if any(re.search(r"(?<![A-Za-z0-9])" + re.escape(name) + r"(?![A-Za-z0-9])", words, re.I)
+                                            for name in (row.get("ticker"), row.get("company")) if name)]
+
     for sentence in re.split(r"[。；;\n]", text or ""):
+        together = [r for r in named_in(sentence) if r in valid]
+        if len({r.get("currency") or "USD" for r in together or valid}) > 1 and _COMPARED.search(sentence) and _AMOUNT_WORDS.search(sentence) and len(together) != 1:
+            problems.append(f"「{sentence.strip()[:40]}」把不同币种的金额放在一起比较或相加；表里的金额没有换算")
         rows = valid if len(valid) == 1 else []
         for clause in re.split(r"[,，](?!\d{3})", sentence):
-            named = [row for row in table if any(re.search(r"(?<![A-Za-z0-9])" + re.escape(name) + r"(?![A-Za-z0-9])", clause, re.I)
-                     for name in (row.get("ticker"), row.get("company")) if name)]
+            named = named_in(clause)
             if named:
                 rows = [r for r in named if r in valid]
-            metric = next((k for label, k in metrics.items() if label in clause), None)
+            column = next((c for word, c in labels if word in clause), None)
+            combined = not named and total and re.search(r"合计|总共|全部|所有公司|这些公司", sentence)
+            for match in _COUNTED.finditer(clause):
+                word, n = (match["w1"], match["n1"]) if match["n1"] else (match["w2"], match["n2"])
+                key = next(k for k, w in VERDICTS if w == word)
+                held = total if combined else (rows[0].get("backtest") if len(rows) == 1 else None)
+                if not held or held.get(key) != int(n):
+                    problems.append(f"「{match[0]}」与复核统计不符")
             for number in text_numbers(clause):
                 values = []
-                if len(rows) == 1:
+                if combined and number["kind"] == "ratio" and (total or {}).get("support_rate_pct") is not None:
+                    values.append(total["support_rate_pct"] / 100)
+                if len(rows) == 1 and not combined:
                     row = rows[0]
                     years = re.findall(r"(?:19|20)\d{2}年", clause)
                     if years and row.get("period") and str(row["period"])[:4] != years[-1][:4]:
                         problems.append(f"「{number['text']}」期间不符")
                         continue
-                    for key, value in row.items():
-                        if metric and metric != key or not isinstance(value, (int, float)):
+                    own = currency_name(row.get("currency"))
+                    said = next((c for c in currencies if c in number["text"]), None) if number["kind"] == "amount" else None
+                    if said and said != own:
+                        problems.append(f"「{number['text']}」币种不符：{row.get('ticker')} 以{own}报告")
+                        continue
+                    for key, *_ in FIGURES:
+                        value = row.get(key)
+                        if column and column != key or not isinstance(value, (int, float)):
                             continue
                         if key.endswith("_yi") and number["kind"] == "amount":
                             values.append(value * 1e8)
@@ -315,15 +394,19 @@ async def research_batch(
                 {
                     **overview(batch),
                     "table": table,
-                    "units": "*_yi in 亿美元, *_pct in %, pe and ev_ebitda in times",
+                    "backtest_total": backtest_total(table),
+                    "units": "*_yi in each row's amount_unit (its own reporting currency, not converted), *_pct in %, pe and ev_ebitda in times; "
+                             "backtest: how later filings treated the judgments, in counts",
                     "next": (
-                        "Write the Chinese summary from this table only, with a link to every report; "
+                        "Write the Chinese summary from this table only, with a link to every report and each amount in its row's own currency"
+                        + ("; these companies report in different currencies, so do not rank, add or compare their amounts (rates and multiples can be compared); "
+                           if len({r.get("currency") for r in table if r.get("currency")}) > 1 else "; ") +
                         'then call research_batch(action="check", summary=...) and fix any number it lists.'
                     ),
                 },
                 tool_call_id,
             )
-        problems = check_summary(summary or "", table)
+        problems = check_summary(summary or "", table, backtest_total(table))
         return success_command({"batch_id": batch["batch_id"], "pass": not problems, "problems": problems}, tool_call_id)
     return error_command(f"Unknown action: {action}. Use start, status, summary or check.", tool_call_id)
 

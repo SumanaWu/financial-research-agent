@@ -126,3 +126,28 @@ async def test_batch_checkpoints_each_dispatch_and_recovers(monkeypatch, count):
     client.lock = lambda *args, **kwargs: lock
     lock.acquire.return_value = False
     assert await rb.pump(client, "u", batch["batch_id"]) is None
+
+
+def test_amounts_keep_their_own_currency_and_are_not_compared_across():
+    rows = [{"ticker": "TSM", "company": "TSMC", "currency": "TWD", "revenue_yi": 28943.08, "gross_margin_pct": 56.1, "pe": 25.0},
+            {"ticker": "AAPL", "company": "Apple", "currency": "USD", "revenue_yi": 3910.35, "gross_margin_pct": 46.2, "pe": 37.5}]
+    assert rb.check_summary("TSM 收入 28,943.08 亿新台币。AAPL 收入 3,910.35 亿美元。", rows) == []
+    assert "币种不符" in rb.check_summary("TSM 收入 28,943.08 亿美元。", rows)[0]
+    assert any("不同币种" in p for p in rb.check_summary("TSM 收入高于 AAPL。", rows))
+    assert any("不同币种" in p for p in rb.check_summary("两家公司收入合计很大。", rows))
+    # Rates and multiples can be compared whatever the currency.
+    assert rb.check_summary("TSM 毛利率 56.1%，高于 AAPL 毛利率 46.2%。", rows) == []
+
+
+def test_the_backtest_adds_counts_first_and_shows_no_rate_of_a_few():
+    few = {"support": 2, "weaken": 1, "mixed": 1, "insufficient": 1, "never_reviewed": 3, "decided": 4, "support_rate": 0.5}
+    many = {"support": 6, "weaken": 1, "mixed": 1, "insufficient": 0, "never_reviewed": 0, "decided": 8, "support_rate": 0.75}
+    rows = [{"ticker": "AAA", "backtest": few}, {"ticker": "BBB", "backtest": None}]
+    alone = rb.backtest_total(rows)
+    assert alone["support"] == 2 and alone["support_rate_pct"] is None and "不计算" in alone["note"]
+    rows[1]["backtest"] = many
+    total = rb.backtest_total(rows)
+    assert (total["decided"], total["support_rate_pct"]) == (12, 66.7)  # 8 of 12, not the mean of the two rates
+    assert rb.check_summary("AAA 有 2 条得到支持，1 条被削弱。所有公司合计 8 条得到支持，支持率 66.7%。", rows, total) == []
+    assert rb.check_summary("AAA 有 3 条得到支持。", rows, total)
+    assert rb.backtest_total([{"ticker": "AAA"}]) is None
