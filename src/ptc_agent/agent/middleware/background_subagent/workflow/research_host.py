@@ -73,6 +73,7 @@ MAX_QUESTION_CHARS = 500
 MAX_ANSWER_CLAIMS = 12
 MAX_MEMO_CLAIMS = 40
 MEMO_FORMATS = ("docx", "pdf")
+MEMO_PARTS = ("business", "valuation", "risks", "thesis")
 MEMO_SECTIONS = ("thesis", "business", "financials", "valuation", "risks", "watch")
 MAX_NEEDS = 6
 MAX_NEED_CHARS = 300
@@ -180,7 +181,7 @@ def build_command(
         argv += ["--base-root", base_root]
     if action == "collect_peer" and cik:
         argv += ["--cik", cik]
-    if action in ("supplement", "check") and task:
+    if action in ("supplement", "check", "check_memo") and task:
         argv += ["--task", task]
     if action in ("ask", "check_answer", "answer") and qid:
         # The CLI names the first step "question".
@@ -285,13 +286,14 @@ async def run_research_action(
         return {"text": text[:MAX_BRIEF_CHARS]}
 
     qid = None
-    memo_format = None
+    memo_format = memo_part = None
     if action == "convert_memo":
         memo_format = opts.get("format")
         if memo_format not in MEMO_FORMATS:
             raise WorkflowUsageError("Unsupported memo format")
     elif action in ("check_memo", "memo"):
         memo_format = await _write_memo(backend, root, action, opts)
+        memo_part = opts.get("part") if action == "check_memo" else None
     if action == "ask":
         question = opts.get("question")
         if not isinstance(question, str) or not question.strip():
@@ -330,7 +332,7 @@ async def run_research_action(
         # so the provider key never reaches the research sandbox.
         await _attach_earnings_calls(backend, root, scope)
 
-    task = None
+    task = memo_part
     if action == "check" and opts.get("unit"):
         task = str(opts["unit"])
         if not task.isalnum() or len(task) > 32:
@@ -513,7 +515,8 @@ async def _write_report(backend: Any, root: str, run_id: str, action: str, opts:
                   "unverified": unverified}
     else:
         report = {"kind": "memo", "file": result.get("file"), "title": result.get("title"),
-                  "numbers": result.get("numbers"), "converted": bool(result.get("converted")), "unverified": unverified}
+                  "numbers": result.get("numbers"), "converted": bool(result.get("converted")), "unverified": unverified,
+                  "missing": [str(m)[:40] for m in (notes.get("missing") or [])[:len(MEMO_SECTIONS)]]}
     try:
         await _write(backend, f"{root}/reports/{run_id}.json", report)
     except WorkflowHostError:
@@ -531,7 +534,10 @@ async def _write_memo(backend: Any, root: str, action: str, opts: dict[str, Any]
         section = original.get("section")
         claim["section"] = section if section in MEMO_SECTIONS else str(section)[:40]
     title = str(opts.get("title") or "")[:120]
-    await _write(backend, f"{root}/memo/draft.json", {"title": title, "claims": claims[:MAX_MEMO_CLAIMS]})
+    part = opts.get("part") if action == "check_memo" else None
+    if part is not None and part not in MEMO_PARTS:
+        raise WorkflowUsageError(f"research('check_memo', {{part}}) knows the parts {', '.join(MEMO_PARTS)}")
+    await _write(backend, f"{root}/memo/draft{f'-{part}' if part else ''}.json", {"title": title, "claims": claims[:MAX_MEMO_CLAIMS]})
     if action != "memo":
         return None
     fmt = opts.get("format")
@@ -542,6 +548,7 @@ async def _write_memo(backend: Any, root: str, action: str, opts: dict[str, Any]
     await _write(backend, f"{root}/memo/notes.json", {
         "checked": bool(notes.get("checked")),
         "first_issues": first if isinstance(first, int) else 0,
+        "missing": [str(m)[:40] for m in (notes.get("missing") or [])[:len(MEMO_SECTIONS)]],
         "unverified": [str(u)[:MAX_CLAIM_CHARS] for u in (notes.get("unverified") or [])[:MAX_MEMO_CLAIMS]],
     })
     return fmt

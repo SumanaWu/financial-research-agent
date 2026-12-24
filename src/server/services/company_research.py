@@ -325,6 +325,8 @@ def followup_message(report, root):
         numbers = report.get("numbers") or {}
         if isinstance(numbers, dict) and numbers.get("checked"):
             lines.append(f"{numbers.get('matched', 0)}/{numbers['checked']} 个数字与来源一致。")
+        if report.get("missing"):
+            lines.append("以下部分没有写成，这份备忘录不完整：" + "、".join(str(m) for m in report["missing"]))
         if unverified:
             lines.append("以下句子没有通过核对，已从备忘录中删除：\n" + "\n".join(f"- {u}" for u in unverified))
         lines.append(f"[打开备忘录]({root}/{report['file']})")
