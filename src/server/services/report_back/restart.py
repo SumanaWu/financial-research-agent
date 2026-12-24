@@ -230,14 +230,22 @@ async def _stopped_workflows(thread_id: str, since: datetime) -> list[StoppedTas
     return [StoppedTask(str(r["task_id"]), WORKFLOW, r["description"]) for r in rows if not is_research_run(r["description"])]
 
 
-# The thread metadata key that records the automatic resume a research
-# version already had; a second interruption leaves the card's button.
+# The thread metadata key that counts the automatic resumes a research version
+# had: a deployment can restart the server several times in a row, and each
+# resume keeps the parts already done. Past the limit the card's button is left.
 AUTO_RESUMED_KEY = "company_research_auto_resumed"
+MAX_AUTO_RESUMES = 3
+
+
+def _auto_resumes(metadata: Mapping[str, Any]) -> int:
+    """Rows from before the count hold the id of the one resume they had."""
+    held = metadata.get(AUTO_RESUMED_KEY)
+    return held if isinstance(held, int) and not isinstance(held, bool) else int(bool(held))
 
 
 async def _research_resume_owed(thread_id: str, since: datetime) -> bool:
     """Whether the thread is a company research whose own run a restart (or a
-    dead worker) stopped, and that has not been resumed automatically yet."""
+    dead worker) stopped, with an automatic resume left."""
     from ptc_agent.agent.middleware.research_launch import is_research_run
     from src.server.database.conversation.threads_read import get_thread_by_id
     from src.server.database.runs import restart_resume as rr_db
@@ -245,7 +253,7 @@ async def _research_resume_owed(thread_id: str, since: datetime) -> bool:
     try:
         thread = await get_thread_by_id(thread_id)
         meta = (thread or {}).get("metadata") or {}
-        if not meta.get("company_research") or meta.get(AUTO_RESUMED_KEY):
+        if not meta.get("company_research") or _auto_resumes(meta) >= MAX_AUTO_RESUMES:
             return False
         stopped = await rr_db.list_stopped_workflows(thread_id, since)
     except Exception:
@@ -255,14 +263,16 @@ async def _research_resume_owed(thread_id: str, since: datetime) -> bool:
 
 
 async def _mark_research_resumed(job: Mapping[str, Any]) -> None:
-    """Once the resume turn is admitted, its research version used its one
-    automatic resume."""
+    """Once the resume turn is admitted, its research version used one of its
+    automatic resumes."""
+    from src.server.database.conversation.threads_read import get_thread_by_id
     from src.server.database.conversation.threads_write import set_thread_metadata_key
 
     thread_id = str(job["conversation_thread_id"])
     try:
         if await _research_resume_owed(thread_id, datetime.min.replace(tzinfo=timezone.utc)):
-            await set_thread_metadata_key(thread_id, AUTO_RESUMED_KEY, str((job.get("payload") or {}).get("run_id") or True))
+            metadata = ((await get_thread_by_id(thread_id)) or {}).get("metadata") or {}
+            await set_thread_metadata_key(thread_id, AUTO_RESUMED_KEY, _auto_resumes(metadata) + 1)
     except Exception:
         logger.warning("[RESTART_RESUME] could not record the research resume", exc_info=True)
 

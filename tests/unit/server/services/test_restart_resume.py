@@ -469,7 +469,7 @@ async def test_without_a_stopped_research_nothing_is_owed():
 
 
 @pytest.mark.asyncio
-async def test_only_the_research_run_itself_counts_and_only_once():
+async def test_only_the_research_run_itself_counts_and_only_a_few_times():
     from ptc_agent.agent.middleware.research_launch import is_research_run
 
     assert is_research_run("Company research") and is_research_run("后端重启后已自动继续：从中断处恢复公司研究")
@@ -481,7 +481,10 @@ async def test_only_the_research_run_itself_counts_and_only_once():
         patch("src.server.database.runs.restart_resume.list_stopped_workflows", AsyncMock(return_value=stopped)),
     ):
         assert await restart._research_resume_owed("t", _STARTED)
+        # A row from before the count: it had one.
         thread["metadata"][restart.AUTO_RESUMED_KEY] = "run-1"
+        assert await restart._research_resume_owed("t", _STARTED)
+        thread["metadata"][restart.AUTO_RESUMED_KEY] = restart.MAX_AUTO_RESUMES
         assert not await restart._research_resume_owed("t", _STARTED)
 
 
