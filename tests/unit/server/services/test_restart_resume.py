@@ -483,3 +483,14 @@ async def test_only_the_research_run_itself_counts_and_only_once():
         assert await restart._research_resume_owed("t", _STARTED)
         thread["metadata"][restart.AUTO_RESUMED_KEY] = "run-1"
         assert not await restart._research_resume_owed("t", _STARTED)
+
+
+@pytest.mark.asyncio
+async def test_other_workflows_a_restart_stopped_are_offered_to_go_on():
+    stopped = [{"task_id": "wf1", "description": "Company research"}, {"task_id": "wf2", "description": "比较资本开支"}]
+    with patch("src.server.database.runs.restart_resume.list_stopped_workflows", AsyncMock(return_value=stopped)):
+        tasks = await restart._stopped_workflows("t", _STARTED)
+    assert [(t.task_id, t.subagent_type) for t in tasks] == [("wf2", "workflow")]
+    owed = restart.OwedResume(user_id="u", workspace_id="w", interrupted=False, tasks=tuple(tasks))
+    said = owed.message(steered=False)
+    assert "Task-wf2 (workflow): 比较资本开支" in said and "RunWorkflow(resume_from=" in said and 'Task(action="resume"' not in said

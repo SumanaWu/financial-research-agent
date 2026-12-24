@@ -268,6 +268,9 @@ def delivery_message(result):
         lines.append(" · ".join(counts))
     if pending:
         lines.append("待核实项：" + "、".join(pending_label(p) for p in pending))
+    late = [str(m)[:300] for m in (result.get("run") or {}).get("unread_messages") or []]
+    if late:
+        lines.append("下面的补充要求到得太晚，没有写进这份研究，可以作为追问再提一次：\n" + "\n".join(f"- {m}" for m in late))
     lines.append(f"[查看报告]({result['root']}/report.html)")
     return "\n\n".join(lines)
 
@@ -598,6 +601,8 @@ def _ledger_view(ledger):
         "calls": totals.get("calls"),
         "cost_usd": totals.get("cost_usd"),
         "cache_rate": totals.get("cache_rate"),
+        "suspended_s": ledger.get("suspended_s"),
+        "unread_messages": ledger.get("unread_messages") or [],
         "phases": [
             {"phase": name, "seconds": row.get("seconds"), "agents": row.get("children"), "calls": row.get("calls"), "cost_usd": row.get("cost_usd")}
             for name, row in phases.items() if isinstance(row, dict)

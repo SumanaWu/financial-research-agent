@@ -44,6 +44,9 @@ def receipt(prompt: str, issues: list) -> dict:
 class Host:
     """Writers return one claim per part; verifier, check and editor are configurable."""
 
+    #: What the user sends while it runs, one message per checkpoint.
+    said: list[str] = []
+
     def __init__(
         self,
         prepared: dict[str, Any],
@@ -104,6 +107,10 @@ class Host:
 
     def log(self, message: str) -> None:
         pass
+
+    async def call(self, name: str, opts: dict[str, Any]) -> Any:
+        assert name == "inbox"
+        return [{"text": self.said.pop(0), "from": "user"}] if self.said else []
 
     async def research(self, action: str, opts: dict[str, Any]) -> Any:
         self.calls.append((action, opts))
@@ -166,6 +173,17 @@ async def test_writers_get_the_shared_brief_first_then_their_own() -> None:
     assert host.prompts["Verify Financial trends"].startswith("<brief common>\n<brief trends>")
     assert host.opts["Financial trends"]["timeout"] == 240
     assert host.opts["Verify Financial trends"]["agentType"] == "verifier"
+
+
+@pytest.mark.asyncio
+async def test_what_the_user_adds_reaches_the_writers_and_the_editor() -> None:
+    host = Host(new(), editor={"summary": [], "drop": [], "judgment_conflicts": []})
+    host.said = ["多讲现金流", "也说说回购"]
+    result = (await _run(host)).result
+    writer, editor = host.prompts["Financial trends"], host.prompts["Editor"]
+    assert writer.startswith("<brief common>\n<brief trends>") and "多讲现金流" in writer and "也说说回购" not in writer
+    assert "多讲现金流" in editor and "也说说回购" in editor
+    assert result["user_requests"] == ["多讲现金流", "也说说回购"]
 
 
 @pytest.mark.asyncio

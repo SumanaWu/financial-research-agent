@@ -98,6 +98,18 @@ const baseJudgments = prepared.base_judgments || []
 const sections = (prepared.sections || ['business', 'trends', 'risks']).filter((s) => TASKS[s])
 const industry = prepared.industry || 'general'
 const askOf = (section) => ((KIND_ASKS[industry] || {})[section]) || TASKS[section].ask
+// What the user adds while the research runs, read here and before the editor.
+// It directs attention inside the evidence and the format; it moves neither
+// the cutoff nor the checks. Fixed before the parts are written, so a part's
+// later prompts still open exactly as its first one did.
+const requests = []
+const listen = async () => {
+  const fresh = (await inbox()).map((m) => String(m.text).slice(0, 1000))
+  requests.push(...fresh)
+  if (fresh.length) log(`收到 ${fresh.length} 条补充要求`)
+  return fresh.length ? `\n## 用户中途补充的要求\n${fresh.map((x) => `- ${x}`).join('\n')}\n只在本任务的证据和格式范围内体现；证据没有覆盖的写进 open_questions 或略过，不要猜。` : ''
+}
+const added = await listen()
 const agentSeconds = {}
 const timed = (key, run) => {
   const started = Date.now()
@@ -111,14 +123,14 @@ for (const section of sections) {
   const task = TASKS[section]
   units.push({
     key: section, kind: 'claims', field: 'text', label: task.label, agentType: task.agentType || 'sec-analyst', brief,
-    write: () => `${common}\n${brief}\n${envelope(askOf(section), '{"status", "claims": [{"text", "sources"}], "open_questions", "needs"}', '覆盖本段证据开头列出的每一项；每个数字和判断都有引用')}\n${CITE}\nReturn {"status": "done", "claims": [{"text": "...", "sources": ["..."]}], "open_questions": [], "needs": []}.`,
+    write: () => `${common}\n${brief}\n${envelope(askOf(section), '{"status", "claims": [{"text", "sources"}], "open_questions", "needs"}', '覆盖本段证据开头列出的每一项；每个数字和判断都有引用')}${added}\n${CITE}\nReturn {"status": "done", "claims": [{"text": "...", "sources": ["..."]}], "open_questions": [], "needs": []}.`,
   })
 }
 if (!reviewing || baseJudgments.length === 0) {
   const brief = await briefOf('judgments')
   units.push({
     key: 'judgments', kind: 'judgments', field: 'statement', label: 'Core judgments', agentType: 'sec-analyst', brief,
-    write: () => `${common}\n${brief}\n${envelope('State the 3-5 core investment-research judgments the evidence supports about this company — durable claims about business quality, growth, profitability, cash generation or risk that a later filing could confirm or contradict. Each is one sentence, specific and testable.' + (prepared.focus ? ' At least one judgment answers the research focus.' : ''), '{"status", "judgments": [{"statement", "sources"}], "open_questions", "needs"}', '每条判断可被后续财报检验，有引用')}\n${CITE}\nReturn {"status": "done", "judgments": [{"statement": "...", "sources": ["..."]}], "open_questions": [], "needs": []}.`,
+    write: () => `${common}\n${brief}\n${envelope('State the 3-5 core investment-research judgments the evidence supports about this company — durable claims about business quality, growth, profitability, cash generation or risk that a later filing could confirm or contradict. Each is one sentence, specific and testable.' + (prepared.focus ? ' At least one judgment answers the research focus.' : ''), '{"status", "judgments": [{"statement", "sources"}], "open_questions", "needs"}', '每条判断可被后续财报检验，有引用')}${added}\n${CITE}\nReturn {"status": "done", "judgments": [{"statement": "...", "sources": ["..."]}], "open_questions": [], "needs": []}.`,
   })
 }
 // Reviews in batches of up to four judgments, each with its own brief. As few
@@ -145,7 +157,7 @@ for (let i = 0; i < reviewTargets.length;) {
     // The supplement for a review batch reads the first judgment's brief.
     key: `reviews${++batchId}`, kind: 'reviews', field: 'reason', label: `Review ${batch.map((j) => j.id).join(' ')}`, agentType: 'sec-analyst', brief: briefs.join('\n'), targets: batch.map((j) => j.id),
     briefName: `review-${batch[0].id}`,
-    write: () => `${common}\n${briefs.join('\n')}\n${envelope(`Test each earlier judgment above (${batch.map((j) => j.id).join(', ')}) against the evidence now available, especially the new filings. For each give a verdict: "support" (new evidence confirms it), "weaken" (new evidence contradicts part of it), "mixed" (evidence points both ways) or "insufficient" (nothing new bears on it); the reason in one or two sentences; and, when the verdict is weaken or mixed and the evidence supports a narrower wording, that wording in proposed_statement (otherwise leave it out: the verdict and reason stand on their own).`, '{"status", "reviews": [{"base_id", "verdict", "reason", "proposed_statement", "sources"}]}', '每条旧判断都有一个结论和引用')}\n${CITE}\nReturn {"status": "done", "reviews": [{"base_id": "J1", "verdict": "...", "reason": "...", "proposed_statement": "...", "sources": ["..."]}], "open_questions": []}.`,
+    write: () => `${common}\n${briefs.join('\n')}\n${envelope(`Test each earlier judgment above (${batch.map((j) => j.id).join(', ')}) against the evidence now available, especially the new filings. For each give a verdict: "support" (new evidence confirms it), "weaken" (new evidence contradicts part of it), "mixed" (evidence points both ways) or "insufficient" (nothing new bears on it); the reason in one or two sentences; and, when the verdict is weaken or mixed and the evidence supports a narrower wording, that wording in proposed_statement (otherwise leave it out: the verdict and reason stand on their own).`, '{"status", "reviews": [{"base_id", "verdict", "reason", "proposed_statement", "sources"}]}', '每条旧判断都有一个结论和引用')}${added}\n${CITE}\nReturn {"status": "done", "reviews": [{"base_id": "J1", "verdict": "...", "reason": "...", "proposed_statement": "...", "sources": ["..."]}], "open_questions": []}.`,
   })
 }
 const schemaOf = { claims: CLAIMS, judgments: JUDGMENTS, reviews: REVIEWS }
@@ -349,12 +361,13 @@ const editorRun = async () => {
   // A resumed run whose parts were all finished keeps the editor's earlier pass too.
   const prior = units.every(u => u.finished) ? await stageOf('editor') : null
   const editorStage = prior && prior.listing === listing ? prior : null
+  const late = editorStage ? '' : await listen()
   const edited = editorStage ? editorStage.edited : rowsOf.size ? await timed('editor', () => ask(
     `${common}\n${envelope(
       'Read the whole research below as its editor. (1) List sentences that repeat another (keep the better-sourced one) and sentences that contradict another (keep the one the evidence supports better) in drop with kind "duplicate" or "conflict", by their ref such as "trends:3". (2) List core judgments (J1...) or reviews (by base_id) that the analysis does not support or contradicts, in judgment_conflicts. When a narrow correction is possible, include replacement with the corrected statement and sources (for reviews: verdict, reason, proposed_statement, sources). Do not invent evidence. (3) Write a 3-5 sentence executive summary that only restates what the analysis and judgments already say. For each sentence give basis: the refs of the claims or judgments it restates (such as "trends:3" or "J2", never one you drop); cite only the source IDs those claims cite, and write every number exactly as they write it. A sentence that keeps to this is accepted by the program without another check.' + (prepared.focus ? ` (4) In focus, answer the research focus "${prepared.focus}" in one or two cited sentences, from the analysis only, each with its basis.` : ''),
       '{"summary": [{"text", "sources", "basis"}], "focus": [{"text", "sources", "basis"}], "drop": [{"ref", "kind", "reason"}], "judgment_conflicts": [{"id", "reason"}]}',
       '摘要不引入新事实；删除建议必须说明理由',
-    )}\n## 全文（已通过核对的句子）\n${listing}\n${CITE}`,
+    )}${added}${late}\n## 全文（已通过核对的句子）\n${listing}\n${CITE}`,
     roleOf('research-editor', { label: 'Editor', schema: EDIT, timeout: TIMEOUT.edit, essential: true }),
   )) : null
   editor.ran = Boolean(edited)
@@ -525,6 +538,7 @@ const quality = {
   uncovered: Object.fromEntries(units.filter((u) => (u.q.uncovered || []).length).map((u) => [u.key, u.q.uncovered])),
   verifier_notes: Object.fromEntries(units.filter((u) => (u.q.notes || []).length).map((u) => [u.key, u.q.notes])),
   resumed: restored,
+  ...(requests.length ? { user_requests: requests } : {}),
 }
 quality.first_issues = quality.program_issues + quality.verifier_issues
 
@@ -697,6 +711,7 @@ return {
   files: ['report.html', 'research.xlsx', 'quality.json'].map((name) => `${root}/${name}`),
   supplemented: quality.supplemented.map((s) => s.section),
   resumed: restored,
+  ...(requests.length ? { user_requests: requests } : {}),
   errors: sealed.errors,
   gaps: sealed.gaps,
   claims: sealed.claims,

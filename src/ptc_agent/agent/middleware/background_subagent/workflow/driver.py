@@ -478,6 +478,8 @@ class WorkflowDriver:
         # Finished steps of the run being resumed, by dispatch key.
         self._finished: dict[str, list[dict[str, Any]]] = {}
         self._reused = 0
+        # Messages that came too late for any checkpoint of the script.
+        self._unread: list[str] = []
         self._nested: list[dict[str, Any]] = []
         self._scopes: dict[str, dict[str, Any]] = {}
 
@@ -617,6 +619,10 @@ class WorkflowDriver:
             # alone cannot tell the agent which one it hit.
             return _Terminal(error=f"Workflow {outcome.status}: {outcome.error}")
 
+        try:
+            self._unread = [m["text"] for m in await self._read_inbox()]
+        except Exception:  # noqa: BLE001 - never costs a finished run
+            logger.warning("late workflow messages unread", exc_info=True)
         result_json = json.dumps(outcome.result, ensure_ascii=False, default=str)
         wrote_full = await self._write_json("result.json", outcome.result)
         display_result, truncated = truncate_to_bytes(
@@ -647,8 +653,14 @@ class WorkflowDriver:
             f"Workflow '{self.spec.meta.name}' completed: "
             f"{self._dispatched} subagent dispatch(es).\n"
             f"Result:\n{display_result}\n"
-            f"{remainder}\n"
-            f"Run files: {self.base_rel}/ "
+            f"{remainder}"
+            + (
+                "Sent after the workflow's last checkpoint and NOT applied; tell the user, or act on it now: "
+                + json.dumps(self._unread, ensure_ascii=False) + "\n"
+                if self._unread
+                else ""
+            )
+            + f"\nRun files: {self.base_rel}/ "
             f"(per-child records under children/)"
         )
         await self._archive_result(summary, truncated=truncated, has_full=wrote_full)
@@ -1458,6 +1470,8 @@ class WorkflowDriver:
         ledger["suspended_s"] = self._suspended_s()
         ledger["resent"] = self._resent
         ledger["reused"] = self._reused
+        if self._unread:
+            ledger["unread_messages"] = self._unread
         if self.spec.resume_from:
             ledger["resumed_from"] = self.spec.resume_from
         if self._nested:

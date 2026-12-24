@@ -48,6 +48,9 @@ _FINALIZE_WAIT_S = 15
 _SETTLE_GRACE = timedelta(minutes=1)
 
 
+WORKFLOW = "workflow"
+
+
 @dataclass(frozen=True)
 class StoppedTask:
     """A background subagent a restart stopped, as the resume names it."""
@@ -101,16 +104,24 @@ class OwedResume:
             ("The deployment also paused" if also else "A routine deployment paused")
             + " these background subagents before they finished:"
         ]
+        runs = [t for t in self.tasks if t.subagent_type == WORKFLOW]
         for task in self.tasks:
             description = " ".join((task.description or "").split())
             lines.append(
                 f"- Task-{task.task_id} ({task.subagent_type or 'subagent'})"
                 + (f": {description}" if description else "")
             )
-        lines.append(
-            "Their prior work is preserved. Resume each one still needed with "
-            'Task(action="resume", task_id=...).'
-        )
+        if len(runs) < len(self.tasks):
+            lines.append(
+                "Their prior work is preserved. Resume each one still needed with "
+                'Task(action="resume", task_id=...).'
+            )
+        if runs:
+            lines.append(
+                "A workflow run goes on with RunWorkflow(resume_from=\"<its id>\"): the steps "
+                "it finished are reused, not run again. Read the run-workflow skill first if "
+                "RunWorkflow is not available."
+            )
         return "\n".join(lines)
 
 
@@ -182,6 +193,8 @@ async def resume_verdict(job: Mapping[str, Any]) -> OwedResume | NotOwed | NotYe
         for task in await rr_db.list_restart_stopped_tasks(thread_id, state["created_at"])
         if not (user_stopped and str(task["parent_run_id"]) == str(run_id))
     ]
+    if not user_stopped:
+        tasks += await _stopped_workflows(thread_id, state["created_at"])
     research_resume = await _research_resume_owed(thread_id, state["created_at"])
     retry_run_id = None
     pending = read_pending_input(state) if interrupted else None
@@ -201,6 +214,20 @@ async def resume_verdict(job: Mapping[str, Any]) -> OwedResume | NotOwed | NotYe
         retry_run_id=None if research_resume else retry_run_id,
         research_resume=research_resume,
     )
+
+
+async def _stopped_workflows(thread_id: str, since: datetime) -> list[StoppedTask]:
+    """The workflow runs a restart stopped, other than a company research's
+    own, which the server resumes itself."""
+    from ptc_agent.agent.middleware.research_launch import is_research_run
+    from src.server.database.runs import restart_resume as rr_db
+
+    try:
+        rows = await rr_db.list_stopped_workflows(thread_id, since)
+    except Exception:
+        logger.warning("[RESTART_RESUME] could not read the stopped workflows", exc_info=True)
+        return []
+    return [StoppedTask(str(r["task_id"]), WORKFLOW, r["description"]) for r in rows if not is_research_run(r["description"])]
 
 
 # The thread metadata key that records the automatic resume a research
