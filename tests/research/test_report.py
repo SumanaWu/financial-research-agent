@@ -53,6 +53,11 @@ def test_gaps_are_said_in_chinese() -> None:
     assert "还没有文字分析" in page({})
     assert gap_text("Peer data unavailable: 0000789019") == "同业公司（CIK 0000789019）的数据没有取到，对比表中留空。"
     assert gap_text("Something new") == "Something new"
+    assert gap_text("2024-12-31:capex") == "2024-12-31 这一期缺少资本开支。"
+    # Novartis's report opened with two English sentences.
+    from src.company_research.core import FOREIGN_GAP, FOREIGN_VALUATION
+    for gap in (FOREIGN_GAP, f"Valuation unavailable: {FOREIGN_VALUATION}"):
+        assert "境外发行人" in gap_text(gap) and "issuer" not in gap_text(gap)
 
 
 def test_valuation_rows_render_with_a_citable_anchor() -> None:

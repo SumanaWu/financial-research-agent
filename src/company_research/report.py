@@ -101,6 +101,10 @@ SECTION_TITLES = [
 ]
 ACCESSION = re.compile(r"\b\d{10}-\d{2}-\d{6}\b")
 
+_GAP_METRICS = {
+    "revenue": "营业收入", "net_income": "净利润", "assets": "总资产", "liabilities": "总负债",
+    "equity": "股东权益", "operating_cashflow": "经营现金流", "capex": "资本开支",
+}
 # The checker's gaps, said in Chinese (mirrors the result card's wording).
 GAP_RULES = [
     (r"^Narrative analysis not supplied$", lambda m: "还没有文字分析。"),
@@ -111,7 +115,13 @@ GAP_RULES = [
     (r"^Quarterly values unavailable: (.*)$", lambda m: f"部分季度数值缺失：{m[1]}"),
     (r"^Workflow did not finish: (.*)$", lambda m: f"流程没有跑完：{m[1]}"),
     (r"^Historical market data and valuation", lambda m: "未提供估值：历史股价数据无法按截止日核实。"),
+    (r"^Valuation unavailable: foreign private issuer", lambda m: "估值未提供：境外发行人的股价按 ADS 计、股数按普通股计，没有可靠的 ADS 比例和汇率，不计算倍数。"),
+    (r"^Valuation unavailable: no price or share count", lambda m: "估值未提供：研究日期附近没有可用的股价或流通股数。"),
+    (r"^Valuation unavailable: market data unavailable", lambda m: "估值未提供：没有取到历史行情数据。"),
     (r"^Valuation unavailable: (.*)$", lambda m: f"估值未提供：{m[1]}"),
+    (r"^Filing document too large to read: (.*)$", lambda m: f"申报文件 {m[1]} 过大，没有读取正文；它的财务数据照常使用。"),
+    (r"^(\d{4}-\d{2}-\d{2}):([a-z_]+)$", lambda m: f"{m[1]} 这一期缺少{_GAP_METRICS.get(m[2], m[2])}。"),
+    (r"^Foreign private issuer: ", lambda m: "这是一家境外发行人：按年报（20-F 或 40-F）做年度分析，不提交 10-Q，所以没有季度数据。"),
     (r"^Peer data unavailable: (\d+)$", lambda m: f"同业公司（CIK {m[1]}）的数据没有取到，对比表中留空。"),
     (r"^Financial company: ", lambda m: "这是一家银行或金融机构：经营现金流、自由现金流和现金转化率不能衡量它的现金创造能力，相关数字仅作参考。"),
     (r"^Fewer than three fiscal years available$", lambda m: "年度数据不足三年。"),
@@ -538,7 +548,7 @@ def render_peer_table(peers, sources):
 
 def render_valuation_table(valuation, sources):
     if not valuation.get("rows"):
-        return f'<p class="note">估值未提供：{esc(valuation.get("reason") or "没有可用的股价")}</p>'
+        return f'<p class="note">{esc(gap_text("Valuation unavailable: " + (valuation.get("reason") or "没有可用的股价")))}</p>'
     out = (
         '<p class="note">股价取当日实际成交收盘价（已还原拆股），股数取公司在申报封面披露的流通股数。市盈率、市销率按对应财年的净利润和收入计算；EV = 市值 + 债务 − 现金，EV/EBITDA 用同一财年的 EBITDA；截止日一行用最近一个财年。金额单位：' + unit() + '。</p>'
         '<div class="table-wrap"><table><thead><tr><th>时点</th><th>股价（美元）</th><th>流通股（亿股）</th><th>市值</th><th>市盈率</th><th>市销率</th><th>自由现金流收益率</th><th>EV/EBITDA</th></tr></thead><tbody>'
