@@ -172,7 +172,19 @@ async def check_plan(run: "WorkflowDriver", frame: "RunFrame", opts: dict[str, A
     return {"ok": not problems, "problems": problems}
 
 
+async def show_plan(run: "WorkflowDriver", frame: "RunFrame", opts: dict[str, Any]) -> dict[str, Any]:
+    """Tell the run's viewer which steps there are and what each waits for."""
+    steps = [s for s in opts.get("steps") or [] if isinstance(s, dict) and s.get("id")][:MAX_TEAM_STEPS * 2]
+    inner = f"{frame.name} › " if frame.depth else ""
+    await run.show_plan([{
+        "id": inner + str(s["id"])[:60], "title": inner + str(s.get("title") or s["id"])[:120], "by": str(s.get("by") or "")[:60],
+        "needs": [inner + str(n)[:60] for n in (s.get("needs") or [])[:MAX_TEAM_STEPS]],
+    } for s in steps])
+    return {"ok": True}
+
+
 ACTIONS = {
     "evidence": evidence, "lookup": lookup, "check_claims": check_claims, "render_claims": render_claims,
     "board_read": board_read, "board_post": board_post, "capabilities": capabilities, "check_plan": check_plan,
+    "show_plan": show_plan,
 }

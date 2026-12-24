@@ -13,6 +13,7 @@ validation can import it cheaply.
 import json
 import logging
 from dataclasses import dataclass
+import os
 from functools import lru_cache
 from pathlib import Path
 from types import MappingProxyType
@@ -188,6 +189,20 @@ def providers_with_capability(verb: str) -> Mapping[str, WebProviderSpec]:
     return {
         name: spec for name, spec in get_web_providers().items() if spec.capability(verb)
     }
+
+
+def keyed_search_provider(wanted: str) -> str:
+    """``wanted``, or a search provider whose key is set when its own is not:
+    every search would fail for the missing key otherwise."""
+    offered = providers_with_capability(CAPABILITY_SEARCH)
+
+    def ready(name: str) -> bool:
+        spec = offered.get(name)
+        return spec is not None and (not spec.env_key or bool(os.environ.get(spec.env_key)))
+
+    if wanted not in offered or ready(wanted):
+        return wanted
+    return next((name for name in sorted(offered) if ready(name)), wanted)
 
 
 def search_levels(provider: Optional[str] = None) -> list[str]:

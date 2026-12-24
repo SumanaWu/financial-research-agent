@@ -350,7 +350,12 @@ def load_from_dict(
     compaction_config = CompactionConfig(**compaction_data) if compaction_data else CompactionConfig()
 
     # Search API provider + default depth level
-    search_api = config_data.get("search_api", "tavily")
+    from src.tools.web.manifest import keyed_search_provider
+
+    configured = str(config_data.get("search_api", "tavily"))
+    search_api = keyed_search_provider(configured)
+    if search_api != configured:
+        logger.warning("search provider %s has no API key; searching with %s", configured, search_api)
     search_depth = config_data.get("search_depth", "standard")
 
     # Create config object

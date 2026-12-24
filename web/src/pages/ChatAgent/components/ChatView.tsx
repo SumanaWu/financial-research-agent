@@ -1456,8 +1456,9 @@ function ChatView({ workspaceId, threadId, initialTaskId, onBack, workspaceName:
 
   // A company research's result card (and its progress panel) sits after the
   // turn that started the research, so follow-ups and memos stack below it.
+  // While that turn is still paged out the card leads the list, with a way there.
   const researchCard = !isHome
-    ? <CompanyResearchResult workspaceId={workspaceId} threadId={currentThreadId ?? threadId} onOpenFile={path => handleOpenFileFromChat(path)} onReport={message => { void stableSendMessage(message, [{ type: 'company_research', action: 'report' }]); }} onResume={message => { void stableSendMessage(message, [{ type: 'company_research', action: 'resume' }]); }} onMemo={(message, format) => { void stableSendMessage(message, [{ type: 'company_research', action: 'memo', format }]); }} />
+    ? <CompanyResearchResult onLoadTurn={['idle', 'failed'].includes(olderHistory.status) ? () => { void loadOlderHistory(holdPlace, 0); } : undefined} workspaceId={workspaceId} threadId={currentThreadId ?? threadId} onOpenFile={path => handleOpenFileFromChat(path)} onReport={message => { void stableSendMessage(message, [{ type: 'company_research', action: 'report' }]); }} onResume={message => { void stableSendMessage(message, [{ type: 'company_research', action: 'resume' }]); }} onMemo={(message, format) => { void stableSendMessage(message, [{ type: 'company_research', action: 'memo', format }]); }} />
     : null;
 
   return (

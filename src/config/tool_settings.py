@@ -45,7 +45,9 @@ def _get_tool_config(key_path: str, default: Any = None) -> Any:
 
 def get_search_api(default: str = "tavily") -> str:
     """The deployment's default search engine; a per-user preference overrides it."""
-    return str(_get_tool_config('search_api', default))
+    from src.tools.web.manifest import keyed_search_provider
+
+    return keyed_search_provider(str(_get_tool_config('search_api', default)))
 
 
 # =============================================================================

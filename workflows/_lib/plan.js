@@ -189,6 +189,7 @@
 
     // Each step starts once everything it needs has settled. A failed step is
     // a gap for those after it; a step all of whose inputs failed is skipped.
+    await act('show_plan', { steps: steps.map((s) => ({ id: s.id, title: s.title || s.id, by: s.by, needs: s.needs || [] })) })
     const started = {}
     const start = (step) => started[step.id] || (started[step.id] = (async () => {
       // Settled in an earlier round, a failure too: a new plan adds steps of its

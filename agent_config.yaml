@@ -315,7 +315,9 @@ compaction:
 
 # Search API Configuration
 # Options: tavily, bocha, serper, exa, parallel, deepseek
-search_api: tavily
+# DeepSeek's search runs on the DEEPSEEK_API_KEY the models already use. A
+# provider whose key is not set gives way to one whose key is.
+search_api: deepseek
 
 # Crawler Configuration
 # Web crawling with SafeCrawlerWrapper for circuit breaker and fault tolerance.

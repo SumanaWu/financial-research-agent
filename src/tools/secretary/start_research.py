@@ -60,6 +60,10 @@ async def start_company_research(
     after the user confirms, and reports back here; then use research-question or
     research-memo with its id. End your turn once it has started.
 
+    When it reports back, read a state of "partial" as delivered: the word only
+    says the evidence had gaps, which the report lists. It is a part delivery
+    only when quality.pending names something.
+
     Args:
         company: The US-listed company's ticker, or its CIK.
         as_of: The cutoff date, YYYY-MM-DD; today when left out.

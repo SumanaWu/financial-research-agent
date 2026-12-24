@@ -121,3 +121,19 @@ async def test_the_board_tool_posts_and_reads() -> None:
     assert "b1 (sourced)" in posted and "b2 (open)" in posted
     assert "444.77" in await board.ainvoke({"action": "read", "query": "微软"})
     assert "Error" in await board.ainvoke({"action": "erase"})
+
+
+@pytest.mark.asyncio
+async def test_a_question_asked_inside_a_workflow_shows_in_its_log() -> None:
+    desk, dispatcher, asker, ask = await _desk()
+    run = await asker("run", role="workflow")
+    a = await asker("a1")
+    a.owner_task_id = run.task_id
+    lines: list[str] = []
+
+    async def note(line: str) -> None:
+        lines.append(line)
+
+    run.on_note = note
+    await ask("a1", "苹果 2024 财年分部收入")
+    assert len(lines) == 1 and lines[0].startswith("[ask]") and "data-prep: 苹果" in lines[0]

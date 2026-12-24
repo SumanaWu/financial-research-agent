@@ -71,7 +71,19 @@ export interface WorkflowLifecycleFrame {
   calls_total?: unknown;
   children_total?: unknown;
   result_preview?: unknown;
+  /** run_started: the most agents the run may start */
+  max_agents?: unknown;
+  /** plan */
+  steps?: unknown;
   [key: string]: unknown;
+}
+
+/** A declared step and the steps it waits for. */
+export interface WorkflowStep {
+  id: string;
+  title: string;
+  by: string;
+  needs: string[];
 }
 
 export interface WorkflowChild {
@@ -100,6 +112,9 @@ export interface WorkflowRunState {
   currentPhase: string | null;
   children: WorkflowChild[];
   logs: string[];
+  /** The run's plan, when it has one; a new plan adds steps to it. */
+  steps: WorkflowStep[];
+  maxAgents: number | null;
   tokensSpent: number | null;
   childrenTotal: number | null;
   durationS: number | null;
@@ -267,6 +282,8 @@ export function createWorkflowRunState(
     currentPhase: null,
     children: [],
     logs: [],
+    steps: [],
+    maxAgents: null,
     tokensSpent: null,
     childrenTotal: null,
     durationS: null,
@@ -282,6 +299,20 @@ function asString(value: unknown): string | null {
 
 function asNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function readSteps(value: unknown): WorkflowStep[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((raw: Record<string, unknown> | null) => {
+    const id = asString(raw?.id);
+    if (!raw || !id) return [];
+    return [{
+      id,
+      title: asString(raw.title) || id,
+      by: asString(raw.by) ?? '',
+      needs: Array.isArray(raw.needs) ? raw.needs.filter((n): n is string => typeof n === 'string') : [],
+    }];
+  });
 }
 
 function upsertChild(
@@ -336,6 +367,19 @@ export function applyWorkflowLifecycle(
         name: asString(evt.name) ?? state.name,
         description: asString(evt.description) ?? state.description,
         source: asString(evt.source) ?? state.source,
+        maxAgents: asNumber(evt.max_agents) ?? state.maxAgents,
+      };
+    }
+    case 'plan': {
+      const steps = readSteps(evt.steps);
+      if (steps.length === 0) return state;
+      const fresh = new Map(steps.map((step) => [step.id, step]));
+      return {
+        ...state,
+        steps: [
+          ...state.steps.map((step) => fresh.get(step.id) ?? step),
+          ...steps.filter((step) => !state.steps.some((held) => held.id === step.id)),
+        ],
       };
     }
     case 'phase': {

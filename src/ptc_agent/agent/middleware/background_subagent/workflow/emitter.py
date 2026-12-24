@@ -54,6 +54,10 @@ WORKFLOW_FRAME_FIELDS: tuple[str, ...] = (
     "calls",
     "calls_total",
     "cost_usd",
+    # `plan`: the steps and what each waits for; `run_started`: the most
+    # agents the run may start.
+    "steps",
+    "max_agents",
 )
 
 # Membership is the per-field read on the emit path; the tuple stays authority.

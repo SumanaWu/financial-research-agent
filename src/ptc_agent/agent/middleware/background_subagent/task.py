@@ -207,6 +207,9 @@ class BackgroundTask:
     spawned_turn_index: int = 0
     """The turn_index of the parent turn that spawned this subagent."""
 
+    on_note: Callable[[str], Awaitable[None]] | None = field(default=None, repr=False)
+    """Set by a workflow run while it goes on: takes a line for its log."""
+
     spawned_run_id: str | None = None
     """The run_id of the parent turn that spawned this subagent. Set from
     ``registry.current_run_id`` at register time. Collectors filter by this

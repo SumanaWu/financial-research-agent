@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/test/utils';
 import WorkflowLauncher, { readParams } from '../WorkflowLauncher';
 import WorkflowRunActions, { pendingQuestion } from '../WorkflowRunActions';
-import { createWorkflowRunState } from '../../session/subagents/workflowRunState';
+import { applyWorkflowLifecycle, createWorkflowRunState } from '../../session/subagents/workflowRunState';
+import WorkflowSteps, { stepStatus } from '../WorkflowSteps';
 
 const api = vi.hoisted(() => ({
   listWorkflows: vi.fn(), readWorkflow: vi.fn(), rehearseWorkflow: vi.fn(), deleteWorkflow: vi.fn(),
@@ -89,5 +90,26 @@ describe('WorkflowRunActions', () => {
     renderWithProviders(<WorkflowRunActions run={run({ status: 'completed' })} taskId="abc" onSave={onSave} />);
     fireEvent.click(screen.getByRole('button'));
     expect(onSave.mock.calls[0][0]).toContain('abc');
+  });
+});
+
+describe('WorkflowSteps', () => {
+  it('reads the plan frames and says where each step stands', () => {
+    let run = applyWorkflowLifecycle(undefined, { phase: 'run_started', name: 'team', max_agents: 60 });
+    run = applyWorkflowLifecycle(run, { phase: 'plan', steps: [
+      { id: 'a', title: 'Data', by: 'data-prep', needs: [] },
+      { id: 'b', title: 'Compare', by: 'equity-analyst', needs: ['a'] },
+      { id: 'c', title: 'File', by: 'action:render_claims', needs: ['b'] },
+    ] });
+    run = applyWorkflowLifecycle(run, { phase: 'child_started', seq: 0, label: 'Data', subagent_type: 'data-prep', workflow_phase: 'Data' });
+    run = applyWorkflowLifecycle(run, { phase: 'child_done', seq: 0, status: 'ok', workflow_phase: 'Data' });
+    run = applyWorkflowLifecycle(run, { phase: 'child_started', seq: 1, label: 'Compare', subagent_type: 'equity-analyst', workflow_phase: 'Compare' });
+    expect(run.maxAgents).toBe(60);
+    expect(run.steps.map((step) => stepStatus(step, run))).toEqual(['done', 'running', 'waiting']);
+    // A plan made again adds to the first.
+    const again = applyWorkflowLifecycle(run, { phase: 'plan', steps: [{ id: 'd', by: 'research', needs: ['a'] }] });
+    expect(again.steps.map((step) => step.id)).toEqual(['a', 'b', 'c', 'd']);
+    renderWithProviders(<WorkflowSteps run={run} />);
+    expect(screen.getByTestId('workflow-steps')).toHaveTextContent('after Data');
   });
 });

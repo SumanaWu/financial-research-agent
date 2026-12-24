@@ -16,6 +16,7 @@ import type { WorkflowStart } from '../utils/api/workflows';
 import { taskIdFromAgentId } from '../utils/agentId';
 import { useWorkflowRun } from './WorkflowRunContext';
 import WorkflowRunActions from './WorkflowRunActions';
+import WorkflowSteps from './WorkflowSteps';
 import { MONO_STACK } from './TaskCardShell';
 import { TaskStatusChip, type TaskCardStatusKind } from './taskStatusUi';
 import {
@@ -388,6 +389,7 @@ function WorkflowRunDetail({
             label={t('chat.workflowRun.statAgents')}
             value={isRunning && agentCount > 0 ? `${doneCount} / ${agentCount}` : String(agentCount)}
           />
+          {run.maxAgents != null && <Stat label={t('workflows.limit')} value={String(run.maxAgents)} />}
           {run.phases.length > 0 && (
             <Stat label={t('chat.workflowRun.statPhases')} value={String(run.phases.length)} />
           )}
@@ -410,6 +412,8 @@ function WorkflowRunDetail({
           onSteer={onSteer} onStart={onStartWorkflow} onSave={onSave}
         />
       )}
+
+      {run && <WorkflowSteps run={run} />}
 
       {groups.length > 0 && (
         <div style={{ marginTop: 12 }}>

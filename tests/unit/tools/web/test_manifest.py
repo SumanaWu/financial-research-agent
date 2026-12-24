@@ -178,3 +178,17 @@ class TestTierResolution:
             name="fast", display_name="Fast", native_params={}, min_tier=0, credits=1
         )
         assert resolve_min_tier(level) == 0
+
+
+def test_a_search_provider_without_its_key_gives_way_to_one_with_a_key(monkeypatch):
+    from src.tools.web.manifest import get_web_providers, keyed_search_provider
+
+    for spec in get_web_providers().values():
+        if spec.env_key:
+            monkeypatch.delenv(spec.env_key, raising=False)
+    assert keyed_search_provider("tavily") == "tavily"  # nothing to give way to: its error names the key
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "k")
+    assert keyed_search_provider("tavily") == "deepseek"
+    monkeypatch.setenv("TAVILY_API_KEY", "k")
+    assert keyed_search_provider("tavily") == "tavily"
+    assert keyed_search_provider("unheard-of") == "unheard-of"  # a typo still fails fast

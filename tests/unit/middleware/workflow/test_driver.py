@@ -1261,7 +1261,7 @@ async def test_snapshot_frames_replay_with_every_field_intact() -> None:
 
     saver = InMemorySaver()
     driver, registry, _, _ = await _make_driver(
-        _script("phase('Research'); log('go'); return await agent('a');"),
+        _script("phase('Research'); log('go'); await act('show_plan', {steps: [{id: 'a', by: 'research', needs: []}]}); return await agent('a');"),
         behaviors=[Immediate({"success": True, "result": "A"})],
         checkpointer=saver,
     )

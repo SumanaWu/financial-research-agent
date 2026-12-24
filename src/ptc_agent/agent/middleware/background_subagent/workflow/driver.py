@@ -533,7 +533,9 @@ class WorkflowDriver:
                 name=self.spec.meta.name,
                 description=self.spec.meta.description,
                 source=self.spec.source,
+                max_agents=caps.max_dispatches_per_run,
             )
+            self.spec.run_task.on_note = self._note
             if self.spec.resume_from:
                 self._finished = await self._finished_steps(self.spec.resume_from)
             async with asyncio.timeout(caps.run_timeout):
@@ -718,6 +720,13 @@ class WorkflowDriver:
 
     def log(self, message: str) -> None:
         self._emitter.log(message)
+
+    async def show_plan(self, steps: list[dict[str, Any]]) -> None:
+        await self._emitter.emit("plan", steps=steps)
+
+    async def _note(self, message: str) -> None:
+        """A line about this run from outside its script: who asked whom."""
+        await self._emitter.emit("log", message=message)
 
     def _research_progress(self) -> Any:
         """The research folder's progress file, for the run that produces it only."""

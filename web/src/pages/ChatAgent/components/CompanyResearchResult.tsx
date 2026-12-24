@@ -546,7 +546,7 @@ function TabButton({ active, onClick, children }: { active: boolean; onClick: ()
   );
 }
 
-export default function CompanyResearchResult({ threadId, workspaceId, onOpenFile, onReport, onResume, onMemo }: { threadId: string; workspaceId: string; onOpenFile?: (path: string) => void; onReport?: (message: string) => void; onResume?: (message: string) => void; onMemo?: (message: string, format: 'docx' | 'pdf') => void }) {
+export default function CompanyResearchResult({ threadId, workspaceId, onOpenFile, onReport, onResume, onMemo, onLoadTurn }: { /** Set while the turn that started the research is paged out. */ onLoadTurn?: () => void; threadId: string; workspaceId: string; onOpenFile?: (path: string) => void; onReport?: (message: string) => void; onResume?: (message: string) => void; onMemo?: (message: string, format: 'docx' | 'pdf') => void }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const sectionLabel = useSectionLabel();
@@ -638,6 +638,11 @@ export default function CompanyResearchResult({ threadId, workspaceId, onOpenFil
               : t('companyResearch.asOf', { date: data.spec.as_of })} · CIK {data.spec.cik}
             {data.base_thread_id && data.comparison?.base_as_of ? ` · ${t('companyResearch.baseDate', { date: data.comparison.base_as_of })}` : ''}
           </p>
+          {onLoadTurn && (
+            <button type="button" onClick={onLoadTurn} className="tap-target mt-0.5 rounded text-xs text-(--color-text-tertiary) underline-offset-2 hover:text-(--color-text-secondary) hover:underline">
+              {t('companyResearch.loadItsTurn')}
+            </button>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {delivered && has('report.html') && (

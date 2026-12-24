@@ -19,6 +19,15 @@
       "plugin": "来自插件",
       "saved": "我保存的"
     },
+    "steps": "步骤",
+    "step": {
+      "waiting": "等待中",
+      "running": "进行中",
+      "done": "已完成",
+      "failed": "失败"
+    },
+    "after": "等待：{{steps}}",
+    "limit": "Agent 上限",
     "pluginNote": "在对话里的“工作流”入口启动，Agent 也会在合适时自己使用。",
     "startMessage": "运行工作流 {{name}}",
     "resumeMessage": "从中断处继续这个工作流",
@@ -33,6 +42,7 @@
     "saveMessage": "把刚才完成的这次协作（运行编号 {{id}}）存为可重复使用的工作流：把这次特有的对象换成参数，先试跑再保存，然后告诉我名字和用法。"
   },
   "companyResearch": {
+    "loadItsTurn": "加载到发起研究的那一轮",
     "finishedCalls": "已结束 {{count}} 次调用",
     "baseDate": "基准截止日 {{date}}",
     "partialLabel": "部分交付",

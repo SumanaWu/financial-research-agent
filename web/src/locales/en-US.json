@@ -19,6 +19,15 @@
       "plugin": "From a plugin",
       "saved": "Saved by me"
     },
+    "steps": "Steps",
+    "step": {
+      "waiting": "Waiting",
+      "running": "Running",
+      "done": "Done",
+      "failed": "Failed"
+    },
+    "after": "after {{steps}}",
+    "limit": "Agent limit",
     "pluginNote": "Start them from \"Workflows\" in a chat; the agent also uses them when they fit.",
     "startMessage": "Run the workflow {{name}}",
     "resumeMessage": "Continue this workflow from where it stopped",
@@ -33,6 +42,7 @@
     "saveMessage": "Keep the collaboration that just finished (run {{id}}) as a reusable workflow: turn what was specific to this request into params, rehearse it, save it, then tell me its name and how to use it."
   },
   "companyResearch": {
+    "loadItsTurn": "Load the turn that started this research",
     "finishedCalls": "{{count}} calls finished",
     "baseDate": "Base cutoff {{date}}",
     "partialLabel": "Partial delivery",

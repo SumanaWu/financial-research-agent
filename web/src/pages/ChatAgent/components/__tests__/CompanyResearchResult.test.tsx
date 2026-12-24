@@ -12,7 +12,7 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => k
 
 const delivery: ResearchDelivery = { state: 'partial', root: 'research/test', spec: { cik: '0000320193', as_of: '2024-12-31' } };
 
-const renderCard = (props: { onOpenFile?: (path: string) => void; onResume?: (message: string) => void; onMemo?: (message: string, format: 'docx' | 'pdf') => void } = {}) =>
+const renderCard = (props: { onLoadTurn?: () => void; onOpenFile?: (path: string) => void; onResume?: (message: string) => void; onMemo?: (message: string, format: 'docx' | 'pdf') => void } = {}) =>
   render(<QueryClientProvider client={new QueryClient()}><CompanyResearchResult threadId="test" workspaceId="ws" {...props} /></QueryClientProvider>);
 
 beforeEach(() => {
@@ -264,4 +264,12 @@ it('leaves free-cash-flow yield off a bank and shows its own measures', async ()
   expect(card).toHaveTextContent('companyResearch.fundamentals.efficiency_ratio');
   expect(card).not.toHaveTextContent('companyResearch.fundamentals.gross_margin');
   expect(screen.getByTestId('research-valuation')).not.toHaveTextContent('companyResearch.valuation.fcfYield');
+});
+
+it('offers the way to the turn that started it only while that turn is not loaded', async () => {
+  vi.mocked(getResearchDelivery).mockResolvedValue(delivery);
+  const onLoadTurn = vi.fn();
+  renderCard({ onLoadTurn });
+  fireEvent.click(await screen.findByRole('button', { name: 'companyResearch.loadItsTurn' }));
+  expect(onLoadTurn).toHaveBeenCalled();
 });
