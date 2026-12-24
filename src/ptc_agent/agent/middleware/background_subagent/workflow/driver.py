@@ -255,6 +255,12 @@ def run_ledger(children: list[dict[str, Any]], *, run_id: str, workflow: str, st
     }
 
 
+def _part(row: dict[str, Any]) -> str:
+    """The part a dispatch works on, from its label: "Verify Risks (revised)" → "risks"."""
+    label = re.sub(r"\s*\(.*?\)\s*$", "", str(row.get("label") or ""))
+    return re.sub(r"^(verify|revise|recheck|check)\s+", "", label, flags=re.I).strip().lower()
+
+
 def critical_path(children: list[dict[str, Any]], *, slack: float = 0.5) -> dict[str, Any]:
     """The chain of dispatches that set the run's length, read from the timeline.
 
@@ -272,7 +278,12 @@ def critical_path(children: list[dict[str, Any]], *, slack: float = 0.5) -> dict
         before = [r for r in rows if r is not current and r["ended_at"] <= current["started_at"] + slack and r["ended_at"] < current["ended_at"]]
         if not before:
             break
-        current = max(before, key=lambda r: r["ended_at"])
+        # Parts run side by side: of the ones that ended just before, the one
+        # this dispatch continues ("Verify Risks" after "Risks") is its cause.
+        latest = max(r["ended_at"] for r in before)
+        near = [r for r in before if r["ended_at"] >= min(latest, current["started_at"]) - 2.0]
+        about = _part(current)
+        current = max(near, key=lambda r: (bool(about) and _part(r) == about, r["ended_at"]))
         chain.append(current)
     chain.reverse()
     links = [{

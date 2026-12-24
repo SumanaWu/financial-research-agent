@@ -110,13 +110,59 @@ _TABLE_NUMBER = re.compile(r"\(?-?[\d,]*\d(?:\.\d+)?\)?%?")
 
 
 def table_scale(caption: str) -> float:
-    """The unit a filing table states in its caption; SEC tables default to millions."""
-    text = caption.lower()
-    if "in thousands" in text:
-        return 1e3
-    if "in billions" in text:
-        return 1e9
-    return 1e6
+    """The unit a filing table states for its amounts; SEC tables default to millions.
+
+    A caption may give a second unit for share counts ("In millions, except
+    number of shares, which are reflected in thousands"), before or after the
+    one for amounts.
+    """
+    found = list(_UNIT_WORD.finditer(caption))
+    for match in found:
+        # The words of the same clause: "(shares in thousands, dollars in millions)".
+        clause = re.split(r"[(,;:]", caption[: match.start()])[-1]
+        if not re.search(r"\bshares?\b", clause, re.I):
+            return _UNIT_SCALE[match.group(1).lower()]
+    return _UNIT_SCALE[found[0].group(1).lower()] if found else 1e6
+
+
+_UNIT_WORD = re.compile(r"\bin (thousands|millions|billions)\b", re.I)
+_UNIT_SCALE = {"thousands": 1e3, "millions": 1e6, "billions": 1e9}
+_SHARES_IN = re.compile(r"\bshares?\b[^()]{0,40}?\bin (thousands|millions|billions)\b", re.I)
+_SHARE_ROW = re.compile(r"\bshares (?:used|outstanding)|\bweighted.average.*\bshares\b|\bnumber of shares\b|^(?:diluted |basic )?shares\b", re.I)
+_PER_SHARE_ROW = re.compile(r"\bper\b.{0,40}\b(?:shares?|units?|ads|adss)\b|/\s*share\b", re.I)
+_BASIC_OR_DILUTED = re.compile(r"\b(?:basic|dilut)", re.I)
+
+
+def share_scale(caption: str, scale: float) -> float:
+    """The unit of a table's share counts, which its caption may state apart."""
+    stated = _SHARES_IN.search(caption)
+    if stated:
+        return _UNIT_SCALE[stated.group(1).lower()]
+    # "except share and per share data": the counts are written in full.
+    return 1.0 if re.search(r"except (?:for )?(?:number of )?shares?\b", caption, re.I) else scale
+
+
+def row_scales(rows: list[list[str]], scale: float, shares: float) -> list[float]:
+    """Each row's unit: per-share amounts are never scaled, share counts have
+    their own unit, and "Basic"/"Diluted" rows read under the heading above."""
+    scales, heading = [], ""
+    for row in rows:
+        label = str(row[0]).strip() if row else ""
+        if len([c for c in row if str(c).strip()]) <= 1:
+            heading = label
+        name = heading if _BASIC_OR_DILUTED.search(label) and not (_SHARE_ROW.search(label) or _PER_SHARE_ROW.search(label)) else label
+        scales.append(shares if _SHARE_ROW.search(name) else 1.0 if _PER_SHARE_ROW.search(name) else scale)
+    return scales
+
+
+def table_rows(text: str) -> list[list[str]]:
+    return [[c.strip() for c in line.split("|")] for line in (text or "").split("\n")]
+
+
+def table_values(text: str, scale: float, shares: float) -> list[float]:
+    """Every number of a table's text, each row in its own unit."""
+    rows = table_rows(text)
+    return [v for row, unit in zip(rows, row_scales(rows, scale, shares)) for cell in row for v in table_numbers(cell, unit)]
 
 
 def table_numbers(text: str, scale: float) -> list[float]:
@@ -350,7 +396,7 @@ class References:
         self.kind_of: dict[str, str] = {}
         self.paragraphs: dict[str, str] = {}
         self.paragraph_dates: dict[str, str] = {}
-        self.table_scale: dict[str, float] = {}
+        self.table_scale: dict[str, tuple[float, float]] = {}  # amounts, share counts
         self.aliases = fact_aliases(self.observations, self.metrics, self.quarters)
 
         for o in self.observations:
@@ -408,17 +454,19 @@ class References:
                     for p in paragraphs:
                         self.paragraphs[p["id"]] = p["text"]
                         if section in ("table", "notetable", "presstable"):
-                            scale = table_scale(p.get("heading", "") + " " + p["text"][:300])
-                            self.table_scale[p["id"]] = scale
-                            self._add_cells(p, scale, data.get("report_date") or "")
+                            caption = p.get("heading", "") + " " + p["text"][:300]
+                            scale = table_scale(caption)
+                            self.table_scale[p["id"]] = (scale, share_scale(caption, scale))
+                            self._add_cells(p, data.get("report_date") or "")
                         self.paragraph_dates[p["id"]] = data.get("report_date") or ""
                         self.kind_of[p["id"]] = "paragraph:" + section
 
-    def _add_cells(self, paragraph, scale, report_date):
+    def _add_cells(self, paragraph, report_date):
         """Each numeric cell of a table is citable on its own and carries
         only its own value, so a claim citing a cell is checked against that
         one figure (scaled as the table says, a percentage as a ratio)."""
-        for r, row in enumerate(paragraph.get("rows") or [], 1):
+        rows = paragraph.get("rows") or []
+        for r, (row, scale) in enumerate(zip(rows, row_scales(rows, *self.table_scale[paragraph["id"]])), 1):
             for c, cell in enumerate(row, 1):
                 text = str(cell).strip()
                 if not _NUMERIC_CELL.match(text):
@@ -470,7 +518,7 @@ class References:
                 rest.extend(own[1:])
             if ref in self.paragraphs:
                 if self.kind_of.get(ref) in ("paragraph:table", "paragraph:notetable", "paragraph:presstable"):
-                    rest.extend(table_numbers(self.paragraphs[ref], self.table_scale.get(ref, 1e6)))
+                    rest.extend(table_values(self.paragraphs[ref], *self.table_scale.get(ref, (1e6, 1e6))))
                 else:
                     rest.extend(paragraph_numbers(self.paragraphs[ref]))
         seen, values = set(), []
