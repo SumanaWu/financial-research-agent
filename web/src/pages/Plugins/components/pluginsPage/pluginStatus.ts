@@ -148,7 +148,7 @@ export function statusLine(
  */
 export function uninstallLines(
   t: TFunction,
-  removed: { connectors: number; skills: number; subagents: number; changedSubagents: number; plugins?: number },
+  removed: { connectors: number; skills: number; subagents: number; workflows?: number; changedSubagents: number; plugins?: number },
   keptKeys: readonly string[],
   when: 'before' | 'after',
 ): string[] {
@@ -157,6 +157,7 @@ export function uninstallLines(
     removed.connectors > 0 ? t('plugins.pluginsPage.connectorCount', { count: removed.connectors }) : null,
     removed.skills > 0 ? t('plugins.card.skillCount', { count: removed.skills }) : null,
     removed.subagents > 0 ? t('plugins.card.subagentCount', { count: removed.subagents }) : null,
+    removed.workflows ? t('plugins.card.workflowCount', { count: removed.workflows }) : null,
   ].filter((p): p is string => p !== null);
   if (parts.length > 0) {
     // "2 connectors, 1 skill and 3 subagents": a list, then "and" before the last.
@@ -231,10 +232,12 @@ export function partsLabel(t: TFunction, plugin: PluginInfo): string {
   const servers = plugin.components.filter((c) => c.kind === 'mcp').length;
   const skills = plugin.components.filter((c) => c.kind === 'skill').length;
   const subagents = plugin.components.filter((c) => c.kind === 'subagent').length;
+  const workflows = plugin.components.filter((c) => c.kind === 'workflow').length;
   const parts = [
     servers > 0 ? t('plugins.pluginsPage.connectorCount', { count: servers }) : null,
     skills > 0 ? t('plugins.card.skillCount', { count: skills }) : null,
     subagents > 0 ? t('plugins.card.subagentCount', { count: subagents }) : null,
+    workflows > 0 ? t('plugins.card.workflowCount', { count: workflows }) : null,
   ].filter((part): part is string => part !== null);
   if (parts.length === 0) return t('plugins.pluginsPage.empty');
   return parts.reduce((servers, skills) => t('plugins.card.componentCount', { servers, skills }));

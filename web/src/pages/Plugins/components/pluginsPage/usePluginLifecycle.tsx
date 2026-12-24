@@ -186,6 +186,7 @@ export function usePluginLifecycle(
           connectors: result.deleted.servers.length,
           skills: result.deleted.skills.length,
           subagents: result.deleted.subagents?.length ?? 0,
+          workflows: result.deleted.workflows?.length ?? 0,
           changedSubagents: changed,
         },
         kept,

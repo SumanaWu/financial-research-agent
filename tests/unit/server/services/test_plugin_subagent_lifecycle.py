@@ -251,6 +251,7 @@ async def test_uninstall_deletes_them_in_its_transaction_before_the_plugin_row()
         patch(L + "list_plugin_server_names", new=AsyncMock(return_value=[])),
         patch(L + "list_plugin_skill_names", new=AsyncMock(return_value=[])),
         patch(L + "delete_plugin_subagents", new=subagents),
+        patch(L + "list_plugin_workflows", new=AsyncMock(return_value=[{"name": "compare"}])),
         patch(L + "delete_plugin_row", new=plugin_row),
     ):
         gone = await lifecycle.uninstall_plugin(
@@ -262,6 +263,7 @@ async def test_uninstall_deletes_them_in_its_transaction_before_the_plugin_row()
     subagents.assert_awaited_once_with(USER, PLUGIN_ID, "demo", conn=conn)
     assert order == ["subagents", "plugin row"]
     assert gone.subagents == ["digest", "screener"]
+    assert gone.workflows == ["compare"]
 
 
 def _incoming(agents: dict[str, bytes]):

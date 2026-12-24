@@ -177,10 +177,30 @@ def table_rows(text: str) -> list[list[str]]:
 
 
 def table_values(text: str, scale: float, shares: float) -> list[float]:
-    """Every number of a table's text, each row in its own unit."""
+    """Every number of a table's text, each row in its own unit, and those a
+    row's name states ("Notes and debentures, 2.2% to 7.1% due 2072")."""
     rows = table_rows(text)
-    values = [v for row, unit in zip(rows, row_scales(rows, scale, shares)) for cell in row for v in table_numbers(cell, unit)]
-    return values + price_cells(rows)
+    values = [v for row, unit in zip(rows, row_scales(rows, scale, shares))
+              for cell in row for v in with_magnitude(row[0], table_numbers(cell, unit))]
+    return values + price_cells(rows) + [v for row in rows for v in paragraph_numbers(row[0])
+                                         if not _NUMERIC_CELL.match(row[0])]
+
+
+# A row whose own name says money goes out or something is taken off. Results
+# that may be of either sign ("Net income (loss)") are not here: their sign is
+# the finding.
+_OUTFLOW_ROW = re.compile(
+    r"\b(?:re)?payments?\b|\bretirements?\b|\b(?:re)?purchases?\b|\bexpenditures?\b|\bused (?:in|for|by)\b|\bdividends?\b"
+    r"|\bdistributions? to\b|\bacquisitions?\b|\binvestments? (?:in|of)\b|\badditions? to\b|\bless\b|\bcapital spending\b", re.I)
+_RESULT_ROW = re.compile(r"\bproceeds\b|\bgains?\b|\bincome\b|\bprofit\b|\bearnings\b|\bnet (?:change|decrease|increase)\b", re.I)
+
+
+def with_magnitude(label: str, values: list[float]) -> list[float]:
+    """A filing writes an outflow in parentheses; a sentence that names it
+    ("capital spending of 7,992") writes the amount alone."""
+    if not _OUTFLOW_ROW.search(label) or _RESULT_ROW.search(label):
+        return values
+    return values + [-v for v in values if v < 0]
 
 
 _PRICE = re.compile(r"\$?\s*\d{1,3}(?:,\d{3})?\.\d{2}")
@@ -506,7 +526,7 @@ class References:
                 values = table_numbers(text, 1.0 if text.endswith(("%", "%)")) else scale)
                 if _PRICE.fullmatch(text) and scale != 1.0:
                     values += [v for v in table_numbers(text.strip("$ "), 1.0) if v in prices]
-                for v in values:
+                for v in with_magnitude(str(row[0]), values):
                     self.values.setdefault(ref, []).append(v)
                 self.kind_of[ref] = "cell"
                 self.paragraph_dates[ref] = report_date

@@ -28,7 +28,7 @@ import { cn } from '@/lib/utils';
 import { invalidateSubagents } from '@/hooks/useSubagents';
 import { markHandoffReady } from '@/pages/Onboarding/welcome/handoff';
 import { cardDownloadKey, trackPending } from '../utils/downloadNotice';
-import { summarizeThread, offloadThread, cancelSubagentTask, triggerFileDownload, resolveWorkspaceFile, type NextSummary } from '../utils/api';
+import { summarizeThread, offloadThread, cancelSubagentTask, sendSubagentMessage, triggerFileDownload, resolveWorkspaceFile, type NextSummary } from '../utils/api';
 import { downloadTarget } from '../utils/fileRefResolver';
 import { toast } from '@/components/ui/use-toast';
 import { mergeWarmingDisplay } from '../utils/warmWorkspace';
@@ -64,6 +64,8 @@ import { MAIN_AGENT_PROVENANCE } from '../session/provenance';
 import { SubagentTelemetryContext } from './SubagentTelemetryContext';
 import { WorkflowRunContext } from './WorkflowRunContext';
 import WorkflowRunDetail from './WorkflowRunDetail';
+import type { WorkflowStart } from '../utils/api/workflows';
+import { randomUUID } from '@/lib/randomUUID';
 import { WORKFLOW_TASK_TYPE } from '../session/subagents/workflowRunState';
 import { deriveSubagentStatus, isTerminalStatus } from '../session/subagents/subagentStatus';
 import Markdown from './Markdown';
@@ -1068,6 +1070,16 @@ function ChatView({ workspaceId, threadId, initialTaskId, onBack, workspaceName:
     const row = trayContents?.tasks?.rows.find((task) => task.id === agentId);
     handleOpenSubagentTask({ subagentId: agentId, description: row?.description, status: row?.status });
   });
+  // The server makes the call; the message says in words what was started.
+  const startWorkflow = useStableHandler((start: WorkflowStart) => {
+    const given = Object.entries(start.params ?? {}).map(([key, value]) => `${key}：${typeof value === 'string' ? value : JSON.stringify(value)}`);
+    const message = start.answers
+      ? Object.values(start.answers).join('；')
+      : start.resume_from
+        ? t('workflows.resumeMessage')
+        : [t('workflows.startMessage', { name: start.name }), ...given].join('\n');
+    void stableSendMessage(message, [{ type: 'workflow', ...start }]);
+  });
   const { phase: trayPhase, trayRef, dockRef: trayDockRef, peek: peekTray } = useTrayFold({
     scrolledUp: jumpPill.visible,
     jumping: scroll.jumping,
@@ -1696,6 +1708,13 @@ function ChatView({ workspaceId, threadId, initialTaskId, onBack, workspaceName:
                             ? () => cancelSubagentTask(currentThreadId, taskIdFromAgentId(activeAgent.id) ?? activeAgent.id)
                             : undefined
                         }
+                        onSteer={
+                          currentThreadId && currentThreadId !== '__default__'
+                            ? (text) => sendSubagentMessage(currentThreadId, taskIdFromAgentId(activeAgent.id) ?? activeAgent.id, text, randomUUID())
+                            : undefined
+                        }
+                        onStartWorkflow={(start) => { handleSelectAgent('main'); startWorkflow(start); }}
+                        onSave={(message) => { handleSelectAgent('main'); void stableSendMessage(message); }}
                       />
                     </div>
                   </div>
@@ -1822,6 +1841,7 @@ function ChatView({ workspaceId, threadId, initialTaskId, onBack, workspaceName:
                         onOpenWatch={handleOpenStatusFromChat}
                         onOpenCommand={handleToolCallDetailClick}
                         threadId={panelThreadId ?? null}
+                        onStartWorkflow={startWorkflow}
                       />
                     )}
                     {/* A notice is not about the running turn, so it need not wait for it to end. */}

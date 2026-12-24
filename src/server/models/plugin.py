@@ -202,6 +202,7 @@ class UninstalledComponents(BaseModel):
     servers: list[str]
     skills: list[str]
     subagents: list[str]
+    workflows: list[str] = Field(default_factory=list)
 
 
 class UninstallResponse(BaseModel):

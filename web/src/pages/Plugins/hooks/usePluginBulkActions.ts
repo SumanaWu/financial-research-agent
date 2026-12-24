@@ -49,6 +49,7 @@ export function usePluginBulkActions(
             connectors: results.reduce((n, r) => n + r.deleted.servers.length, 0),
             skills: results.reduce((n, r) => n + r.deleted.skills.length, 0),
             subagents: results.reduce((n, r) => n + (r.deleted.subagents?.length ?? 0), 0),
+            workflows: results.reduce((n, r) => n + (r.deleted.workflows?.length ?? 0), 0),
             changedSubagents: results.reduce((n, r) => n + r.changed, 0),
             plugins: results.length,
           },

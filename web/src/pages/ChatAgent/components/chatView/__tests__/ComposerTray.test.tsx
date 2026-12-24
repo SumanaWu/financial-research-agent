@@ -58,7 +58,7 @@ function renderTray(
                     dockRef={{ current: null }}
                     from={{ threadId: 'here', workspaceId: 'home' }}
                     onOpenTask={onOpenTask}
-                    onOpenWatch={onOpenWatch}
+                    onStartWorkflow={() => {}} onOpenWatch={onOpenWatch}
                     onOpenCommand={onOpenCommand}
                     threadId={THREAD}
                   />

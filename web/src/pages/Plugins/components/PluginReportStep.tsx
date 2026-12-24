@@ -73,7 +73,9 @@ const STATUS_WORD: Record<Exclude<PluginComponentStatus, 'upgradable'>, string> 
 
 const HREF_KIND = { mcp: 'server', skill: 'skill', subagent: 'subagent' } as const;
 
-function componentHref(result: PluginComponentResult): string {
+/** A part's own page; a workflow has none, it is started from a chat. */
+function componentHref(result: PluginComponentResult): string | null {
+  if (result.kind === 'workflow') return null;
   return detailHref({ kind: HREF_KIND[result.kind], name: result.name });
 }
 
@@ -85,6 +87,7 @@ function ComponentRow({
   onLeave: () => void;
 }) {
   const { t } = useTranslation();
+  const href = componentHref(result);
   const label = result.name || result.key;
   const failed = result.status === 'invalid' || result.status === 'error';
   const status = result.status === 'upgradable' ? null : STATUS_WORD[result.status];
@@ -94,9 +97,9 @@ function ComponentRow({
   return (
     <li className="flex flex-col gap-0.5 py-1.5">
       <div className="flex items-baseline gap-3 min-w-0">
-        {HAS_ROW.has(result.status) && result.name ? (
+        {HAS_ROW.has(result.status) && result.name && href ? (
           <Link
-            to={componentHref(result)}
+            to={href}
             onClick={onLeave}
             className="text-xs font-medium truncate underline-offset-2 hover:underline"
             style={{ color: 'var(--color-text-primary)' }}

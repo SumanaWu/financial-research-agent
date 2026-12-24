@@ -36,7 +36,7 @@ export type PluginComponentStatus =
   | 'detached';
 
 export interface PluginComponentResult {
-  kind: 'mcp' | 'skill' | 'subagent';
+  kind: 'mcp' | 'skill' | 'subagent' | 'workflow';
   /** Package identity: the mcp.json key, the skills/ directory name or the
    * agents/ file name. */
   key: string;
@@ -77,10 +77,12 @@ export interface PluginInstallReport {
   skills_created: number;
   /** Absent from a server that predates plugin subagents. */
   subagents_created?: number;
+  /** Absent from a server that predates plugin workflows. */
+  workflows_created?: number;
 }
 
 export interface PluginComponentRef {
-  kind: 'mcp' | 'skill' | 'subagent';
+  kind: 'mcp' | 'skill' | 'subagent' | 'workflow';
   name: string;
   key: string;
   /** Subagents only: the user changed it. */
@@ -295,7 +297,7 @@ export async function deletePlugin(name: string) {
   const { data } = await api.delete<{
     ok: boolean;
     /** `subagents` is absent from a server that predates plugin subagents. */
-    deleted: { servers: string[]; skills: string[]; subagents?: string[] };
+    deleted: { servers: string[]; skills: string[]; subagents?: string[]; workflows?: string[] };
   }>(`/api/v1/plugins/${encodeURIComponent(name)}`);
   return data;
 }

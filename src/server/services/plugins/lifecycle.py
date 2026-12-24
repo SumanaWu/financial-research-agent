@@ -42,6 +42,7 @@ from src.server.database.plugin_subagents import (
     delete_plugin_subagents,
     list_user_plugin_subagent_names,
 )
+from src.server.database.plugin_workflows import list_plugin_workflows
 from src.server.database.pool import get_db_connection
 from src.server.database.user_skills import delete_user_skill, list_user_skills
 from src.server.database.user_vault_secrets import get_user_secret_names
@@ -520,6 +521,7 @@ async def uninstall_plugin(
                     subagents = await delete_plugin_subagents(
                         user_id, plugin_id, plugin["name"], conn=conn
                     )
+                    workflows = await list_plugin_workflows(user_id, plugin_id, conn=conn)
                     await delete_plugin_row(user_id, plugin_id, conn=conn)
 
     for key in dropped_archives:
@@ -535,4 +537,5 @@ async def uninstall_plugin(
         servers=[s["name"] for s in servers],
         skills=[s["name"] for s in skills],
         subagents=subagents,
+        workflows=[w["name"] for w in workflows],
     )

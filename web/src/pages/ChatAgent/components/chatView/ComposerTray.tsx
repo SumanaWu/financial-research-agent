@@ -1,4 +1,6 @@
 import CompanyResearchForm from '../CompanyResearchForm';
+import WorkflowLauncher from '../WorkflowLauncher';
+import type { WorkflowStart } from '../../utils/api/workflows';
 import { useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowUpRight, ChevronUp, Folder } from 'lucide-react';
@@ -54,6 +56,7 @@ interface ComposerTrayProps {
   onOpenCommand: (toolCallId: string) => void;
   /** The thread the wakeups chip cancels in. */
   threadId: string | null;
+  onStartWorkflow: (start: WorkflowStart) => void;
 }
 
 /**
@@ -69,7 +72,7 @@ interface ComposerTrayProps {
  * back out the same way.
  */
 export function ComposerTray({
-  contents, phase, trayRef, dockRef, from, onOpenTask, onOpenWatch, onOpenCommand, threadId,
+  contents, phase, trayRef, dockRef, from, onOpenTask, onOpenWatch, onOpenCommand, threadId, onStartWorkflow,
 }: ComposerTrayProps) {
   const chipsRef = useRef<HTMLDivElement>(null);
   const [run, setRun] = useState<LiquidRun | null>(null);
@@ -111,6 +114,7 @@ export function ComposerTray({
         {commands && <CommandsChip rows={commands} onOpen={onOpenCommand} />}
         {tasks && <TasksChip {...tasks} onOpen={onOpenTask} />}
         {contents.researchWorkspaceId && <CompanyResearchForm workspaceId={contents.researchWorkspaceId} />}
+        {contents.researchWorkspaceId && <WorkflowLauncher onStart={onStartWorkflow} />}
         {analysts && <AnalystsChip threads={analysts} from={from} />}
         {reportBackLabel && <StatusChip label={reportBackLabel} />}
       </motion.div>

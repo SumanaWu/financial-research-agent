@@ -12,7 +12,10 @@ import {
   type WorkflowRunState,
 } from '../session/subagents/workflowRunState';
 import type { SubagentTelemetry } from '../session/subagents/resolveSubagentTelemetry';
+import type { WorkflowStart } from '../utils/api/workflows';
+import { taskIdFromAgentId } from '../utils/agentId';
 import { useWorkflowRun } from './WorkflowRunContext';
+import WorkflowRunActions from './WorkflowRunActions';
 import { MONO_STACK } from './TaskCardShell';
 import { TaskStatusChip, type TaskCardStatusKind } from './taskStatusUi';
 import {
@@ -40,6 +43,12 @@ interface WorkflowRunDetailProps {
   resolveChildTelemetry?: (subagentId: string) => SubagentTelemetry | undefined;
   /** Stop the run (task-targeted cancel); button hidden when absent. */
   onStop?: () => Promise<unknown>;
+  /** Send a requirement to the running workflow. */
+  onSteer?: (text: string) => Promise<unknown>;
+  /** Take the run up again, or answer the question it stopped on. */
+  onStartWorkflow?: (start: WorkflowStart) => void;
+  /** Ask the agent to keep the run as a workflow. */
+  onSave?: (message: string) => void;
 }
 
 /** Children in dispatch order, cut into runs of the same phase; unphased
@@ -261,6 +270,9 @@ function WorkflowRunDetail({
   onOpenChild,
   resolveChildTelemetry,
   onStop,
+  onSteer,
+  onStartWorkflow,
+  onSave,
 }: WorkflowRunDetailProps): React.ReactElement {
   const { t } = useTranslation();
   const locale = useLocale();
@@ -390,6 +402,13 @@ function WorkflowRunDetail({
             <Stat label={t('chat.workflowRun.statCost')} value={`$${formatCost(run.costUsd)}`} />
           )}
         </div>
+      )}
+
+      {run && (
+        <WorkflowRunActions
+          run={run} taskId={taskIdFromAgentId(agent.id) ?? agent.id}
+          onSteer={onSteer} onStart={onStartWorkflow} onSave={onSave}
+        />
       )}
 
       {groups.length > 0 && (

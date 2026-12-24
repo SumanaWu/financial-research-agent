@@ -66,3 +66,20 @@ def test_a_price_in_a_per_share_column_is_a_price() -> None:
     text = "Three months ended March 31, 2025 | Total shares repurchased | Average price paid per share\nFirst quarter | 29,953,018 | $252.50 | 7,563"
     assert 252.5 in table_values(text, 1e6, 1e6)
     assert 252.5 not in table_values(text.replace(" per share", ""), 1e6, 1e6)
+
+
+def test_an_outflow_in_parentheses_is_its_amount_and_a_result_keeps_its_sign():
+    from company_research.check import table_values
+
+    text = ("Years Ended | 2024 | 2023\nCapital expenditures of FPL | (7,992) | (9,302)\nRetirements of long-term debt | (10,113) | (7,978)\n"
+            "Net cash used in investing activities | (22,264) | (23,467)\nNet income (loss) | (5,698) | 12")
+    values = table_values(text, 1e6, 1e6)
+    assert {7992e6, -7992e6, 10113e6, 22264e6} <= set(values)
+    assert -5698e6 in values and 5698e6 not in values
+
+
+def test_a_rate_in_a_rows_name_is_one_of_its_numbers():
+    from company_research.check import table_values
+
+    values = table_values("Millions | 2024\nNotes and debentures, 2.2% to 7.1% due through February 14, 2072 | 32,044", 1e6, 1e6)
+    assert {0.071, 0.022} <= {round(v, 6) for v in values} and 32044e6 in values

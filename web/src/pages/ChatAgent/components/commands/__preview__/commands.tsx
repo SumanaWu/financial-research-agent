@@ -186,7 +186,7 @@ function Surfaces(): React.ReactElement {
               dockRef={{ current: null }}
               from={null}
               onOpenTask={(id) => console.info('[commands-preview] open task', id)}
-              onOpenWatch={() => undefined}
+              onStartWorkflow={() => {}} onOpenWatch={() => undefined}
               onOpenCommand={setOpened}
               threadId={THREAD}
             />

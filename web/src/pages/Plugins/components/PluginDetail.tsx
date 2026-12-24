@@ -100,6 +100,7 @@ export function PluginDetail({
   const mcpNames = plugin.components.filter((c) => c.kind === 'mcp').map((c) => c.name);
   const skillNames = plugin.components.filter((c) => c.kind === 'skill').map((c) => c.name);
   const subagentNames = plugin.components.filter((c) => c.kind === 'subagent').map((c) => c.name);
+  const workflowNames = plugin.components.filter((c) => c.kind === 'workflow').map((c) => c.name).sort();
   // Only this plugin's: a name it ships may also be the user's own subagent.
   const pluginSubagents = (subagentList?.subagents ?? []).filter(
     (v) => v.source === 'plugin' && v.plugin.name === plugin.name,
@@ -403,6 +404,7 @@ export function PluginDetail({
       connectors: mcpNames.length,
       skills: skillNames.length,
       subagents: subagentNames.length,
+      workflows: workflowNames.length,
       changedSubagents: changedSubagents(plugin, subagentList?.subagents),
     },
     storedKeys(status.keys, storedNames),
@@ -508,7 +510,13 @@ export function PluginDetail({
             <SurfaceGrid className="is-wide">{subagentCells}</SurfaceGrid>
           </DetailSection>
         )}
-        {connectorCells.length === 0 && skillCells.length === 0 && subagentCells.length === 0 && (
+        {workflowNames.length > 0 && (
+          <DetailSection title={t('workflows.title')} count={workflowNames.length}>
+            <p className="pp-note">{workflowNames.join(', ')}</p>
+            <p className="pp-note">{t('workflows.pluginNote')}</p>
+          </DetailSection>
+        )}
+        {connectorCells.length === 0 && skillCells.length === 0 && subagentCells.length === 0 && workflowNames.length === 0 && (
           <p className="pp-empty-line">{t('plugins.pluginsPage.nothingInside')}</p>
         )}
       </DetailPage>
