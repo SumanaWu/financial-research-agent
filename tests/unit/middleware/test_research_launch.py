@@ -5,7 +5,11 @@ from __future__ import annotations
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from ptc_agent.agent.middleware.research_launch import ResearchLaunchMiddleware, launch_call
+from ptc_agent.agent.middleware.research_launch import (
+    ResearchLaunchMiddleware,
+    launch_call,
+    memo_request,
+)
 from ptc_agent.agent.middleware.runtime_context.durable import RUNTIME_UPDATE_SOURCE
 
 
@@ -94,19 +98,19 @@ async def test_a_refused_launch_is_left_to_the_model():
 @pytest.mark.asyncio
 async def test_a_memo_request_launches_the_memo_workflow_and_ends_the_turn():
     history = [HumanMessage("Research AAPL"), AIMessage("Done."), HumanMessage("根据这份研究生成一份投资备忘录（PDF）")]
-    call = launch_call(history, resume=False, memo="pdf")
+    call = launch_call(history, resume=False, request=memo_request("pdf"))
     assert call["args"]["workflow"] == "research-memo" and call["args"]["params"] == {"format": "pdf"}
-    assert launch_call(history, resume=False, memo="pptx") is None
+    assert launch_call(history, resume=False, request=memo_request("pptx")) is None
 
     async def handler(request):
         raise AssertionError("the model is not called")
 
-    middleware = ResearchLaunchMiddleware(memo="pdf")
+    middleware = ResearchLaunchMiddleware(request=memo_request("pdf"))
     launched = await middleware.awrap_model_call(_Request(history), handler)
     call = launched.result[0].tool_calls[0]
     after = [*history, launched.result[0], ToolMessage("Workflow run started: x", tool_call_id=call["id"])]
     reply = await middleware.awrap_model_call(_Request(after), handler)
-    assert "备忘录" in reply.result[0].content and not reply.result[0].tool_calls
+    assert "后台运行" in reply.result[0].content and not reply.result[0].tool_calls
 
 
 @pytest.mark.asyncio
@@ -142,3 +146,18 @@ async def test_notification_returns_the_sealed_message_without_model_or_workflow
     middleware = ResearchLaunchMiddleware(delivery_message="部分交付 · J5 待核实")
     reply = await middleware.awrap_model_call(_Request([HumanMessage("仅补发")]), refuse)
     assert reply.result[0].content == "部分交付 · J5 待核实" and not reply.result[0].tool_calls
+
+
+@pytest.mark.asyncio
+async def test_a_workflow_the_user_starts_runs_in_any_thread():
+    async def handler(request):
+        return "model"
+
+    middleware = ResearchLaunchMiddleware(research=False, request={"name": "team", "params": {"goal": "g"}})
+    opening = [HumanMessage("用动态团队做")]
+    call = (await middleware.awrap_model_call(_Request(opening), handler)).result[0].tool_calls[0]
+    assert call["args"] == {"workflow": "team", "params": {"goal": "g"}}
+    resumed = launch_call(opening, resume=False, research=False, request={"resume_from": "abc", "answers": {"q": "A"}})
+    assert resumed["args"] == {"resume_from": "abc", "answers": {"q": "A"}}
+    # Nothing asked for: an ordinary thread's turn belongs to the model.
+    assert launch_call(opening, resume=False, research=False) is None

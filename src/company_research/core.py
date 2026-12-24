@@ -114,6 +114,9 @@ TAGS = {
         "SalesRevenueNet",
         # Banks report total net revenue net of interest expense.
         "RevenuesNetOfInterestExpense",
+        # Utilities; some of their income is not a contract with a customer.
+        "RegulatedAndUnregulatedOperatingRevenue",
+        "RevenueFromContractWithCustomerIncludingAssessedTax",
     ],
     "net_income": ["NetIncomeLoss"],
     "assets": ["Assets"],
@@ -130,6 +133,14 @@ LSE_TAG = "LiabilitiesAndStockholdersEquity"
 # Equity attributable to the parent leaves out minority holders, so assets
 # balance against liabilities, equity and this.
 NCI_TAG = "MinorityInterest"
+# Interests the holder can put back to the company stand between liabilities and
+# equity on the balance sheet ("mezzanine"), and are in neither total.
+MEZZANINE_TAGS = [
+    "RedeemableNoncontrollingInterestEquityCarryingAmount",
+    "TemporaryEquityCarryingAmountIncludingPortionAttributableToNoncontrollingInterests",
+    "TemporaryEquityCarryingAmountAttributableToParent",
+    "RedeemableNoncontrollingInterestEquityCommonCarryingAmount",
+]
 # More line items, shown when the company tags them. A missing one is not a
 # data gap: banks, for instance, report no gross profit. The tag a value came
 # from is kept on its observation and shown with the figure.
@@ -238,8 +249,8 @@ def _tag_table(taxonomy):
     return _SELECT_TAGS
 # Measures that mean nothing for a bank or insurer, shown as "not applicable".
 NOT_FOR_FINANCIALS = ("gross_profit", "gross_margin", "operating_margin", "ebitda", "cost_of_revenue")
-_SELECT_TAGS = {**TAGS, **EXTRA_TAGS, "_lse": [LSE_TAG], "noncontrolling_interest": [NCI_TAG]}
-_INSTANT = ("assets", "liabilities", "equity", "_lse", "noncontrolling_interest", *EXTRA_INSTANT)
+_SELECT_TAGS = {**TAGS, **EXTRA_TAGS, "_lse": [LSE_TAG], "noncontrolling_interest": [NCI_TAG], "mezzanine_equity": MEZZANINE_TAGS}
+_INSTANT = ("assets", "liabilities", "equity", "_lse", "noncontrolling_interest", "mezzanine_equity", *EXTRA_INSTANT)
 
 
 def _derive_liabilities(result):
@@ -261,8 +272,8 @@ def _derive_liabilities(result):
                 "derived": f"{LSE_TAG} − {equity['tag']}",
             }
         )
-    # A derived liabilities figure already holds the minority interest.
-    return [r for r in result if not (r["metric"] == "noncontrolling_interest" and r["end"] in derived)]
+    # A derived liabilities figure already holds the interests of others.
+    return [r for r in result if not (r["metric"] in ("noncontrolling_interest", "mezzanine_equity") and r["end"] in derived)]
 
 
 def select_facts(companyfacts, filings, end, *, annual=True, profile=None):
@@ -515,6 +526,11 @@ def anomalies(rows):
     return found
 
 
+def other_interests(row) -> float:
+    """What the balance sheet holds between liabilities and the parent's equity."""
+    return (row.get("noncontrolling_interest") or 0) + (row.get("mezzanine_equity") or 0)
+
+
 def validate_bundle(spec, observations, rows):
     errors = []
     end = cutoff(spec)
@@ -535,7 +551,7 @@ def validate_bundle(spec, observations, rows):
         errors.append("calculation_mismatch")
     for row in rows:
         if all(k in row for k in ("assets", "liabilities", "equity")):
-            delta = abs(row["assets"] - row["liabilities"] - row["equity"] - row.get("noncontrolling_interest", 0))
+            delta = abs(row["assets"] - row["liabilities"] - row["equity"] - other_interests(row))
             if delta > max(1, abs(row["assets"]) * 1e-6):
                 errors.append("balance_sheet_mismatch:" + row["period"])
     gaps = [

@@ -32,3 +32,31 @@ def test_per_share_rows_are_not_scaled_and_share_counts_have_their_unit() -> Non
 def test_a_dollar_row_that_mentions_shares_keeps_the_table_s_unit() -> None:
     rows = [["Common stock, 50,400,000 shares authorized", "83,276"], ["Repurchases of common stock", "(94,949)"], ["Diluted", "5"]]
     assert row_scales(rows, 1e6, 1e3) == [1e6, 1e6, 1e6]
+
+
+def test_points_words_and_declines_in_a_filing_s_paragraph() -> None:
+    from src.company_research.check import paragraph_numbers
+
+    ratio = paragraph_numbers("Our operating ratio of 60.3% improved 3.1 points; margins fell 40 basis points.")
+    assert [round(v, 6) for v in ratio] == [0.603, 0.031, 0.004, -0.004]
+    assert paragraph_numbers("a hypothetical one percentage point decrease in interest rates") == [0.01, -0.01]
+    assert paragraph_numbers("net sales decreased 8% and $1.2 billion") == [0.08, -0.08, 1.2e9]
+
+
+class _Refs:
+    reported_flows: dict = {}
+
+
+@pytest.mark.parametrize(("text", "values", "held"), [
+    ("自由现金流从 15.39 亿美元增至 28.08 亿美元，增加 12.69 亿美元", [15.39e8, 28.08e8], [True, True, True]),
+    ("自由现金流从 15.39 亿美元增至 28.08 亿美元，增加 13.69 亿美元", [15.39e8, 28.08e8], [True, True, False]),
+    ("现金转换率为 133.78%、131.35% 和 138.52%，都高于 130%", [1.3378, 1.3135, 1.3852], [True, True, True, True]),
+    ("现金转换率为 133.78%、129.35% 和 138.52%，都高于 130%", [1.3378, 1.2935, 1.3852], [True, True, True, False]),
+    ("现金转换率高于 130%", [9.0], [False]),
+    ("净利率 23.97%，另有 1.64% 未说明", [0.2397], [True, False]),
+])
+def test_a_figure_that_follows_from_the_sentence_s_own_figures(monkeypatch, text, values, held) -> None:
+    from src.company_research import check
+
+    monkeypatch.setattr(check, "quarter_totals", lambda *a, **k: [])
+    assert [ok for _, ok, _ in check.match_text(_Refs(), [], text, values)] == held

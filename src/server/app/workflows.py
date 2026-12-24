@@ -1,13 +1,21 @@
-"""User-saved and repository-shipped workflow API."""
+"""The workflows a user can run: shipped, brought by a plugin, or their own.
+
+A workflow is written as a script or as declared steps (JSON); either is
+checked and rehearsed without a model before it is kept, the same way the
+agent's SaveWorkflow does it.
+"""
 
 from __future__ import annotations
 
+import json
+
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Any
+from functools import partial
+from typing import Any, Literal
 
 from fastapi import APIRouter, FastAPI, HTTPException, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ptc_agent.agent.backends import namespace_write_lock
 from ptc_agent.agent.backends.workflows import (
@@ -25,9 +33,22 @@ from ptc_agent.agent.middleware.background_subagent.workflow.engine import (
     acompile_check,
     compile_is_memoized,
 )
+from ptc_agent.agent.middleware.background_subagent.workflow.dry_run import (
+    rehearse,
+    sample,
+)
 from ptc_agent.agent.middleware.background_subagent.workflow.prebuilt import (
     get_prebuilt_workflows,
 )
+from ptc_agent.agent.middleware.background_subagent.workflow.registry import (
+    WorkflowCatalog,
+    params_problem,
+)
+from ptc_agent.agent.middleware.background_subagent.workflow.save import (
+    SaveRefused,
+    check_workflow,
+)
+from ptc_agent.agent.capabilities import CapabilityCard, card_from_data
 from src.config.settings import get_workflow_orchestration_config
 from src.server.app import setup
 from src.server.app._store_helpers import (
@@ -37,6 +58,7 @@ from src.server.app._store_helpers import (
     paginate_namespace,
     require_store,
 )
+from src.server.database.plugin_workflows import enabled_plugin_scripts
 from src.server.utils.api import CurrentUserId
 
 router = APIRouter(prefix="/api/v1/workflows", tags=["Workflows"])
@@ -61,6 +83,12 @@ class WorkflowListEntry(BaseModel):
     valid: bool | None
     builtin: bool
     shadows_builtin: bool = False
+    source: Literal["builtin", "plugin", "saved"] = "saved"
+    use_when: str = ""
+    params: dict[str, Any] = Field(default_factory=dict)
+    # "research": only in a company-research thread.
+    where: str = ""
+    permissions: list[str] = Field(default_factory=list)
 
 
 class WorkflowReadResponse(BaseModel):
@@ -68,6 +96,35 @@ class WorkflowReadResponse(BaseModel):
     description: str | None
     content: str
     builtin: bool
+    source: Literal["builtin", "plugin", "saved"] = "saved"
+
+
+class RehearseRequest(BaseModel):
+    params: Any = None
+
+
+def _card_fields(card: CapabilityCard | None) -> dict[str, Any]:
+    if card is None:
+        return {}
+    return {"use_when": card.use_when, "params": card.params, "where": card.where, "permissions": list(card.permissions)}
+
+
+def _catalog(user_id: str) -> WorkflowCatalog:
+    return WorkflowCatalog(
+        prebuilt=get_prebuilt_workflows(), store=require_store(setup.store), user_id=user_id,
+        plugins=partial(enabled_plugin_scripts, user_id),
+    )
+
+
+async def _roles(user_id: str) -> list[str]:
+    """The sub-agents a workflow of this user's can dispatch."""
+    from src.server.services.subagents import SubagentsUnavailable, list_subagents
+
+    try:
+        _ctx, views = await list_subagents(user_id)
+    except SubagentsUnavailable as error:
+        raise HTTPException(status_code=503, detail="Sub-agents could not be read. Retry shortly.") from error
+    return sorted(v["name"] if isinstance(v, dict) else v.name for v in views if (v["enabled"] if isinstance(v, dict) else v.enabled))
 
 
 def _script_or_none(value: Any) -> str | None:
@@ -78,14 +135,13 @@ def _script_or_none(value: Any) -> str | None:
         return None
 
 
-async def _describe(content: str, *, expected_name: str) -> tuple[str | None, bool]:
+async def _describe(content: str, *, expected_name: str) -> tuple[str | None, bool, CapabilityCard | None]:
     try:
         meta = await acompile_check(content)
-    except WorkflowScriptError:
-        return None, False
-    if meta.name != expected_name:
-        return meta.description, False
-    return meta.description, True
+        card = card_from_data(expected_name, meta.card, description=meta.description)
+    except (WorkflowScriptError, ValueError):
+        return None, False, None
+    return meta.description, meta.name == expected_name, card
 
 
 @asynccontextmanager
@@ -131,12 +187,13 @@ async def list_workflows(user_id: CurrentUserId) -> list[WorkflowListEntry]:
         content = _script_or_none(value)
         description: str | None = None
         valid: bool | None = False
+        card: CapabilityCard | None = None
         if content is not None:
             memoized = compile_is_memoized(content)
             if memoized or compiles_left > 0:
                 if not memoized:
                     compiles_left -= 1
-                description, valid = await _describe(content, expected_name=name)
+                description, valid, card = await _describe(content, expected_name=name)
             else:
                 valid = None
         entries[name] = WorkflowListEntry(
@@ -145,6 +202,15 @@ async def list_workflows(user_id: CurrentUserId) -> list[WorkflowListEntry]:
             valid=valid,
             builtin=False,
             shadows_builtin=name in builtin_names,
+            **_card_fields(card),
+        )
+    for name, script in (await _catalog(user_id).plugin_scripts()).items():
+        if name in entries:
+            continue
+        description, valid, card = await _describe(script, expected_name=name)
+        entries[name] = WorkflowListEntry(
+            name=name, description=description, valid=valid, builtin=False, source="plugin",
+            shadows_builtin=name in builtin_names, **_card_fields(card),
         )
     for name in prebuilts.names():
         if name in entries:
@@ -155,6 +221,8 @@ async def list_workflows(user_id: CurrentUserId) -> list[WorkflowListEntry]:
             description=meta.description if meta else None,
             valid=meta is not None,
             builtin=True,
+            source="builtin",
+            **_card_fields(prebuilts.card(name)),
         )
     return [entries[name] for name in sorted(entries)]
 
@@ -168,13 +236,17 @@ async def get_workflow(name: str, user_id: CurrentUserId) -> WorkflowReadRespons
         content = _script_or_none(item.value)
         if content is None:
             content = ""
-        description, _valid = await _describe(content, expected_name=name)
+        description, _valid, _card = await _describe(content, expected_name=name)
         return WorkflowReadResponse(
             name=name,
             description=description,
             content=content,
             builtin=False,
         )
+    script = (await _catalog(user_id).plugin_scripts()).get(name)
+    if script is not None:
+        description, _valid, _card = await _describe(script, expected_name=name)
+        return WorkflowReadResponse(name=name, description=description, content=script, builtin=False, source="plugin")
     prebuilts = get_prebuilt_workflows()
     content = prebuilts.get(name)
     if content is None:
@@ -185,6 +257,7 @@ async def get_workflow(name: str, user_id: CurrentUserId) -> WorkflowReadRespons
         description=meta.description if meta else None,
         content=content,
         builtin=True,
+        source="builtin",
     )
 
 
@@ -202,18 +275,20 @@ async def put_workflow(
             status_code=400,
             detail=f"workflow script is {size} bytes; max is {cap}",
         )
+    plan = None
+    if body.content.lstrip().startswith("{"):
+        try:
+            plan = json.loads(body.content)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=f"Invalid workflow plan: {error}") from error
     try:
-        meta = await acompile_check(body.content)
-    except WorkflowScriptError as error:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Invalid workflow script: {error}",
-        ) from error
-    if meta.name != name:
-        raise HTTPException(
-            status_code=400,
-            detail=f"meta.name '{meta.name}' must match workflow name '{name}'",
+        content, _report = await check_workflow(
+            name, plan=plan, script=None if plan is not None else body.content,
+            catalog=_catalog(user_id), roles=await _roles(user_id),
         )
+    except SaveRefused as refused:
+        raise HTTPException(status_code=400, detail=f"Invalid workflow: {refused}") from refused
+    description = (await acompile_check(content)).description
 
     store = require_store(setup.store)
     namespace = workflow_namespace(user_id)
@@ -221,12 +296,30 @@ async def put_workflow(
     async with _write_lock(store, namespace):
         existing_item = await aget(store, namespace, key)
         existing = existing_item.value if existing_item else None
-        await aput(store, namespace, key, build_workflow_value(body.content, existing))
+        await aput(store, namespace, key, build_workflow_value(content, existing))
     return WorkflowReadResponse(
         name=name,
-        description=meta.description,
-        content=body.content,
+        description=description,
+        content=content,
         builtin=False,
+    )
+
+
+@router.post("/{name}/rehearse")
+async def rehearse_workflow(name: str, body: RehearseRequest, user_id: CurrentUserId) -> dict[str, Any]:
+    """What a run would dispatch and what happens when a step fails; no model
+    is called and nothing is written."""
+    _validate_name(name)
+    catalog = _catalog(user_id)
+    entry = await catalog.resolve(name)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="Workflow not found")
+    params = body.params if body.params is not None else (sample(entry.card.params) if entry.card.params else None)
+    problem = params_problem(entry.card, params)
+    if problem:
+        raise HTTPException(status_code=400, detail=problem)
+    return await rehearse(
+        entry.script, params, card=entry.card, source=entry.source, roles=await _roles(user_id), catalog=catalog
     )
 
 

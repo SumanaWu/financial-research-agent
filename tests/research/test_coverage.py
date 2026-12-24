@@ -106,3 +106,27 @@ def test_minority_interest_closes_the_balance_sheet() -> None:
     spec = ResearchRequest(cik="77476", as_of="2025-06-30")
     out = validate_bundle(spec, observations, calculate(observations))
     assert not any(e.startswith("balance_sheet_mismatch") for e in out["errors"])
+
+
+def test_a_utility_s_revenue_and_redeemable_interests_are_read() -> None:
+    """Live run: NextEra tags its revenue as a utility and carries redeemable
+    noncontrolling interests outside both liabilities and equity."""
+    from src.company_research.core import ResearchRequest, calculate, cutoff, select_facts, validate_bundle
+
+    def unit(value, start=None):
+        row = {"end": "2024-12-31", "val": value, "accn": "0000753308-25-000011", "fy": 2024, "fp": "FY", "form": "10-K", "filed": "2025-02-14"}
+        return {"units": {"USD": [{**row, **({"start": start} if start else {})}]}}
+
+    facts = {"facts": {"us-gaap": {
+        "Assets": unit(1000), "Liabilities": unit(700), "StockholdersEquity": unit(250), "MinorityInterest": unit(30),
+        "RedeemableNoncontrollingInterestEquityCarryingAmount": unit(20),
+        "RegulatedAndUnregulatedOperatingRevenue": unit(400, "2024-01-01"),
+        "RevenueFromContractWithCustomerIncludingAssessedTax": unit(380, "2024-01-01"),
+        "NetIncomeLoss": unit(40, "2024-01-01"),
+    }}}
+    filings = [{"accessionNumber": "0000753308-25-000011", "form": "10-K", "acceptanceDateTime": "2025-02-14T16:00:00.000Z", "reportDate": "2024-12-31"}]
+    spec = ResearchRequest(cik="753308", as_of="2025-06-30")
+    observations = select_facts(facts, filings, cutoff(spec))
+    rows = calculate(observations)
+    assert rows[-1]["revenue"] == 400 and rows[-1]["mezzanine_equity"] == 20
+    assert not any(e.startswith("balance_sheet_mismatch") for e in validate_bundle(spec, observations, rows)["errors"])

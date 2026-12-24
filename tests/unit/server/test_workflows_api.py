@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi import FastAPI, HTTPException
@@ -57,6 +57,8 @@ def store(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> InMemoryStore:
         (directory / "workflow.js").write_text(_script(name, "shipped"))
     registry = PrebuiltWorkflowRegistry(tmp_path)
     monkeypatch.setattr(workflows_mod, "get_prebuilt_workflows", lambda: registry)
+    monkeypatch.setattr(workflows_mod, "enabled_plugin_scripts", AsyncMock(return_value={}))
+    monkeypatch.setattr(workflows_mod, "_roles", AsyncMock(return_value=["data-prep", "equity-analyst", "general-purpose", "verifier"]))
     return value
 
 
@@ -187,8 +189,8 @@ async def test_put_valid_workflow_preserves_created_at(store: InMemoryStore) -> 
     ("name", "content", "message"),
     [
         ("bad name", _script("bad-name"), "name must match"),
-        ("expected", _script("different"), "must match workflow name"),
-        ("syntax", "export const meta = {", "Invalid workflow script"),
+        ("expected", _script("different"), "it must equal 'expected'"),
+        ("syntax", "export const meta = {", "Invalid workflow: "),
     ],
 )
 async def test_put_rejects_invalid_workflows(
@@ -325,3 +327,46 @@ async def test_listing_bounds_the_compiles_a_single_request_can_spend(
     # A second listing is free for everything the first one compiled.
     again = {entry.name: entry for entry in await list_workflows(user_id=USER_ID)}
     assert len([e for e in again.values() if e.name in names and e.valid is True]) >= 4
+
+
+PLAN = {
+    "purpose": "比较两家公司", "use_when": "要比较两家公司时",
+    "params": {"type": "object", "required": ["companies"], "properties": {"companies": {"type": "string"}}},
+    "steps": [
+        {"id": "data", "by": "data-prep", "goal": "取 {params.companies} 的数据"},
+        {"id": "view", "by": "equity-analyst", "goal": "写出结论", "needs": ["data"], "deliverable": "claims"},
+    ],
+}
+
+
+@pytest.mark.asyncio
+async def test_declared_steps_are_saved_listed_with_their_form_and_rehearsed(store: InMemoryStore) -> None:
+    import json
+
+    saved = await put_workflow("compare", WorkflowWriteRequest(content=json.dumps(PLAN)), USER_ID)
+    assert "plan.run" in saved.content
+    row = next(e for e in await list_workflows(USER_ID) if e.name == "compare")
+    assert row.source == "saved" and row.valid and row.use_when == "要比较两家公司时"
+    assert row.params["required"] == ["companies"]
+    report = await workflows_mod.rehearse_workflow("compare", workflows_mod.RehearseRequest(params={"companies": "A、B"}), USER_ID)
+    assert report["ok"] and report["layers"] == 2 and set(report["when_a_step_fails"]) and report["dispatches"] == 2
+    with pytest.raises(HTTPException) as refused:
+        await workflows_mod.rehearse_workflow("compare", workflows_mod.RehearseRequest(params={}), USER_ID)
+    assert refused.value.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_a_plan_with_an_unknown_role_is_refused_in_words(store: InMemoryStore) -> None:
+    import json
+
+    bad = {**PLAN, "steps": [{"id": "a", "by": "nobody", "goal": "g"}]}
+    with pytest.raises(HTTPException) as refused:
+        await put_workflow("compare", WorkflowWriteRequest(content=json.dumps(bad)), USER_ID)
+    assert "unknown sub-agent 'nobody'" in refused.value.detail
+
+
+@pytest.mark.asyncio
+async def test_a_plugin_s_workflow_is_listed_and_read(store: InMemoryStore, monkeypatch) -> None:
+    monkeypatch.setattr(workflows_mod, "enabled_plugin_scripts", AsyncMock(return_value={"sweep": _script("sweep")}))
+    assert next(e for e in await list_workflows(USER_ID) if e.name == "sweep").source == "plugin"
+    assert (await get_workflow("sweep", USER_ID)).source == "plugin"

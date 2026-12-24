@@ -82,6 +82,24 @@ class CompanyResearchContext(AdditionalContextBase):
     auto: bool = Field(False, description="A resume the server started itself after a backend restart (resume only)")
 
 
+class WorkflowStartContext(AdditionalContextBase):
+    """Start a workflow by name: the workflow menu, a result card, or a run
+    card's "continue". The server makes the call itself; the run is checked
+    exactly as one the agent starts."""
+
+    type: Literal["workflow"] = "workflow"
+    name: Optional[str] = Field(None, pattern=r"^[A-Za-z0-9_-]{1,64}$", description="The workflow to start; optional with resume_from")
+    params: dict[str, Any] = Field(default_factory=dict, description="Its parameters")
+    resume_from: Optional[str] = Field(None, pattern=r"^[A-Za-z0-9_-]{1,64}$", description="Go on from an earlier run: finished steps are reused")
+    answers: dict[str, str] = Field(default_factory=dict, description="Answers to the questions the earlier run stopped on")
+
+    @model_validator(mode="after")
+    def _something_to_start(self) -> "WorkflowStartContext":
+        if not (self.name or self.resume_from):
+            raise ValueError("name or resume_from is required")
+        return self
+
+
 class WidgetContext(AdditionalContextBase):
     """Context attached from a dashboard widget snapshot.
 
@@ -180,6 +198,7 @@ AdditionalContext = Annotated[
         Annotated[WidgetContext, Tag("widget")],
         Annotated[ChartSelectionContext, Tag("chart_selection")],
         Annotated[CompanyResearchContext, Tag("company_research")],
+        Annotated[WorkflowStartContext, Tag("workflow")],
     ],
     Discriminator(lambda v: v.get("type") if isinstance(v, dict) else getattr(v, "type", None)),
 ]

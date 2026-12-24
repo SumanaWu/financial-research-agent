@@ -485,6 +485,14 @@ async def astream_ptc_workflow(
             research_meta = (research_thread or {}).get("metadata") or {}
             research_spec = research_meta.get("company_research")
             research_scope = None
+            # A workflow the user started from a menu or a card.
+            asked = next((ctx for ctx in (request.additional_context or []) if getattr(ctx, "type", None) == "workflow"), None)
+            workflow_launch = asked.model_dump(exclude={"type"}, exclude_defaults=True) if asked else None
+            if workflow_launch:
+                user_input += (
+                    "\nThe user started a workflow themselves; the server has made the RunWorkflow call."
+                    " Do not start another run; report its result when it finishes."
+                )
             # From collection to sealing a research thread is closed: SEC files
             # and the pipeline only. Once delivered it works like any other.
             research_producing = False
@@ -968,6 +976,7 @@ async def astream_ptc_workflow(
             disable_subagents=bool(request.disable_subagents),
             research_only=research_producing,
             research_scope=research_scope,
+            workflow_launch=workflow_launch,
             operation_callback=None,
             # I2: the run's fenced session-bound saver when the WriterGuard
             # is active; the global pooled saver otherwise.

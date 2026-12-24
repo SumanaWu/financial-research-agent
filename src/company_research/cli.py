@@ -33,6 +33,7 @@ from .core import (
     reader_text,
     filer_kind,
     industry_kind,
+    other_interests,
     research_industry,
     valuation_reference_ids,
     quarter_source_ids,
@@ -798,7 +799,7 @@ def build(root, *, preserve_workbook=False):
             overview.append(["Research range", f"{spec.start} – {spec.as_of}"])
         overview.append(["Delivery", checks["state"]])
         financials = wb.create_sheet("Financials")
-        # Column I: minority interest, which the balance check counts with equity.
+        # Column I: minority and redeemable interests, which the balance check counts with equity.
         # Columns J-R: the extra line items, blank where the company does not tag them.
         financials.append(["Period", *fields[:7], "noncontrolling_interest", *EXTRA_FIELDS])
         metrics = wb.create_sheet("Metrics")
@@ -843,7 +844,7 @@ def build(root, *, preserve_workbook=False):
                 None if k == "gross_profit" and row.get("gross_profit_derived") else row.get(k)
                 for k in EXTRA_FIELDS
             ]
-            financials.append([row["period"], *(row.get(k) for k in fields[:7]), row.get("noncontrolling_interest"), *extra])
+            financials.append([row["period"], *(row.get(k) for k in fields[:7]), other_interests(row) or None, *extra])
             # J cost of revenue, K gross profit, L operating income, M D&A,
             # N cash, O debt, P buybacks, Q dividends, R stock compensation.
             for column, formula in enumerate(

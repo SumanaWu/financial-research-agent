@@ -36,9 +36,13 @@ _CN_NUMBER = re.compile(
 )
 # English amounts inside evidence paragraphs: "$94.9 billion", "12%".
 _EN_NUMBER = re.compile(
-    r"\(?\$?\s*(?P<num>\d[\d,]*(?:\.\d+)?)\s*(?P<unit>trillion|billion|million|%|percent)?",
+    r"\(?\$?\s*(?P<num>\d[\d,]*(?:\.\d+)?)\s*(?P<unit>trillion|billion|million|%|percentage points?|percent|basis points?|bps|points?)?",
     re.IGNORECASE,
 )
+# "one percentage point", "two percent": a number in words, only before a percent.
+_EN_WORD_RATIO = re.compile(r"\b(one|two|three|four|five|six|seven|eight|nine|ten)[ -](?:percent(?:age)?)\b", re.IGNORECASE)
+_EN_WORDS = {w: i for i, w in enumerate("one two three four five six seven eight nine ten".split(), 1)}
+_EN_FALL = re.compile(r"decreas|declin|down\b|fell\b|lower|reduc|drop", re.IGNORECASE)
 _CN_SCALE = {"万亿": 1e12, "亿": 1e8, "百万": 1e6, "万": 1e4, None: 1.0}
 _EN_SCALE = {"trillion": 1e12, "billion": 1e9, "million": 1e6}
 
@@ -77,6 +81,7 @@ def text_numbers(text: str) -> list[dict]:
             {
                 "text": match.group(0).strip(),
                 "context": re.split(r"[。；;\n]", text[:match.start()])[-1][-100:],
+                "after": text[match.end(): match.end() + 4],
                 "kind": kind,
                 "value": (-value if negative else value) * scale,
                 # Half a unit of the last digit written, in the value's scale.
@@ -88,7 +93,17 @@ def text_numbers(text: str) -> list[dict]:
 
 
 def paragraph_numbers(text: str) -> list[float]:
-    """Values an English evidence paragraph states, scaled to USD or fractions."""
+    """Values an English evidence paragraph states, scaled to USD or fractions.
+    A ratio beside a word of decline ("decreased 8%", "a 1% decrease") is also
+    a change of minus that much."""
+    text = text or ""
+
+    def ratio(value: float, start: int, end: int) -> None:
+        values.append(value)
+        around = re.split(r"[.;]\s", text[max(0, start - 40): start])[-1] + " " + re.split(r"[.;,]", text[end: end + 16])[0]
+        if value and _EN_FALL.search(around):
+            values.append(-value)
+
     values = []
     for match in _EN_NUMBER.finditer(text or ""):
         unit = (match.group("unit") or "").lower()
@@ -98,10 +113,12 @@ def paragraph_numbers(text: str) -> list[float]:
             value = float(match.group("num").replace(",", ""))
         except ValueError:
             continue
-        if unit in ("%", "percent"):
-            values.append(value / 100)
-        else:
+        if unit in _EN_SCALE:
             values.append(value * _EN_SCALE[unit])
+        else:
+            ratio(value / (1e4 if unit.startswith(("basis", "bps")) else 100), match.start(), match.end())
+    for match in _EN_WORD_RATIO.finditer(text):
+        ratio(_EN_WORDS[match.group(1).lower()] / 100, match.start(), match.end())
     return values
 
 
@@ -637,6 +654,38 @@ def matches(number: dict, values: list[float]) -> bool:
     return False
 
 
+_CHANGE_WORDS = re.compile(r"增加|增长|增至|减少|提高|提升|改善|下降|回落|回升|收窄|扩大|高出|低于|多出|少于|相差|差额|相距")
+_ABOVE = re.compile(r"(?:高于|超过|超出|逾|突破|大于|站上)\s*$")
+_BELOW = re.compile(r"(?:低于|不足|小于|不到|跌破)\s*$")
+
+
+def _follows(number: dict, matched: list[dict]) -> bool:
+    """Whether a figure follows from others of the same text that match their
+    sources: the difference of two of them ("由 15.39 亿增至 28.08 亿，增加
+    12.69 亿"), or a round bound they all keep ("三年都高于 130%")."""
+    same = [m for m in matched if m["kind"] == number["kind"]]
+    target = abs(number["value"])
+    if _CHANGE_WORDS.search(number["context"][-12:]):
+        for a, b in combinations(same, 2):
+            if abs(abs(a["value"] - b["value"]) - target) <= number["precision"] + a["precision"] + b["precision"]:
+                return True
+    after = number.get("after") or ""
+    above = _ABOVE.search(number["context"]) or after.startswith("以上")
+    below = _BELOW.search(number["context"]) or after.startswith("以下")
+    if "." in number["text"] or not (above or below):
+        return False
+    near = [abs(m["value"]) for m in same if 0.8 * target <= abs(m["value"]) <= 1.25 * target]
+    return bool(near) and all(v >= target if above else v <= target for v in near)
+
+
+def match_text(refs, known, text, values) -> list[tuple[dict, bool, dict | None]]:
+    """Each number of ``text`` with whether its sources carry it, and the
+    quarterly sum it was read as, if any."""
+    rows = [(number, *_match_number(refs, known, number, values)) for number in text_numbers(str(text))]
+    held = [number for number, ok, _ in rows if ok]
+    return [(number, ok or _follows(number, held), calculation) for number, ok, calculation in rows]
+
+
 # --- coverage ---------------------------------------------------------------
 
 COVERAGE = {
@@ -947,7 +996,7 @@ def _check_text(refs: References, index, text, sources):
     known = [s for s in sources if refs.exists(s)]
     values = candidates(refs.cited_values(known), sums=bool(SUM_WORDS.search(str(text))))
     numeric = any(refs.values.get(s) for s in known)
-    for number in text_numbers(str(text)):
+    for number, matched, _ in match_text(refs, known, text, values):
         if not values:
             if not numeric:
                 issues.append(
@@ -958,7 +1007,6 @@ def _check_text(refs: References, index, text, sources):
                     }
                 )
             continue
-        matched, _ = _match_number(refs, known, number, values)
         if not matched:
             issues.append(
                 {
@@ -1025,9 +1073,8 @@ def _count_numbers(report, refs, claims):
         known = [s for s in claim.get("sources") or [] if isinstance(s, str) and refs.exists(s)]
         for field, text in _fields(claim):
             values = candidates(refs.cited_values(known), sums=bool(SUM_WORDS.search(str(text))))
-            for number in text_numbers(str(text)):
+            for _number, matched, calculation in match_text(refs, known, text, values):
                 report["numbers"]["checked"] += 1
-                matched, calculation = _match_number(refs, known, number, values)
                 if matched:
                     report["numbers"]["matched"] += 1
                 if calculation:

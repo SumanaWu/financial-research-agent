@@ -301,6 +301,7 @@ class PTCAgent:
         disable_subagents: bool = False,
         research_only: bool = False,
         research_scope: dict[str, Any] | None = None,
+        workflow_launch: dict[str, Any] | None = None,
         research_desk: Any | None = None,
         workflow_catalog: Any | None = None,
         direct_mcp: DirectToolSet | None = None,
@@ -1249,17 +1250,21 @@ class PTCAgent:
                     store=store, user_id=user_id, catalog=catalog, roles=subagent_dispatcher.subagent_types,
                     backend=filesystem_backend, short_thread_id=short_thread_id,
                 ))
-            if research_scope is not None:
+            if research_scope is not None or workflow_launch:
                 from ptc_agent.agent.middleware.research_launch import (
                     ResearchLaunchMiddleware,
+                    memo_request,
                 )
+
+                scope = research_scope or {}
 
                 # The workflow starts before the model can do anything else.
                 research_launch = ResearchLaunchMiddleware(
-                    resume=bool(research_scope.get("resume")),
-                    auto=bool(research_scope.get("auto_resume")),
-                    memo=research_scope.get("memo"),
-                    delivery_message=research_scope.get("delivery_message"),
+                    research=research_scope is not None,
+                    resume=bool(scope.get("resume")),
+                    auto=bool(scope.get("auto_resume")),
+                    request=workflow_launch or memo_request(scope.get("memo")),
+                    delivery_message=scope.get("delivery_message"),
                 )
 
         # A whole company research, started from an ordinary conversation as a
