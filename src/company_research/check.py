@@ -179,7 +179,20 @@ def table_rows(text: str) -> list[list[str]]:
 def table_values(text: str, scale: float, shares: float) -> list[float]:
     """Every number of a table's text, each row in its own unit."""
     rows = table_rows(text)
-    return [v for row, unit in zip(rows, row_scales(rows, scale, shares)) for cell in row for v in table_numbers(cell, unit)]
+    values = [v for row, unit in zip(rows, row_scales(rows, scale, shares)) for cell in row for v in table_numbers(cell, unit)]
+    return values + price_cells(rows)
+
+
+_PRICE = re.compile(r"\$?\s*\d{1,3}(?:,\d{3})?\.\d{2}")
+
+
+def price_cells(rows: list[list[str]]) -> list[float]:
+    """The per-share prices of a table with a per-share column ("Average price
+    paid per share"): evidence keeps no column positions, so a cell written
+    like a price is read as one beside its scaled value."""
+    if not any(_PER_SHARE_ROW.search(str(cell)) for row in rows for cell in row):
+        return []
+    return [float(re.sub(r"[$,\s]", "", str(cell))) for row in rows for cell in row if _PRICE.fullmatch(str(cell).strip())]
 
 
 def table_numbers(text: str, scale: float) -> list[float]:
@@ -483,6 +496,7 @@ class References:
         only its own value, so a claim citing a cell is checked against that
         one figure (scaled as the table says, a percentage as a ratio)."""
         rows = paragraph.get("rows") or []
+        prices = set(price_cells(rows))
         for r, (row, scale) in enumerate(zip(rows, row_scales(rows, *self.table_scale[paragraph["id"]])), 1):
             for c, cell in enumerate(row, 1):
                 text = str(cell).strip()
@@ -490,6 +504,8 @@ class References:
                     continue
                 ref = f"{paragraph['id']}:r{r}c{c}"
                 values = table_numbers(text, 1.0 if text.endswith(("%", "%)")) else scale)
+                if _PRICE.fullmatch(text) and scale != 1.0:
+                    values += [v for v in table_numbers(text.strip("$ "), 1.0) if v in prices]
                 for v in values:
                     self.values.setdefault(ref, []).append(v)
                 self.kind_of[ref] = "cell"

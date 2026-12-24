@@ -74,6 +74,12 @@ ENVELOPE_CASES: dict[str, dict] = {
         "path": ".agents/user/memory/memory.md",
         "content": "- [Style](feedback_style.md) how they want reports written",
     },
+    "envelope/baseline_workflows.md.j2": {
+        "content": "- compare (your saved workflow): when two companies are compared",
+    },
+    "envelope/baseline_researches.md.j2": {
+        "content": "- Apple Inc., as of 2024-12-31, delivered: research/abc",
+    },
     "envelope/baseline_identity.md.j2": {
         "name": "Alan",
         "timezone": "America/New_York",
@@ -105,6 +111,8 @@ ALL_CASES = {**STATIC_CASES, **ENVELOPE_CASES}
 BASELINE_TEMPLATES = [
     "envelope/baseline_agentmd.md.j2",
     "envelope/baseline_memory.md.j2",
+    "envelope/baseline_workflows.md.j2",
+    "envelope/baseline_researches.md.j2",
     "envelope/baseline_identity.md.j2",
     "envelope/baseline_files.md.j2",
     "envelope/baseline_mcp_servers.md.j2",

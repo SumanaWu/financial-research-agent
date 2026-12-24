@@ -1241,6 +1241,7 @@ class PTCAgent:
                 research_scope=research_scope,
                 research_access=research_desk.open if research_desk is not None else None,
                 research_seal=research_desk.seal if research_desk is not None else None,
+                research_producing=research_only,
                 catalog=catalog,
                 board=board,
             )

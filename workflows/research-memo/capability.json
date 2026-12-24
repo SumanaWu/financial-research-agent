@@ -1,6 +1,6 @@
 {
   "purpose": "Write a 2–3 page investment memo from a delivered company research, using only its research folder: the equity analyst drafts with a handoff note, the program and a verifier check every number and citation, the analyst revises once, what still fails is removed and listed, and the program lays the memo out as Word or PDF with numbered sources and a check note, sealed into the research manifest.",
-  "use_when": "In a delivered company-research thread, the user asks for an investment memo (the result card's menu sends this with the format).",
+  "use_when": "In a delivered company-research thread, the user asks for an investment memo (the result card's menu sends this with the format). From any other conversation in the same workspace: name the delivered research in params.research (the baseline lists them).",
   "avoid_when": "The research has not delivered a report yet; anything needing data after the research cutoff, the web or live prices; a short answer to one question (that is research-question).",
   "returns": "The memo file path (memo/memo.docx or memo/memo.pdf), its sections, how many numbers were checked and matched, sentences removed as unverified, and the analyst's handoff note.",
   "side_effects": "Writes only research/<thread id>/memo/ and adds the memo files to manifest.json; the sealed report is not changed.",

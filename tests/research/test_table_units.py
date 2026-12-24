@@ -26,7 +26,7 @@ def test_the_caption_s_own_units(caption, amounts, shares) -> None:
 def test_per_share_rows_are_not_scaled_and_share_counts_have_their_unit() -> None:
     text = ("Net income | 14,736 | 24,982\nEarnings per share:\nBasic | 0.97\nDiluted | 1.64\n"
             "Shares used in computing earnings per share:\nBasic | 15,171,990\nCash dividends declared per share | 0.25\nTotal assets | 364,980")
-    assert table_values(text, 1e6, 1e3) == [14736e6, 24982e6, 0.97, 1.64, 15171990e3, 0.25, 364980e6]
+    assert table_values(text, 1e6, 1e3) [:7] == [14736e6, 24982e6, 0.97, 1.64, 15171990e3, 0.25, 364980e6]
 
 
 def test_a_dollar_row_that_mentions_shares_keeps_the_table_s_unit() -> None:
@@ -60,3 +60,9 @@ def test_a_figure_that_follows_from_the_sentence_s_own_figures(monkeypatch, text
 
     monkeypatch.setattr(check, "quarter_totals", lambda *a, **k: [])
     assert [ok for _, ok, _ in check.match_text(_Refs(), [], text, values)] == held
+
+
+def test_a_price_in_a_per_share_column_is_a_price() -> None:
+    text = "Three months ended March 31, 2025 | Total shares repurchased | Average price paid per share\nFirst quarter | 29,953,018 | $252.50 | 7,563"
+    assert 252.5 in table_values(text, 1e6, 1e6)
+    assert 252.5 not in table_values(text.replace(" per share", ""), 1e6, 1e6)

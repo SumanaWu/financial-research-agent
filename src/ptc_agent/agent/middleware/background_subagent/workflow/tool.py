@@ -12,7 +12,7 @@ from langchain_core.messages import ToolMessage
 from langchain_core.tools import BaseTool, InjectedToolCallId, tool
 from langgraph.config import get_config
 
-from ptc_agent.agent.capabilities import card_from_data
+from ptc_agent.agent.capabilities import RESEARCH_PRODUCE, card_from_data
 from ptc_agent.agent.middleware.background_subagent.board import Board
 from ptc_agent.agent.middleware.background_subagent.dispatch import (
     SubagentDispatcher,
@@ -225,6 +225,7 @@ def create_run_workflow_tool(
     research_scope: dict[str, Any] | None = None,
     research_access: Any | None = None,
     research_seal: Any | None = None,
+    research_producing: bool = False,
     catalog: WorkflowCatalog | None = None,
     board: Board | None = None,
 ) -> BaseTool:
@@ -447,6 +448,13 @@ def create_run_workflow_tool(
         script, script_source, entry = await _resolve_script(
             script, script_path, workflow
         )
+        if research_producing and not dry_run and not (entry is not None and entry.card.allows(RESEARCH_PRODUCE)):
+            # Whatever the model makes of a failed research, the way round it
+            # is not a script of its own.
+            raise _Refused(
+                "This research has not been delivered: until then its thread only runs its own workflow. "
+                "Tell the user what failed and stop; they continue it from the result card."
+            )
         if entry is not None:
             problem = params_problem(entry.card, params)
             if problem:

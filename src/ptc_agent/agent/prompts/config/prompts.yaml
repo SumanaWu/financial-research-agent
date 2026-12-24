@@ -197,6 +197,20 @@ envelope:
     description: agent.md wrapped in <agentmd path=...>. Byte-deterministic.
     kwargs: [path, content, role]
 
+  baseline_workflows:
+    template: envelope/baseline_workflows.md.j2
+    description: >-
+      The workflows the user saved or a plugin brings, by name and "use when".
+      Byte-deterministic; absent when there are none.
+    kwargs: [content]
+
+  baseline_researches:
+    template: envelope/baseline_researches.md.j2
+    description: >-
+      The company researches of this workspace: company, cutoff, state, folder.
+      Byte-deterministic; absent when there are none.
+    kwargs: [content]
+
   baseline_memory:
     template: envelope/baseline_memory.md.j2
     description: >-

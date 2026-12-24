@@ -138,8 +138,10 @@ def _make_tool(
     store: Any = None,
     prebuilt: Any = None,
     dispatcher: FakeDispatcher | None = None,
+    **options: Any,
 ) -> Any:
     return create_run_workflow_tool(
+        **options,
         dispatcher=dispatcher or FakeDispatcher(),
         backend=backend,
         thread_id="thread-1",
@@ -1031,3 +1033,10 @@ async def test_a_shipped_workflow_refuses_params_its_card_does_not_accept() -> N
     assert refused.startswith("Error: ") and "参数不对" in refused and "question" in refused
     started = await workflow_tool.coroutine(workflow="alpha", params={"question": "为什么？"})
     assert "Workflow: alpha" in started
+
+
+@pytest.mark.asyncio
+async def test_an_undelivered_research_runs_no_script_of_the_model_s_own() -> None:
+    tool = _make_tool(FakeBackend(), research_producing=True)
+    reply = await tool.coroutine(script=_script(), tool_call_id="c1")
+    assert "has not been delivered" in str(getattr(reply, "content", reply))

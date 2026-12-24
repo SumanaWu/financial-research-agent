@@ -174,7 +174,7 @@ SKILL_REGISTRY: dict[str, SkillDefinition] = {
             "then synthesize, or run a saved workflow by name. "
             "Unlocks the RunWorkflow tool."
         ),
-        tool_names=("RunWorkflow",),
+        tool_names=("RunWorkflow", "SaveWorkflow"),
         skill_md_path="skills/run-workflow/SKILL.md",
         system_gate=_run_workflow_enabled,
     ),

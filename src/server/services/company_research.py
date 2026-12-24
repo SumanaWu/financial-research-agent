@@ -251,10 +251,41 @@ def pending_label(key):
     return key
 
 
+_CHECK_FAILURES = {
+    "balance_sheet_mismatch": "资产负债表加总不平",
+    "calculation_mismatch": "指标重算结果不一致",
+    "mixed_currency": "数据里混有不同币种",
+    "future_source": "有截止日之后的数据",
+    "invalid_value": "有无法识别的数值",
+}
+
+
+def failure_message(result):
+    """Why a research did not deliver, written by the program: a model asked to
+    report a failure has set about working round it instead."""
+    lines = ["**研究没有完成，没有交付报告。**"]
+    found: dict[str, list[str]] = {}
+    for error in (result or {}).get("errors") or []:
+        code, _, detail = str(error).partition(":")
+        found.setdefault(_CHECK_FAILURES.get(code, code)[:120], []).append(detail[:60])
+    for label, details in list(found.items())[:5]:
+        periods = "、".join(d for d in details[:4] if d)
+        lines.append(f"- {label}" + (f"（{periods}）" if periods else ""))
+    error = ((result or {}).get("progress") or {}).get("error")
+    if error and not found:
+        lines.append(f"- {str(error)[:300]}")
+    lines.append(
+        "取到的数据都保留着，但这属于数据校验问题，直接重跑多半还会停在这里。"
+        if found
+        else "已经完成的部分都保留着，可以在结果卡点“继续”，从中断处接着做。"
+    )
+    return "\n".join(lines)
+
+
 def delivery_message(result):
     """A notification reads the same verified fields as the research card."""
     if result.get("state") != "partial" or result.get("errors") or (result.get("progress") or {}).get("status", "completed") != "completed":
-        return "研究尚未通过交付校验。请在结果卡查看原因。"
+        return failure_message(result)
     quality = result.get("quality") or {}
     pending = quality.get("pending") or []
     status = "部分交付" if pending else "已交付"

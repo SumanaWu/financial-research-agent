@@ -539,7 +539,7 @@ async def astream_ptc_workflow(
                 source = getattr(request, "report_source", None)
                 manual = any(getattr(ctx, "type", None) == "company_research" and getattr(ctx, "action", None) == "report"
                              for ctx in (request.additional_context or []))
-                if manual or (getattr(source, "subagent_type", None) == "workflow" and not source.failed):
+                if manual or getattr(source, "subagent_type", None) == "workflow":
                     from src.server.services.company_research import (
                         delivery_message,
                         research_result,
@@ -548,8 +548,9 @@ async def astream_ptc_workflow(
 
                     # A follow-up answer or a memo is reported from what the
                     # program wrote for that run; the research itself from its
-                    # sealed files. Either way no model call writes the report.
-                    followup = None if manual else await workflow_report(thread_id, user_id, source.task_id)
+                    # sealed files, a failed one included. Either way no model
+                    # call writes the report.
+                    followup = None if manual or source.failed else await workflow_report(thread_id, user_id, source.task_id)
                     if followup:
                         research_scope["delivery_message"] = followup
                     else:

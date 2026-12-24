@@ -474,3 +474,15 @@ def test_delivery_message_names_pending_items_in_words():
         "quality": {"pending": ["focus", "J4", "trends", "reviews2", "summary"]},
     })
     assert "待核实项：研究重点的回答、核心判断 J4、财务趋势、判断复核、执行摘要" in text
+
+
+def test_a_failed_research_is_reported_by_the_program_with_its_reason():
+    """Live run: asked to report NextEra's failed checks, the model wrote its
+    own workflow and rebuilt the research by hand."""
+    from src.server.services.company_research import delivery_message
+
+    text = delivery_message({"state": "invalid", "errors": ["balance_sheet_mismatch:2023-12-31", "balance_sheet_mismatch:2024-12-31"],
+                             "progress": {"status": "failed", "error": "x"}})
+    assert "没有交付报告" in text and "资产负债表加总不平（2023-12-31、2024-12-31）" in text
+    stopped = delivery_message({"state": None, "errors": [], "progress": {"status": "failed", "error": "SEC unavailable"}})
+    assert "SEC unavailable" in stopped and "继续" in stopped

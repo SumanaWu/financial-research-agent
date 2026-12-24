@@ -50,8 +50,8 @@ def _tool_names(request):
 def test_skill_registered_as_name_gated_skill():
     skill = SKILL_REGISTRY[SKILL_NAME]
     assert skill.name == SKILL_NAME
-    assert skill.tool_names == (TOOL_NAME,)
-    assert skill.tool_names == (TOOL_NAME,)
+    assert skill.tool_names == (TOOL_NAME, "SaveWorkflow")
+    assert skill.tool_names == (TOOL_NAME, "SaveWorkflow")
     assert skill.skill_md_path == f"skills/{SKILL_NAME}/SKILL.md"
     assert not skill.hidden
     assert SKILL_NAME in get_skill_registry()
@@ -95,7 +95,7 @@ def test_manifest_advertises_skill_and_gated_tool():
     middleware = SkillsMiddleware()
     manifest = middleware.build_manifest({})
     assert f"**{SKILL_NAME}**" in manifest
-    assert f"(tools: {TOOL_NAME})" in manifest
+    assert f"(tools: {TOOL_NAME}, SaveWorkflow)" in manifest
 
 
 def test_read_of_skill_md_autoloads():
