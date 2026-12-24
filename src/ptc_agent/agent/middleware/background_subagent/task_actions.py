@@ -716,6 +716,25 @@ async def _handle_init(
                 status="error",
             )
 
+    # A subagent sent into a sealed research answers without the program's and
+    # the verifier's checks. Pointed out once a turn: work that goes beyond the
+    # research may need its files too.
+    sealed = getattr(mw, "sealed_research", None)
+    if sealed and run_id and sealed in f"{description}\n{prompt}" and run_id not in mw.research_pointed_out:
+        mw.research_pointed_out.add(run_id)
+        if not any(t.spawned_run_id == run_id and t.subagent_type == WORKFLOW_SUBAGENT_TYPE for t in await mw.registry.get_all_tasks()):
+            return ToolMessage(
+                content=(
+                    "Not started. A question this research covers (anything up to its cutoff, such as why a figure changed) "
+                    'goes to RunWorkflow(workflow="research-question", params={"question": "<the user\'s words>"}): only that '
+                    "workflow checks every figure and sentence against the sealed evidence. If the work goes beyond the "
+                    "research (after the cutoff, another company, a new calculation or chart), send this Task again."
+                ),
+                tool_call_id=tool_call_id,
+                name="Task",
+                status="error",
+            )
+
     # Register the task first to get the task_id. A checkpoint
     # re-execution of an already-spawned call raises TaskWriterLive
     # (atomically, under the registry lock): re-registering would

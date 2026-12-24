@@ -854,6 +854,8 @@ class PTCAgent:
             namespace_owner=namespace_owner,
             subagent_models=self.config.subagent_models,
         )
+        if research_scope is not None and not research_only:
+            background_middleware.sealed_research = str(thread_id)
         main_only_middleware.append(background_middleware)
         if not disable_subagents:
             shared_tools.extend(background_middleware.tools)

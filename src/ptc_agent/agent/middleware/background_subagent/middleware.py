@@ -100,6 +100,10 @@ class BackgroundSubagentMiddleware(AgentMiddleware):
         self.namespace_owner = namespace_owner
         self.subagent_types = frozenset(subagent_types)
         self.subagent_models = dict(subagent_models or {})
+        #: The delivered research this thread is about, if any: a question on
+        #: it belongs to its checked workflow (``task_actions``).
+        self.sealed_research: str | None = None
+        self.research_pointed_out: set[str] = set()
         #: The subagent types whose runs each run a Claude Code CLI, which
         #: their computer counts; set once their graphs are built.
         self.claude_code_types: frozenset[str] = frozenset()

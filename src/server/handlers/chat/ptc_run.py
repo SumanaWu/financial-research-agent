@@ -606,7 +606,10 @@ async def astream_ptc_workflow(
                         if research_producing
                         else "\nThis research is delivered and sealed at its cutoff "
                         + str(research_spec.get("as_of"))
-                        + ". Questions it covers go to the research-question workflow."
+                        + ". Questions it covers (anything up to that date, such as why a margin"
+                        " changed) go to RunWorkflow research-question with the user's words as"
+                        " the param question: never answer one from the folder yourself or"
+                        " through Task, since only that workflow checks the figures."
                         " For what it cannot hold (events after the cutoff, other"
                         " companies, new calculations or charts) use your other tools"
                         " and sub-agents: say the as-of date of every new figure, keep"
