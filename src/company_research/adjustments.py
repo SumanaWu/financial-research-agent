@@ -58,6 +58,10 @@ _FAMILIES = [
     (re.compile(r"\bebit|\bincome\b|\bearnings\b|\bprofit\b|\bloss\b|\bffo\b|\bfunds from\b|\beps\b|\bper share\b", re.I),
      re.compile(r"\bincome\b|\bloss\b|\bearnings\b|\bprofit\b|\bebit|\beps\b|\bffo\b|\bfunds from\b|\bper share\b", re.I)),
 ]
+# The usual names of a GAAP result, with nothing said to be left out of it.
+_PLAIN_RESULT = re.compile(
+    r"(?:total |consolidated |net |gross |operating |pre-?tax )*(?:income|loss|income \(loss\)|earnings|profit|revenues?|sales|expenses?|income from operations)"
+    r"(?: before (?:income )?taxes| per (?:diluted |basic )?share)?", re.I)
 _GENERIC = re.compile(r"^\W*(?:as )?(?:reported|gaap|ifrs)\b(?!.*\b(?:income|loss|earnings|profit|revenues?|sales|cash|debt|expenses?|eps)\b)", re.I)
 
 
@@ -68,6 +72,8 @@ def _fits(start: str, end: str) -> bool:
         return True
     if _ADJUSTED.search(start) and _ADJUSTED.search(end) and not re.search(r"\bebit", start, re.I):
         return False  # one adjusted figure split into parts, not a reconciliation
+    if _PLAIN_RESULT.fullmatch(end) and not _ADJUSTED.search(start):
+        return False  # a subtotal of the income statement leading to the next
     if bool(_PER_SHARE.search(start)) != bool(_PER_SHARE.search(end)):
         return False
     for of_end, of_start in _FAMILIES:

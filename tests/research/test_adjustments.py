@@ -126,3 +126,27 @@ def test_the_report_and_the_brief_show_them_and_say_when_there_is_none(tmp_path)
     assert "公司未披露" in report.render_adjustments({"items": [], "unmatched": []}, sources)
     lines, ids = adjusted_table(tmp_path)
     assert "a-1#presstable-p21:r8c2" in ids and any("非 GAAP" in line for line in lines)
+
+
+def test_a_subtotal_of_the_income_statement_is_no_adjustment():
+    """A real estate trust's income statement: every line is a GAAP figure."""
+    rows = [["", "2023", "2022"], ["Rental revenues", "900", "800"], ["Operating income before gains on real estate transactions, net", "300", "250"],
+            ["Gains on dispositions of land", "40", "30"], ["Operating income", "340", "280"]]
+    found, _ = _read(_table(rows, "Reconciliation of segment results to operating income"))
+    assert found == []
+
+
+def test_thousands_parted_with_a_space_are_figures():
+    rows = [["(USD millions)", "2023", "2022"], ["Operating income", "9 769", "7 946"], ["Depreciation", "916", "967"], ["Impairments", "(1 142)", "711"],
+            ["EBITDA", "9 543", "9 624"]]
+    (item,), _ = _read(_table(rows, "EBITDA"))
+    assert item["to"] == "EBITDA" and [c["heading"] for c in item["columns"]] == ["2023", "2022"]
+    assert [line["values"][0] for line in item["lines"]] == [9769, 916, -1142, 9543]
+
+
+def test_a_sentence_is_checked_against_such_a_figure():
+    from company_research.check import paragraph_numbers
+
+    assert 1394e6 in paragraph_numbers("Net sales were USD 1 394 million (2022: USD 26 915 million).")
+    assert 26915e6 in paragraph_numbers("Net sales were USD 1 394 million (2022: USD 26 915 million).")
+    assert 941e6 in paragraph_numbers("In 2024 941 million doses were sold.")

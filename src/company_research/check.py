@@ -96,7 +96,9 @@ def paragraph_numbers(text: str) -> list[float]:
     """Values an English evidence paragraph states, scaled to USD or fractions.
     A ratio beside a word of decline ("decreased 8%", "a 1% decrease") is also
     a change of minus that much."""
-    text = text or ""
+    # "USD 1 394 million": thousands parted with a space, as some foreign issuers write.
+    text = re.sub(r"(?<![\d.,])\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?=[ \u00a0](?:million|billion|thousand)\b)",
+                  lambda m: re.sub(r"\D", "", m[0]), text or "")
 
     def ratio(value: float, start: int, end: int) -> None:
         values.append(value)

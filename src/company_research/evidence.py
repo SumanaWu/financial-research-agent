@@ -48,6 +48,7 @@ MAX_TABLES = 60
 MAX_NOTE_TABLES = 80
 MAX_PRESS_TABLES = 20
 MAX_TABLE_CHARS = 4000
+_SPACED = re.compile(r"^[\(\-−—$€£]*\s*\d{1,3}(?:[ \u00a0\u202f'’]\d{3})+(?:\.\d+)?\s*[%\)]*$")
 _NUMERIC_CELL = re.compile(r"^[\(\-−—$€]*\s*[\d,]+(\.\d+)?\s*[%\)]*$")
 
 
@@ -164,6 +165,8 @@ def _clean_cells(rows, spans):
         for cell, place in zip(row, places_of):
             if not cell:
                 continue
+            if _SPACED.match(cell):  # "18 046": some foreign issuers part thousands with a space
+                cell = re.sub(r"(?<=\d)[ \u00a0\u202f'’](?=\d{3})", ",", cell)
             if cell in ("%", ")", "%)") and cells:
                 cells[-1] = (cells[-1][0] + cell, cells[-1][1])
             elif cells and cells[-1][0] in ("$", "(", "($", "$("):
