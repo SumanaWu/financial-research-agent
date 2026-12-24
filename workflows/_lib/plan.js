@@ -21,6 +21,10 @@
   }
   const FINDINGS_NOTE = `findings 的每一条是 {"text", "sources", "topic", "as_of", "entity", "metric", "period", "value", "unit"}，前两项必填；files 的每一条是 {"path", "what"}。text 是一句可以单独核对的事实或结论，数字写全单位和期间；sources 写真实来源：你写出的数据文件路径、网页完整网址、或协作板编号（如 b12）。同一个指标请同时填 entity、metric、period、value、unit，便于程序发现来源之间的冲突。取到的数据先存成文件再引用。缺少的东西写进 needs，来源互相矛盾的写进 conflicts，不要猜。`
 
+  // A table is written cell by cell, each a claim of its own: one wrong figure
+  // then costs one cell and not the row, and every cell keeps its sources.
+  const CELLS = ` Only IDs like b12 can be cited; the 步骤 summaries tell you what was done and are not a source. One claim, one thing: at most three figures in a sentence. For a comparison across companies or periods, or whenever a table is asked for, give each table cell as its own claim: {"text": "微软 FY2025 资本开支为 645.51 亿美元", "sources": ["b3"], "cell": {"table": "资本开支对比", "row": "资本开支", "col": "微软 FY2025", "value": "645.51 亿美元"}}. "value" is copied from the text; row and column names are spelled the same in every cell. Do not repeat a table's figures as prose, and do not write a claim that only lists sources, missing data or what the program does: sources are numbered by the program, and gaps go in open_questions.`
+
   // {params.x}, {steps.id} and {steps.id.field} in a goal, an input or a
   // step's `with`. A string that is one placeholder keeps the value's type.
   const fill = (value, scope) => {
@@ -68,9 +72,10 @@
       return null
     }
     // What the needed steps put on the board, and nothing else: no broadcast.
-    const boardOf = async (step) => {
+    // One without tools gets all of it: what is left out it cannot look up.
+    const boardOf = async (step, limit) => {
       const from = [...upstream(step)]
-      return from.length ? await act('board_read', { steps: from, limit: 24000 }) : { text: '', ids: [] }
+      return from.length ? await act('board_read', { steps: from, limit }) : { text: '', ids: [] }
     }
     const upstream = (step, seen = new Set()) => {
       for (const id of step.needs || []) if (!seen.has(id)) { seen.add(id); if (byId[id]) upstream(byId[id], seen) }
@@ -111,7 +116,7 @@
       const wants = step.deliverable || (step.gate === 'verified' ? 'claims' : 'findings')
       const gated = step.gate === 'verified'
       const closed = step.closed ?? (gated || wants === 'claims')
-      const board = await boardOf(step)
+      const board = await boardOf(step, closed ? 100000 : 24000)
       const shared = closed || gated ? await evidenceOf(step.goal) : null
       const material = [
         shared ? shared.text : '',
@@ -129,7 +134,7 @@
         acceptance: (step.acceptance || []).join('；') || (wants === 'claims' ? '每个数字和判断都引用上面材料里的编号；证据不够就写进 needs' : '每条事实都有真实来源；数字带单位、期间和数据时点'),
       })
       const rules = wants === 'claims'
-        ? 'Write in the language of the goal (Simplified Chinese when it is Chinese). Each claim is one or two plain sentences; put the IDs of the material that supports it in "sources", never inside the text. Every number must come from a cited ID.'
+        ? 'Write in the language of the goal (Simplified Chinese when it is Chinese). Each claim is one or two plain sentences; put the IDs of the material that supports it in "sources", never inside the text. Every number must come from a cited ID.' + (mode === 'board' ? CELLS : '')
         : wants === 'findings' ? FINDINGS_NOTE : ''
       const prompt = [material, note, rules].filter(Boolean).join('\n')
       const label = step.title || step.id
@@ -148,6 +153,8 @@
           key: step.id, label, items: claims, needs, max: step.max || 14, evidence: material, write: () => prompt,
           writer: { agentType: role, phase: base.phase, ...(step.timeout ? { timeout: step.timeout } : {}) },
           verifier: { essential: true, phase: base.phase },
+          fields: mode === 'board' ? '"text", "sources", "cell" (when it had one)' : undefined,
+          verifyContext: claims.some((c) => c.cell) ? 'A claim with "cell" is shown in a table at that row and column: it is also wrong when the row or column does not say what the sentence says.' : '',
           check: (items) => act('check_claims', { ...target, ...(id ? { id } : {}), claims: items }),
           lookup: async (u) => {
             if (!u.needs.length) return null

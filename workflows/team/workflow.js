@@ -134,9 +134,9 @@ const usable = steps.filter((s) => ['done', 'partial'].includes(results[s.id].st
 if (!usable.length) return { status: 'blocked', summary: '所有步骤都没有得到结果', gaps: state.gaps, needs: state.needs, plan: { steps } }
 const left = [...state.needs, ...state.conflicts.map((c) => `来源不一致：${c}`)].slice(0, MAX_LEFT)
 const final = {
-  id: FINAL, by: writer, title: '撰写与核对', deliverable: 'claims', gate: 'verified', max: budget.steps > 4 ? 24 : 12,
+  id: FINAL, by: writer, title: '撰写与核对', deliverable: 'claims', gate: 'verified', max: budget.steps > 4 ? 60 : 30,
   needs: steps.map((s) => s.id),
-  goal: `${request()}\n\n根据上面协作板的内容写出最终答案。先直接回答问题，再给依据；需要对比时按同一口径并列。${left.length ? `\n没有解决的问题要如实说明，不要掩盖：\n${left.map((x) => `- ${x}`).join('\n')}` : ''}`,
+  goal: `${request()}\n\n根据上面协作板的内容写出最终答案。先直接回答问题，再给依据；需要对比时按同一口径做成表格，正文只写结论和原因。${left.length ? `\n没有解决的问题要如实说明，不要掩盖：\n${left.map((x) => `- ${x}`).join('\n')}` : ''}`,
   acceptance: ['每个数字和判断都引用协作板编号', '有争议的数字并列说明各自来源', '没有材料支持的部分写进 open_questions', ...(made.acceptance || [])],
 }
 const file = { id: 'file', by: 'action:render_claims', needs: [FINAL], goal: made.title || args.goal.slice(0, 30) }

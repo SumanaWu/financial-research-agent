@@ -108,3 +108,38 @@ async def test_sources_are_followed_through_other_entries() -> None:
 
 def test_figures_read_chinese_and_english() -> None:
     assert [f["value"] for f in figures("$391.0 billion, 12%, 3 亿美元")] == [0.12, 3e8, 391e9]
+
+
+@pytest.mark.asyncio
+async def test_every_step_is_heard_when_not_everything_fits() -> None:
+    b = board()
+    for step in ("s1", "s2"):
+        await b.post(author="research", step=step, findings=[{"text": f"{step} 第 {i} 条 " + "长" * 300, "sources": ["https://a"]} for i in range(6)])
+    got = await b.read(steps=["s1", "s2"], limit=1600)
+    assert "s1 第 0 条" in got["text"] and "s2 第 0 条" in got["text"] and got["left"] > 0
+    # Still in the order they were posted.
+    assert got["ids"] == sorted(got["ids"], key=lambda i: int(i[1:]))
+
+
+@pytest.mark.asyncio
+async def test_a_stray_reference_is_dropped_and_the_rest_must_still_carry_the_sentence() -> None:
+    b = board()
+    await _post(b, {"text": "微软资本开支 444.77 亿美元", "sources": ["work/a.csv"]})
+    good, bad, none = [
+        {"text": "微软资本开支 444.77 亿美元", "sources": ["b1", "步骤 msft"]},
+        {"text": "微软资本开支 555 亿美元", "sources": ["b1", "步骤 msft"]},
+        {"text": "微软资本开支 444.77 亿美元", "sources": ["步骤 msft"]},
+    ]
+    report = await b.check_claims([good, bad, none])
+    assert {"claim": 0, "sources": ["b1"]} in report["fixes"]
+    assert {i["claim"] for i in report["issues"]} == {1, 2}
+
+
+@pytest.mark.asyncio
+async def test_a_table_cell_shows_only_what_its_sentence_says() -> None:
+    b = board()
+    await _post(b, {"text": "微软资本开支 444.77 亿美元", "sources": ["work/a.csv"]})
+    claim = {"text": "微软资本开支 444.77 亿美元", "sources": ["b1"]}
+    cells = [{"row": "资本开支", "col": "微软", "value": v} for v in ("444.77 亿美元", "544.77 亿美元", "")]
+    report = await b.check_claims([{**claim, "cell": c} for c in cells])
+    assert [i["claim"] for i in report["issues"]] == [1, 2]

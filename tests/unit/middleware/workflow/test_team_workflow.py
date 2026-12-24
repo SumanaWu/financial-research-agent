@@ -118,6 +118,23 @@ async def test_it_stops_planning_at_its_budget_and_delivers_with_the_gap_named()
 
 
 @pytest.mark.asyncio
+async def test_a_comparison_is_a_table_and_a_wrong_figure_costs_one_cell() -> None:
+    def cell(who, value):
+        return {"text": f"{who}资本开支 {value}", "sources": ["b1", "b2"], "cell": {"table": "对比", "row": "资本开支", "col": who, "value": value}}
+
+    result, calls, _ = await _run([
+        ok({"approach": "a", "title": "t", "steps": [STEP, OTHER]}),
+        found("微软资本开支 444.77 亿美元", "https://sec.gov/msft"), found("苹果资本开支 94.47 亿美元", "https://sec.gov/aapl"),
+        ok({"status": "done", "claims": [cell("微软", "444.77 亿美元"), cell("苹果", "99.9 亿美元"),
+                                         {"text": "微软投入更多", "sources": ["b1", "b2"]}]}),
+        receipts(True, False, True), ok({"fixes": []}),
+    ])
+    assert "**对比**" in result["answer"] and "| 资本开支 | 444.77 亿美元[1][2] |" in result["answer"]
+    assert "99.9" not in result["answer"].split("## 未能核实")[0] and any("99.9" in x for x in result["removed"])
+    assert '"cell"' in calls[3]["prompt"]
+
+
+@pytest.mark.asyncio
 async def test_a_figure_nothing_supports_does_not_reach_the_reader() -> None:
     result, _, _ = await _run([
         ok({"approach": "a", "title": "t", "steps": [STEP]}), found("微软资本开支 444.77 亿美元", "https://sec.gov/msft"),

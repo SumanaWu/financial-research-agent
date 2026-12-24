@@ -42,6 +42,8 @@ MAX_SOURCES = 12
 MAX_SOURCE_CHARS = 500
 MAX_FILE_CHARS = 2_000_000
 DIGEST_CHARS = 24_000
+#: The most one read may ask for: what a writer without tools works from.
+MAX_READ_CHARS = 100_000
 STORE_TIMEOUT_S = 3.0
 #: Two figures for one thing this far apart are a dispute, not rounding.
 DISPUTE_TOLERANCE = 0.01
@@ -321,7 +323,10 @@ class Board:
         query: str | None = None,
         limit: int = DIGEST_CHARS,
     ) -> dict[str, Any]:
-        """The entries asked for as text to quote: ``{text, ids, left}``."""
+        """The entries asked for as text to quote: ``{text, ids, left}``.
+
+        When they do not all fit, each step gives up its later entries, rather
+        than the last steps giving up everything."""
         wanted, of_steps = set(ids), set(steps)
         rows = await self.entries()
         if wanted:
@@ -334,14 +339,14 @@ class Board:
             words = [w for w in re.split(r"[\s,，、;；]+", query.casefold()) if len(w) > 1]
             scored = [(sum(w in (e["text"] + " " + str(e.get("answer") or "")).casefold() for w in words), e) for e in rows]
             rows = [e for score, e in sorted(scored, key=lambda x: -x[0]) if score]
-        lines, used, kept = [], 0, []
-        for entry in rows:
+        room, used, chosen = max(500, min(limit, MAX_READ_CHARS)), 0, []
+        for at, entry in _in_turns(rows, of_steps):
             text = line(entry)
-            if used + len(text) > max(500, min(limit, DIGEST_CHARS)):
+            if used + len(text) > room:
                 break
-            lines.append(text)
-            kept.append(entry["id"])
+            chosen.append((at, entry["id"], text))
             used += len(text) + 1
+        lines, kept = [text for _, _, text in sorted(chosen)], [i for _, i, _ in sorted(chosen)]
         if not lines:
             return {"text": "", "ids": [], "left": 0}
         left = len(rows) - len(kept)
@@ -353,6 +358,7 @@ class Board:
         exists and can be followed, every figure is in what is cited."""
         known = {e["id"]: e for e in await self.entries()}
         issues: list[dict[str, Any]] = []
+        fixes: list[dict[str, Any]] = []
         for index, claim in enumerate(claims):
             text, sources = str((claim or {}).get("text") or ""), (claim or {}).get("sources") or []
 
@@ -365,10 +371,17 @@ class Board:
             if not sources:
                 problem("没有引用", "补上支撑这句话的协作板编号")
                 continue
-            missing = [s for s in sources if s not in known]
-            for ref in missing:
-                problem(f"引用 {ref} 不存在", "换成材料里列出的编号，或删除这条引用")
             cited = [known[s] for s in sources if s in known]
+            if cited and len(cited) < len(sources):
+                # What is left must still carry the whole sentence, below and
+                # before the verifier: a stray reference alone is not an error.
+                fixes.append({"claim": index, "sources": [e["id"] for e in cited]})
+            elif not cited:
+                for ref in sources:
+                    problem(f"引用 {ref} 不存在", "换成材料里列出的编号，或删除这条引用")
+            cell = (claim or {}).get("cell")
+            if cell is not None and not cell_of(claim):
+                problem("表格位置不完整", '"cell" 要写 {"row", "col", "value"}，value 照抄句子里的数值')
             if cited and all(e.get("status") == "unsourced" for e in cited):
                 problem("引用的内容没有任何可追溯的来源", "换成有文件或网页来源的条目，或删除这句")
             disputed = [e["id"] for e in cited if e.get("status") == "disputed"]
@@ -383,7 +396,7 @@ class Board:
             for number in figures(text):
                 if not matches(number, allowed):
                     problem(f"数字「{number['text']}」与所引用的内容对不上", "按引用条目里的数值改正，或改引真正给出这个数字的条目")
-        return {"ok": True, "issues": issues, "fixes": []}
+        return {"ok": True, "issues": issues, "fixes": fixes}
 
     async def sources_of(self, ids: Iterable[str]) -> dict[str, list[str]]:
         """Where each cited entry leads: files and pages, through other entries."""
@@ -443,6 +456,30 @@ def _clash(entry: dict[str, Any], entries: list[dict[str, Any]]) -> dict[str, An
 
 
 _STATUS_ZH = {"checked": "已对上文件", "sourced": "有来源", "unsourced": "无来源", "disputed": "有争议", "open": "待解决", "answered": "已答复"}
+
+
+def _in_turns(rows: list[dict[str, Any]], steps: set[str]) -> list[tuple[int, dict[str, Any]]]:
+    """``(position, entry)`` with the steps taking turns, one entry each."""
+    turn: dict[str, int] = {}
+    order = []
+    for at, entry in enumerate(rows):
+        step = next((s for s in entry.get("steps") or [] if s in steps), "")
+        turn[step] = turn.get(step, 0) + 1
+        order.append((turn[step] if steps else at, at, entry))
+    return [(at, entry) for _, at, entry in sorted(order, key=lambda x: x[:2])]
+
+
+def cell_of(claim: Any) -> dict[str, str] | None:
+    """Where a claim goes in a table: ``{table, row, col, value}``. The value is
+    copied from the sentence, which is what gets checked; anything else is not
+    a cell."""
+    cell = claim.get("cell") if isinstance(claim, dict) else None
+    if not isinstance(cell, dict):
+        return None
+    out = {k: _SPACES.sub(" ", str(cell.get(k) or "")).strip()[:120] for k in ("table", "row", "col", "value")}
+    if not (out["row"] and out["col"] and out["value"]):
+        return None
+    return out if _SPACES.sub("", out["value"]) in _SPACES.sub("", str(claim.get("text") or "")) else None
 
 
 def line(entry: dict[str, Any]) -> str:

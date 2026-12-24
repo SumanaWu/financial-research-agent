@@ -58,6 +58,8 @@
 | `closed` | 不给工具，只凭提示作答；适合写作和核验，便宜且容易命中缓存 |
 | `timeout`、`max`、`title`、`when` | 时限（秒）、最多几条、显示名、执行条件 |
 
+`claims` 里的对比数字按单元格写：`{"text": "微软 FY2025 资本开支为 645.51 亿美元", "sources": ["b3"], "cell": {"table", "row", "col", "value"}}`。每格单独核对，成稿时程序拼成表格；某一格没通过，只有这一格显示“—”。
+
 程序动作：`evidence`、`lookup`（查证）、`check_claims`（核对）、`render_claims`（成稿，带编号来源）、`board_read`、`board_post`。
 
 最多 24 步。某一步失败会变成一条写明的缺口，不会让整个流程崩掉。

@@ -13,6 +13,7 @@ import unicodedata
 from typing import TYPE_CHECKING, Any
 
 from ptc_agent.agent.capabilities import OUTPUT_WRITE
+from ptc_agent.agent.middleware.background_subagent.board import cell_of
 from ptc_agent.agent.middleware.background_subagent.workflow.declarative import (
     MAX_TEAM_STEPS,
     plan_problems,
@@ -89,13 +90,23 @@ async def render_claims(run: "WorkflowDriver", frame: "RunFrame", opts: dict[str
     title = str(opts.get("title") or frame.name).strip()[:120]
     origin = await run.board.sources_of({s for c in claims for s in c.get("sources") or [] if isinstance(s, str)})
     numbers: dict[str, int] = {}
-    body = []
+    body: list[Any] = []
+    tables: dict[str, dict[str, Any]] = {}
     for claim in claims:
         marks = []
         for source in claim.get("sources") or []:
             for leads_to in origin.get(source) or [source]:
                 marks.append(numbers.setdefault(leads_to, len(numbers) + 1))
-        body.append(str(claim.get("text") or "").strip() + "".join(f"[{n}]" for n in dict.fromkeys(marks)))
+        refs = "".join(f"[{n}]" for n in dict.fromkeys(marks))
+        cell = cell_of(claim)
+        if cell is None:
+            body.append(str(claim.get("text") or "").strip() + refs)
+            continue
+        if cell["table"] not in tables:
+            tables[cell["table"]] = {"title": cell["table"], "cells": {}}
+            body.append(tables[cell["table"]])
+        tables[cell["table"]]["cells"].setdefault((cell["row"], cell["col"]), cell["value"] + refs)
+    body = [part if isinstance(part, str) else _table(part["title"], part["cells"]) for part in body]
     parts = [f"# {title}", *body]
     if removed:
         parts.append("## 未能核实、已去掉的内容\n" + "\n".join(f"- {x}" for x in removed))
@@ -108,6 +119,19 @@ async def render_claims(run: "WorkflowDriver", frame: "RunFrame", opts: dict[str
     if await run.spec.backend.awrite_text(path, markdown) is False:
         raise WorkflowHostError(f"Could not write {path}")
     return {"file": path, "markdown": markdown}
+
+
+def _table(title: str, cells: dict[tuple[str, str], str]) -> str:
+    """Checked cells as a Markdown table, rows and columns as first named."""
+    def plain(text: str) -> str:
+        return text.replace("|", "/")
+
+    rows, cols = list(dict.fromkeys(r for r, _ in cells)), list(dict.fromkeys(c for _, c in cells))
+    lines = [f"|  | {' | '.join(map(plain, cols))} |", f"| --- |{' ---: |' * len(cols)}"]
+    lines += [f"| {plain(r)} | {' | '.join(plain(cells.get((r, c), '—')) for c in cols)} |" for r in rows]
+    if len(cells) < len(rows) * len(cols):
+        lines.append("\n— 表示没有数据，或没有通过核对。")
+    return (f"**{title}**\n\n" if title else "") + "\n".join(lines)
 
 
 def output_path(wanted: Any, title: str, run_id: str) -> str:
