@@ -263,12 +263,41 @@ def create_board_tool(desk: TeammateDesk) -> BaseTool:
     return team_board
 
 
+TEAM_NOTE = """
+
+<teammates>
+You are one of several subagents working for the same person.
+- Before you look something up, read `TeamBoard`: a teammate may already have it, with its source.
+- When your task needs something that is a teammate's kind of work rather than yours, ask that teammate with `AskTeammate` and use the answer. Do this instead of settling for a weaker source, working around a tool you lack, or ending with a gap. What your own tools do well, do yourself; your task stays yours.
+- Post on `TeamBoard` the findings and files others will need.
+Teammates you can ask:
+{roster}
+</teammates>"""
+
+
+def _roster(specs: list[dict[str, Any]], me: Any) -> str:
+    """Who can be asked for what: the start of each description. The
+    same for every task of a role, so its prompt stays in the provider's cache."""
+    rows = []
+    for spec in specs:
+        name, about = spec.get("name"), str(spec.get("description") or "").strip()
+        if name and name != me and name not in NOT_ASKED:
+            rows.append(f"- {name}: {'. '.join(about.split('. ')[:2]).rstrip('.')[:240]}")
+    return "\n".join(rows)
+
+
 def give_team_tools(specs: list[dict[str, Any]], desk: TeammateDesk) -> None:
-    """Bind the team tools to every subagent that does open work. A checker
-    reads the board but asks nobody; a closed-book role gets neither."""
+    """Bind the team tools to every subagent that does open work, and tell it
+    whom it can ask: with the tools alone, no subagent asked anyone in 24 real
+    runs. A checker reads the board but asks nobody; a closed-book role gets
+    neither."""
     both, read_only = create_team_tools(desk), create_board_tool(desk)
     for spec in specs:
         tools = spec.get("tools")
         if tools is None or not OPEN_WORK_TOOLS & {getattr(t, "name", None) for t in tools}:
             continue
-        spec["tools"] = [*tools, *([read_only] if spec.get("name") in NOT_ASKED else both)]
+        checker = spec.get("name") in NOT_ASKED
+        spec["tools"] = [*tools, *([read_only] if checker else both)]
+        roster = "" if checker else _roster(specs, spec.get("name"))
+        if roster and isinstance(spec.get("system_prompt"), str):
+            spec["system_prompt"] += TEAM_NOTE.format(roster=roster)

@@ -112,6 +112,23 @@ def test_only_open_work_gets_the_tools_and_a_checker_cannot_ask() -> None:
     assert names == [["WebSearch", "AskTeammate", "TeamBoard"], ["ExecuteCode", "Read", "TeamBoard"], ["Read"]]
 
 
+def test_a_subagent_is_told_whom_it_can_ask() -> None:
+    def spec(name, *tools, about="does things. More. Rest."):
+        tool = lambda n: type("T", (), {"name": n})()  # noqa: E731
+        return {"name": name, "description": about, "system_prompt": "You are.", "tools": [tool(t) for t in tools]}
+
+    writer, data, checker, closed = specs = [
+        spec("equity-analyst", "WebSearch"), spec("data-prep", "ExecuteCode", about="Fetches figures. Saves files. Never seen."),
+        spec("verifier", "ExecuteCode"), spec("sec-analyst", "Read"),
+    ]
+    give_team_tools(specs, TeammateDesk(Board(thread_id="t1")))
+    assert "- data-prep: Fetches figures. Saves files\n" in writer["system_prompt"]
+    # Never itself, and never a checker.
+    assert "- equity-analyst" not in writer["system_prompt"] and "- verifier" not in writer["system_prompt"]
+    assert "- equity-analyst" in data["system_prompt"]
+    assert checker["system_prompt"] == closed["system_prompt"] == "You are."
+
+
 @pytest.mark.asyncio
 async def test_the_board_tool_posts_and_reads() -> None:
     desk, _, _, _ = await _desk()
