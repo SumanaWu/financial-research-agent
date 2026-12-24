@@ -71,6 +71,19 @@ async def test_a_plan_that_cannot_run_is_sent_back_once_with_the_reasons() -> No
 
 
 @pytest.mark.asyncio
+async def test_one_sentence_where_a_list_belongs_does_not_cost_another_plan() -> None:
+    loose = {**OTHER, "id": "sum", "needs": "msft", "acceptance": "每个数字都有来源"}
+    result, calls, _ = await _run([
+        ok({"approach": "a", "title": "t", "steps": [{**STEP, "acceptance": ""}, loose]}),
+        found("微软资本开支 444.77 亿美元", "https://sec.gov/msft"), found("苹果资本开支 94.47 亿美元", "https://sec.gov/aapl"),
+        answer(("微软 444.77 亿美元", ["b1"])), receipts(True),
+    ])
+    assert result["status"] == "done" and [c["subagent_type"] for c in calls].count("general-purpose") == 1
+    steps = {s["id"]: s for s in result["plan"]["steps"]}
+    assert steps["sum"]["needs"] == ["msft"] and steps["sum"]["acceptance"] == ["每个数字都有来源"] and steps["msft"]["acceptance"] == []
+
+
+@pytest.mark.asyncio
 async def test_a_missing_part_is_planned_again_and_finished_steps_are_kept() -> None:
     result, calls, _ = await _run([
         ok({"approach": "a", "title": "t", "steps": [STEP]}),

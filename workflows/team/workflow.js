@@ -38,7 +38,7 @@ const listen = async () => {
 }
 
 const RULES = `你负责把任务分成一组步骤，交给程序执行。规则：
-- 每一步写成 {"id", "by", "goal", "needs", "deliverable", "acceptance", "optional", "title"}；调用现成流程时用 "with" 传参数。
+- 每一步写成 {"id", "by", "goal", "needs", "deliverable", "acceptance", "optional", "title"}；调用现成流程时用 "with" 传参数。needs 和 acceptance 是字符串列表。
 - id 用小写英文；by 只能用下面列出的角色或流程；goal 要让一个看不到其他内容的人也能独立完成：写清公司、期间、单位、口径和要写出的文件。
 - 能并行的步骤不要写 needs；needs 只写真正要用到结果的前置步骤。
 - 取数、检索的步骤 deliverable 用 "findings"；只根据前面结果做分析的步骤用 "claims"。
@@ -46,6 +46,14 @@ const RULES = `你负责把任务分成一组步骤，交给程序执行。规�
 - 不要安排汇总、撰写成稿或核验的步骤：程序会在最后自动安排撰写，并逐句核对数字和来源。
 - writer 填最后撰写的角色，默认 equity-analyst；acceptance 写成稿必须满足的条件。
 - title 用任务的语言，不超过 30 字。`
+
+// One sentence where a list belongs is a list of one; the model need not be
+// asked again for that.
+const LISTS = ['needs', 'inputs', 'acceptance']
+const tidy = (step) => ({
+  ...step, optional: step.optional ?? false,
+  ...Object.fromEntries(LISTS.filter((k) => typeof step[k] === 'string').map((k) => [k, step[k].trim() ? [step[k]] : []])),
+})
 
 const ask = async (label, more) => {
   const base = `${known.text}\n\n${request()}\n\n${RULES}\n${more}\nReturn JSON only.`
@@ -55,7 +63,7 @@ const ask = async (label, more) => {
     const reply = await gate.attempt(prompt, opts)
     if (!reply.ok) return { problems: [`规划没有结果（${reply.reason}）`] }
     const draft = reply.value
-    draft.steps = (draft.steps || []).map((s) => ({ ...s, optional: s.optional ?? false }))
+    draft.steps = (draft.steps || []).map(tidy)
     if (!draft.steps.length && label !== 'Plan') return draft
     const all = [...steps, ...draft.steps]
     const problems = [
