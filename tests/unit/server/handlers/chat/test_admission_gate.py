@@ -284,6 +284,23 @@ class TestWaitOrSteer:
         ledger.admit.assert_not_awaited()
 
     @pytest.mark.asyncio
+    async def test_a_request_that_starts_a_run_waits_for_the_report_in_progress(self, ledger):
+        """A memo asked for while the agent was reporting an answer went into
+        that turn as plain words, and no memo was ever written."""
+        from src.server.handlers.chat import admission_gate as gate
+        from src.server.models.chat import ChatRequest
+
+        for asked in ({"type": "company_research", "action": "memo"}, {"type": "workflow", "name": "research-challenge"}):
+            request = ChatRequest(messages=[{"role": "user", "content": "写一份备忘录"}], additional_context=[asked])
+            assert not gate.steer_allowed(request, dispatched=False, steerable=True)
+            with patch.object(gate, "_START_POLL_S", 0.001):
+                ready, _ = await gate.wait_or_steer(
+                    _admitting("running", "running", "fresh"), "t-1", "hi", "u-1", can_steer=False, wait_running_s=1
+                )
+            assert ready is True
+        ledger.admit.assert_not_awaited()
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize(
         "messages",
         [[{"role": "user", "content": "the edited question"}], []],

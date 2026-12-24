@@ -10,6 +10,7 @@ responses (never persisted, never mark_failed).
 
 from __future__ import annotations
 
+import asyncio
 import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -122,6 +123,17 @@ def steer_allowed(
         and request.retry_of_run_id is None
         and not is_fork
         and not _names_uploaded_files(request)
+        and not starts_a_workflow(request)
+    )
+
+
+def starts_a_workflow(request: ChatRequest) -> bool:
+    """A button that starts a run (a memo, a workflow from the menu). The server
+    makes that call when a turn begins; as a steer only the button's words would
+    reach the agent, and the run would never start."""
+    return any(
+        getattr(ctx, "type", None) in ("workflow", "company_research")
+        for ctx in request.additional_context or ()
     )
 
 
@@ -191,6 +203,11 @@ def agent_steer_of(
     )
 
 
+# How long a request that starts a workflow waits for the turn in progress: the
+# agent reporting an earlier run takes seconds.
+START_WAIT_S = 60.0
+_START_POLL_S = 1.0
+
 # How many admission reads a steer may take. A steer meeting a run that
 # ended under it reads admission again, which can find the next run live.
 _STEER_ADMISSION_LAPS = 3
@@ -204,6 +221,7 @@ async def wait_or_steer(
     *,
     steer_only: bool = False,
     can_steer: bool = True,
+    wait_running_s: float = 0.0,
     platform: str | None = None,
     request_key: str | None = None,
     workspace_id: str | None = None,
@@ -238,6 +256,7 @@ async def wait_or_steer(
 
     ``can_steer=False`` (whatever ``steer_allowed`` refuses) forbids
     steering entirely: any in-flight run is a hard conflict, never a steer.
+    ``wait_running_s`` gives that run so long to end first.
     ``steer_job_id`` is the parked steer a server-posted turn carries, whose
     own row is not a copy of it. ``agent`` is a Chief of Staff hand-off:
     accepted, it stamps the run with its report-back origin and answers with
@@ -261,6 +280,11 @@ async def wait_or_steer(
 
     for _lap in range(_STEER_ADMISSION_LAPS):
         state, active_row = await manager.wait_for_admission(thread_id)
+        waited = 0.0
+        while state == "running" and not can_steer and waited < wait_running_s:
+            await asyncio.sleep(_START_POLL_S)
+            waited += _START_POLL_S
+            state, active_row = await manager.wait_for_admission(thread_id)
         # A START that committed before that read, or a steer admitted
         # before it, is visible from here on, whatever worker made it.
         await dedup_retransmit_or_raise(

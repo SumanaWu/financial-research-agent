@@ -65,6 +65,15 @@ if __name__ == "__main__":
     reload = False
     if args.reload:
         reload = True
+        try:
+            from pathlib import Path
+
+            from src.utils.content_reload import install
+
+            # The server imports nothing from scripts/.
+            install(Path.cwd(), ignored=("scripts", "tests"))
+        except ImportError as e:
+            logger.warning(f"Reloading on every file event: {e}")
 
     # Uvicorn never exposes the worker count to the app, so hand it over via
     # env: the lifespan refuses --workers>1 when the WriterGuard fence cannot

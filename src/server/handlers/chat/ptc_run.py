@@ -119,7 +119,7 @@ from src.server.services.runs.admission import (
 from src.server.services.artifacts.comments import CommentSendScope
 from src.server.services.turn_runtime import TurnRoute
 
-from .admission_gate import agent_steer_of, steer_allowed, wait_or_steer
+from .admission_gate import START_WAIT_S, agent_steer_of, starts_a_workflow, steer_allowed, wait_or_steer
 from .attachments import attach_request_files
 from .error_handling import handle_workflow_error
 from .agent_change import cancel_tool_calls_it_lacks, opens_afresh
@@ -377,6 +377,7 @@ async def astream_ptc_workflow(
                 can_steer=steer_allowed(
                     request, dispatched=dispatched, steerable=steerable
                 ),
+                wait_running_s=START_WAIT_S if starts_a_workflow(request) and not dispatched else 0.0,
                 artifact_comments=request.artifact_comments,
                 checked_computer_id=request.checked_computer_id,
             )
