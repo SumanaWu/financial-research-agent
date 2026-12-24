@@ -209,7 +209,7 @@
     return kept.concat(added.slice(0, Math.max(0, (unit.max || 14) - kept.length)))
   }
   const note = (unit, item, more = {}) => ({
-    section: unit.key, ...(item.base_id ? { base_id: item.base_id } : {}), text: textOf(item).slice(0, 200), ...more,
+    section: unit.key, ...(item.base_id ? { base_id: item.base_id } : {}), text: textOf(item).length > 400 ? textOf(item).slice(0, 400) + '…' : textOf(item), ...more,
   })
   const remove = (unit, item, reason) => unit.q.removed.push(note(unit, item, { reason }))
 

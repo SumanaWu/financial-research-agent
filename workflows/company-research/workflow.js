@@ -4,6 +4,8 @@ export const meta = { name: 'company-research', description: 'SEC point-in-time 
 // shared library's (workflows/_lib/gate.js, the global `gate`); this script
 // holds what is particular to the research: its parts, the editor who reads
 // what passed, the reviews of earlier judgments and the sealed delivery.
+// A sentence as the lists of removed content quote it.
+const brief = (text) => { const s = String(text || ''); return s.length > 400 ? `${s.slice(0, 400)}…` : s }
 const { roleOf, attempt, ask, validCitations, verify, FIXES, list, strings, STATUS } = gate
 
 // Dispatch schemas are capped at five levels of nesting (schema_max_depth), so
@@ -381,7 +383,7 @@ const editorRun = async () => {
     if (!row || row.unit.kind !== 'claims') continue
     dropRefs.add(ref)
     dropped.add(row.item)
-    editor.drop.push({ section: row.unit.key, ...(item.kind === 'conflict' ? { kind: 'conflict' } : {}), text: String(row.text || '').slice(0, 200), reason: String(item.reason || '') })
+    editor.drop.push({ section: row.unit.key, ...(item.kind === 'conflict' ? { kind: 'conflict' } : {}), text: brief(row.text || ''), reason: String(item.reason || '') })
   }
   const conflicts = new Set((edited.judgment_conflicts || []).map(c => String(c.id || '')))
   if (editorStage) {
@@ -508,7 +510,7 @@ const editorRun = async () => {
     edited, rowsOf, listing, dropped, conflicts, corrected, editorStage,
     summary: items.slice(0, n).filter((_, i) => !rejected.has(i)).map(keep),
     focus: items.slice(n).filter((_, i) => !rejected.has(n + i)).map(keep),
-    rejected: [...rejected].map(([i, reason]) => ({ section: i < n ? 'summary' : 'focus', text: String(items[i].text).slice(0, 200), reason })),
+    rejected: [...rejected].map(([i, reason]) => ({ section: i < n ? 'summary' : 'focus', text: brief(items[i].text), reason })),
   }
 }
 
@@ -562,7 +564,7 @@ for (const unit of units.filter((u) => u.kind === 'claims')) {
     if (unit.frozen && unit.frozen.has(item)) return true
     const sig = signature(item)
     if ((item.sources || []).length && (String(item.text).match(/\d/)) && seenSignatures.has(sig)) {
-      quality.removed.push({ section: unit.key, text: String(item.text).slice(0, 200), reason: '与另一句重复（相同来源和数字）' })
+      quality.removed.push({ section: unit.key, text: brief(item.text), reason: '与另一句重复（相同来源和数字）' })
       return false
     }
     seenSignatures.add(sig)
@@ -584,7 +586,7 @@ if (editorResult && editorResult.edited) {
   const conflictItems = new Set([...conflicts].map((id) => editorResult.rowsOf.get(id)).filter(Boolean).map((r) => r.item))
   judgments.candidates = judgments.candidates.filter((j) => {
     if (!conflictItems.has(j)) return true
-    quality.removed.push({ section: 'judgments', text: String(j.statement).slice(0, 200), reason: '与正文冲突，没有可用的修正' })
+    quality.removed.push({ section: 'judgments', text: brief(j.statement), reason: '与正文冲突，没有可用的修正' })
     return false
   })
   for (const review of judgments.reviews) {
