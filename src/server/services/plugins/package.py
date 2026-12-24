@@ -55,10 +55,15 @@ from ptc_agent.core.mcp_sanitize import (
     iter_arg_flag_pairs,
     looks_like_secret,
 )
+from src.server.services.plugins.workflows import (
+    WorkflowPlan,
+    collect_workflows,
+    is_workflow_file,
+)
 
 logger = logging.getLogger(__name__)
 
-_MODELED_ROOTS = ("plugin.json", "mcp.json", "skills", "agents")
+_MODELED_ROOTS = ("plugin.json", "mcp.json", "skills", "agents", "workflows")
 
 # Every copy of a mark rides in the stored manifest, which every listing reads,
 # so the copies are capped together as well as one by one: a manifest naming
@@ -191,6 +196,7 @@ class ValidatedPackage:
     # claim the package makes.
     synthesized: bool = False
     agent_plans: list[AgentPlan] = dataclass_field(default_factory=list)
+    workflow_plans: list[WorkflowPlan] = dataclass_field(default_factory=list)
 
     @property
     def name(self) -> str:
@@ -215,6 +221,7 @@ class ValidatedPackage:
 
 
 _AGENTS_READ_MARK = b"\x00read:agents/1\x00"
+_WORKFLOWS_READ_MARK = b"\x00read:workflows/1\x00"
 
 
 def _tree_hash(files: dict[str, bytes]) -> str:
@@ -231,6 +238,8 @@ def _tree_hash(files: dict[str, bytes]) -> str:
     # opens with a NUL, which no member path holds, so no file can pose as it.
     if any(is_agent_file(path) for path in files):
         digest.update(_AGENTS_READ_MARK)
+    if any(is_workflow_file(path) for path in files):
+        digest.update(_WORKFLOWS_READ_MARK)
     for path in sorted(files):
         content = files[path]
         digest.update(path.encode("utf-8"))
@@ -529,6 +538,8 @@ def validate_package(
     diagnostics.extend(skill_diags)
     agent_plans, agent_diags = collect_agents(files)
     diagnostics.extend(agent_diags)
+    workflow_plans, workflow_diags = collect_workflows(files)
+    diagnostics.extend(workflow_diags)
 
     dropped = sorted(
         {
@@ -537,7 +548,7 @@ def validate_package(
             if path.split("/", 1)[0] not in _MODELED_ROOTS
         }
     )
-    if not entry_plans and not skill_plans and not agent_plans:
+    if not entry_plans and not skill_plans and not agent_plans and not workflow_plans:
         _report_empty(tree, plugin.root, subdir, dropped, diagnostics)
     return ValidatedPackage(
         manifest=plugin.manifest,
@@ -555,6 +566,7 @@ def validate_package(
         content_hash=plugin.content_hash,
         synthesized=plugin.synthesized,
         agent_plans=agent_plans,
+        workflow_plans=workflow_plans,
     )
 
 

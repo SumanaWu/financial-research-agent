@@ -1,0 +1,52 @@
+{
+  "name": "research-challenge",
+  "purpose": "Argues against a delivered company research: the strongest counter-case to its core judgments, from the same sealed evidence, checked like the report.",
+  "use_when": "The user wants a delivered research challenged: a bear case, a devil's advocate, what would prove its judgments wrong.",
+  "avoid_when": "An ordinary question about the research (research-question); events after its cutoff.",
+  "returns": "The counter-arguments as markdown with numbered sources, and their file under the research's answers/ folder.",
+  "side_effects": "Writes only research/<id>/answers/<qid>/; the sealed report is not changed.",
+  "params": {
+    "type": "object",
+    "properties": {
+      "research": {
+        "type": "string",
+        "minLength": 8,
+        "maxLength": 80,
+        "description": "The thread id of a delivered company research in this workspace."
+      },
+      "focus": {
+        "type": "string",
+        "maxLength": 400,
+        "description": "The judgment or theme to challenge; all of the core judgments when left out."
+      }
+    },
+    "required": ["research"],
+    "additionalProperties": false
+  },
+  "permissions": ["evidence.read", "output.write"],
+  "evidence": "research",
+  "steps": [
+    {
+      "id": "case",
+      "title": "反方论证",
+      "by": "equity-analyst",
+      "goal": "对这份公司研究的核心判断提出最有力的反方理由（范围：{params.focus}；没有指定范围时，覆盖材料里的每条核心判断）。每条先说明质疑哪一条判断，再给出截止日内的反面证据、被忽略的风险或另一种同样说得通的解释，并写出出现什么情况就说明原判断错了。",
+      "deliverable": "claims",
+      "gate": "verified",
+      "max": 12,
+      "acceptance": [
+        "每条都针对研究中的具体判断，不写泛泛的风险",
+        "反面证据来自材料并带编号；没有反面证据的判断要直说，不要硬凑",
+        "不引入截止日之后的信息"
+      ]
+    },
+    {
+      "id": "out",
+      "title": "成稿",
+      "by": "action:render_claims",
+      "needs": ["case"],
+      "goal": "反方审查"
+    }
+  ],
+  "output": "out"
+}

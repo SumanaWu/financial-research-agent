@@ -1,0 +1,10 @@
+{# The company researches delivered in this workspace, rendered into the cached
+   per-thread baseline: byte-deterministic for equal inputs. None renders
+   nothing. #}
+{% if content %}
+<researches>
+Company researches delivered in this workspace. Each is sealed at its cutoff: read and cite its files, never change them. Ask about one with RunWorkflow research-question, or write a memo with research-memo, passing its id as the param "research".
+
+{{ content }}
+</researches>
+{% endif %}

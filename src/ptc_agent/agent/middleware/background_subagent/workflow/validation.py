@@ -57,6 +57,10 @@ _MAX_REASON_CHARS = 400
 _REASON_ELISION = " …[clipped]… "
 
 
+#: The longest a script may hold a dispatch back (a retry after a rate limit).
+MAX_DELAY_S = 60
+
+
 class DispatchValidationError(Exception):
     """A workflow dispatch violates the server-side contract."""
 
@@ -106,6 +110,9 @@ def validate_dispatch(
                 f"opts.timeout must be a number of seconds between 10 and child_timeout ({caps.child_timeout})"
             )
         timeout = float(timeout)
+    delay = opts.get("delay") or 0
+    if isinstance(delay, bool) or not isinstance(delay, (int, float)) or not 0 <= delay <= MAX_DELAY_S:
+        raise DispatchValidationError(f"opts.delay must be a number of seconds up to {MAX_DELAY_S}")
     closed = opts.get("closed")
     if closed is not None and not isinstance(closed, bool):
         raise DispatchValidationError("opts.closed must be true or false")
@@ -121,6 +128,7 @@ def validate_dispatch(
         "schema": schema,
         "timeout": timeout,
         "closed": bool(closed),
+        "delay": float(delay),
     }
 
 

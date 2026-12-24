@@ -12,5 +12,12 @@
       }
     },
     "additionalProperties": false
-  }
+  },
+  "permissions": [
+    "research.produce",
+    "evidence.read",
+    "output.write"
+  ],
+  "where": "research",
+  "takes_messages": true
 }

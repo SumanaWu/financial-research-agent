@@ -91,9 +91,19 @@ from ptc_agent.agent.filesystem_routes import (
     resolve_identity_gates,
     subagent_backend,
 )
+from ptc_agent.agent.backends.sealed import SealedResearchView
 from ptc_agent.agent.capabilities import format_capability_summary
+from ptc_agent.agent.middleware.background_subagent.board import Board
+from ptc_agent.agent.middleware.background_subagent.teammate import (
+    TeammateDesk,
+    create_board_tool,
+    give_team_tools,
+)
 from ptc_agent.agent.middleware.background_subagent.workflow.prebuilt import (
     get_prebuilt_workflows,
+)
+from ptc_agent.agent.middleware.background_subagent.workflow.registry import (
+    WorkflowCatalog,
 )
 from ptc_agent.agent.middleware.image_capture import ImageCaptureMiddleware
 from ptc_agent.agent.middleware.system_prompt_caching import SystemPromptCacheMiddleware
@@ -291,6 +301,8 @@ class PTCAgent:
         disable_subagents: bool = False,
         research_only: bool = False,
         research_scope: dict[str, Any] | None = None,
+        research_desk: Any | None = None,
+        workflow_catalog: Any | None = None,
         direct_mcp: DirectToolSet | None = None,
         order_ledger: OrderLedger | None = None,
         turn_context: TurnContext | None = None,
@@ -527,8 +539,10 @@ class PTCAgent:
         # it's the plain sandbox backend. Tools see a uniform rich-method
         # surface either way.
         agent_md = agent_md_for(role)
+        # The agents' own writes never land in a sealed research; the program
+        # that seals one writes over ``filesystem_backend`` itself.
         read_file, write_file, edit_file = create_filesystem_tools(
-            filesystem_backend,
+            SealedResearchView(filesystem_backend),
             operation_callback=operation_callback,
             record_creators=True,
             agent_md=agent_md,
@@ -552,7 +566,7 @@ class PTCAgent:
             if subagent_files is filesystem_backend
             else [
                 *create_filesystem_tools(
-                    subagent_files,
+                    SealedResearchView(subagent_files),
                     operation_callback=operation_callback,
                     record_creators=True,
                     agent_md=agent_md,
@@ -760,6 +774,34 @@ class PTCAgent:
         direct_tools = list(direct_mcp.tools) if direct_mcp is not None else []
         main_only_middleware.extend(direct_tool_middleware(direct_mcp, order_ledger))
 
+        # One board per thread, shared by the main agent, its subagents and
+        # every workflow run; the desk routes questions between subagents.
+        # Its dispatcher exists once they are compiled (``bind`` below).
+        async def _board_file(path: str) -> str | None:
+            return await filesystem_backend.aread_text(path)
+
+        board = Board(
+            thread_id=thread_id or "",
+            user_id=user_id,
+            store=store,
+            read_file=_board_file,
+            write_file=filesystem_backend.awrite_text,
+            export_path=f"{WorkspaceLayout.THREADS_DIR}/{short_thread_id}/board.md" if short_thread_id else None,
+        )
+        team_desk = TeammateDesk(board)
+        catalog = workflow_catalog or WorkflowCatalog(
+            prebuilt=get_prebuilt_workflows(), store=store, user_id=user_id
+        )
+        if research_desk is not None:
+            research_desk.bind(backend)
+            if research_scope is not None and not research_only and thread_id:
+                from ptc_agent.agent.middleware.research_seal import (
+                    ResearchSealMiddleware,
+                )
+
+                main_only_middleware.append(ResearchSealMiddleware(research_desk.seal, thread_id))
+        main_only_tools: list[Any] = []
+
         # Recursion gate: no subagents compiled, none advertised in the
         # prompt ("No sub-agents configured."), no Task tool below.
         subagents: list[dict[str, Any]] = []
@@ -793,6 +835,10 @@ class PTCAgent:
                 scratchpad=scratchpad.folder if scratchpad is not None else None,
             )
             subagents.extend(additional_subagents or [])
+            # Those that do open work can read and post the thread's board and
+            # ask each other; a closed role, and a research being produced, not.
+            if not research_only:
+                give_team_tools(subagents, team_desk)
             if research_only:
                 for spec in subagents:
                     if "tools" in spec:
@@ -810,12 +856,14 @@ class PTCAgent:
         main_only_middleware.append(background_middleware)
         if not disable_subagents:
             shared_tools.extend(background_middleware.tools)
+            if not research_only:
+                main_only_tools.append(create_board_tool(team_desk))
 
         ask_user_middleware = AskUserMiddleware()
         main_only_middleware.append(ask_user_middleware)
         shared_tools.extend(ask_user_middleware.tools)
 
-        tools: list[Any] = [execute_code_tool, bash_tool, *shared_tools]
+        tools: list[Any] = [execute_code_tool, bash_tool, *shared_tools, *main_only_tools]
 
         def tools_on(target: ComputerTarget) -> dict[str, Any]:
             """The machine tools over another computer's session. Each command
@@ -872,7 +920,13 @@ class PTCAgent:
             tool_summary = self._get_tool_summary(mcp_registry)
         subagent_summary = format_capability_summary(
             subagents,
-            get_prebuilt_workflows().cards(),
+            [
+                card
+                for card in get_prebuilt_workflows().cards()
+                # What only a research thread can run is offered there; another
+                # thread starts one with StartCompanyResearch.
+                if card.where != "research" or research_scope is not None
+            ],
             workflows_enabled=bool(gates.workflow_tool),
         )
 
@@ -1040,7 +1094,7 @@ class PTCAgent:
                 PatchToolCallsMiddleware(),
                 # Innermost: carries the turn's rows in the shape this model
                 # accepts and pins the tail breakpoint on the last block.
-# A closed-book workflow dispatch reaches the model with no tools,
+                # A closed-book workflow dispatch reaches the model with no tools,
                 # whatever the wrappers above bound, and without the runtime
                 # rows (its start time), which sat ahead of the shared brief and
                 # broke the prefix cache: outside the carrier, which folds those
@@ -1165,12 +1219,16 @@ class PTCAgent:
             from ptc_agent.agent.middleware.background_subagent.workflow import (
                 create_run_workflow_tool,
             )
+            from ptc_agent.agent.middleware.background_subagent.workflow.save import (
+                create_save_workflow_tool,
+            )
 
             subagent_dispatcher = SubagentDispatcher(
                 background_middleware,
                 subagent_task_middleware.subagent_graphs,
                 thread_id or "",
             )
+            team_desk.bind(subagent_dispatcher)
             run_workflow_tool = create_run_workflow_tool(
                 dispatcher=subagent_dispatcher,
                 backend=filesystem_backend,
@@ -1179,10 +1237,19 @@ class PTCAgent:
                 store=store,
                 user_id=user_id,
                 prebuilt_workflows=get_prebuilt_workflows(),
-                research_scope=research_scope if research_only else None,
+                research_scope=research_scope,
+                research_access=research_desk.open if research_desk is not None else None,
+                research_seal=research_desk.seal if research_desk is not None else None,
+                catalog=catalog,
+                board=board,
             )
             tools.append(run_workflow_tool)
-            if research_only and research_scope is not None:
+            if store is not None and user_id and not research_only:
+                tools.append(create_save_workflow_tool(
+                    store=store, user_id=user_id, catalog=catalog, roles=subagent_dispatcher.subagent_types,
+                    backend=filesystem_backend, short_thread_id=short_thread_id,
+                ))
+            if research_scope is not None:
                 from ptc_agent.agent.middleware.research_launch import (
                     ResearchLaunchMiddleware,
                 )
@@ -1194,6 +1261,13 @@ class PTCAgent:
                     memo=research_scope.get("memo"),
                     delivery_message=research_scope.get("delivery_message"),
                 )
+
+        # A whole company research, started from an ordinary conversation as a
+        # thread of its own. The Chief of Staff hands one to a workspace instead.
+        if role != "chief_of_staff" and research_desk is not None and not disable_subagents and not research_only:
+            from src.tools.secretary.start_research import start_company_research
+
+            tools.append(start_company_research)
 
         # The chart-layer tool, main agent only: appended after the subagent
         # snapshot above, which the default general-purpose subagent is built

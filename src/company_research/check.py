@@ -22,21 +22,24 @@ import re
 from itertools import combinations, permutations
 from pathlib import Path
 
-from .core import ANALYSIS_SECTIONS, DURATION_METRICS, OPTIONAL_SECTIONS
+from .core import ANALYSIS_SECTIONS, CURRENCY_NAMES, DURATION_METRICS, OPTIONAL_SECTIONS, money_unit
 
 REL_TOLERANCE = 0.005
 MAX_VALUES = 24  # cited values per claim considered for ratios and changes
 
-# Chinese amounts and ratios as the analysts write them.
+# Chinese amounts and ratios as the analysts write them, in any currency a
+# research can report in.
+_CURRENCY = "(?:" + "|".join(sorted(map(re.escape, set(CURRENCY_NAMES.values()) | {"元"}), key=len, reverse=True)) + ")"
 _CN_NUMBER = re.compile(
-    r"(?P<sign>[-−负])?\s*(?P<num>\d[\d,，]*(?:\.\d+)?)\s*(?P<unit>万亿美元|万亿|亿美元|亿|百万美元|万美元|美元|%|％|个百分点|倍|x|X)"
+    r"(?P<sign>[-−负])?\s*(?P<num>\d[\d,，]*(?:\.\d+)?)\s*(?P<unit>(?P<scale>万亿|亿)" + _CURRENCY + r"?|(?P<scale2>百万|万)?" + _CURRENCY
+    + r"|%|％|个百分点|倍|x|X)"
 )
 # English amounts inside evidence paragraphs: "$94.9 billion", "12%".
 _EN_NUMBER = re.compile(
     r"\(?\$?\s*(?P<num>\d[\d,]*(?:\.\d+)?)\s*(?P<unit>trillion|billion|million|%|percent)?",
     re.IGNORECASE,
 )
-_CN_SCALE = {"万亿美元": 1e12, "万亿": 1e12, "亿美元": 1e8, "亿": 1e8, "百万美元": 1e6, "万美元": 1e4, "美元": 1.0}
+_CN_SCALE = {"万亿": 1e12, "亿": 1e8, "百万": 1e6, "万": 1e4, None: 1.0}
 _EN_SCALE = {"trillion": 1e12, "billion": 1e9, "million": 1e6}
 
 
@@ -64,12 +67,12 @@ def text_numbers(text: str) -> list[dict]:
         unit = match.group("unit")
         prefix = text[max(0, match.start() - 8):match.start()].rstrip()
         negative = bool(match.group("sign")) or bool(re.search(r"(?:下降|下滑|减少|降低|回落|亏损)(?:约|了|达)?$", prefix))
-        if unit in _CN_SCALE:
-            kind, scale = "amount", _CN_SCALE[unit]
-        elif unit in ("%", "％", "个百分点"):
+        if unit in ("%", "％", "个百分点"):
             kind, scale = "ratio", 0.01
-        else:
+        elif unit in ("倍", "x", "X"):
             kind, scale = "multiple", 1.0
+        else:
+            kind, scale = "amount", _CN_SCALE[match.group("scale") or match.group("scale2")]
         found.append(
             {
                 "text": match.group(0).strip(),
@@ -273,12 +276,13 @@ def fact_aliases(observations, metrics, quarters) -> dict[str, dict]:
     return {k: v for k, v in out.items() if k not in clash}
 
 
-def format_figure(entry) -> str:
-    """How a placeholder reads in the sentence: 亿美元 or a percentage."""
+def format_figure(entry, currency: str | None = None) -> str:
+    """How a placeholder reads in the sentence: an amount in 亿 of the
+    research's reporting currency, or a percentage."""
     value = entry["value"]
     if entry.get("ratio"):
         return f"{value * 100:.1f}%"
-    return f"{value / 1e8:,.2f} 亿美元"
+    return f"{value / 1e8:,.2f} {money_unit(currency)}"
 
 
 def expand_claims(refs: "References", claims) -> tuple[list, list[dict]]:
@@ -310,7 +314,7 @@ def expand_claims(refs: "References", claims) -> tuple[list, list[dict]]:
                     return match.group(0)
                 resolved.extend(alias["sources"])
                 expanded.append(match.group(1))
-                return format_figure(alias)
+                return format_figure(alias, getattr(refs, "currency", None))
 
             new = _PLACEHOLDER.sub(figure, text)
             if new != text:
@@ -338,6 +342,7 @@ class References:
         self.peers = _load(root, "peers.json") or {}
         self.sources = _load(root, "sources.json", []) or []
         self.anomalies = _load(root, "anomalies.json", []) or []
+        self.currency = next((o.get("unit") for o in self.observations if o.get("unit")), "USD")
         self.period_of: dict[str, str] = {}
         self.reported_flows = {}
         self.values: dict[str, list[float]] = {}

@@ -62,9 +62,9 @@ def test_the_memo_outline_is_the_same_in_the_program_and_the_workflow():
     script = _script("research-memo")
     js = re.findall(r"\['(\w+)', '([^']+)', '([^']+)'\]", script[script.index("const SECTIONS"):])
     assert tuple(js) == memo.SECTIONS
-    acceptance = next(line for line in script.splitlines() if "- 验收：" in line and "四节必须有" in line)
+    acceptance = next(line for line in script.splitlines() if "acceptance:" in line and "四节必须有" in line)
     for key in memo.REQUIRED:
-        assert key in acceptance.split("- 验收：", 1)[1].split("\\n", 1)[0]
+        assert key in acceptance
 
 
 @pytest.mark.parametrize("name", NAMES)
@@ -75,8 +75,11 @@ def test_a_workflows_card_script_and_skill_name_the_same_params(name):
     params = set((card.get("params") or {}).get("properties") or {})
     script = _script(name)
     assert re.search(rf"name: '{re.escape(name)}'", script), f"{name}: meta.name differs from its folder"
-    assert set(re.findall(r"\bargs\.(\w+)", script)) == params
-    skill = SKILL.read_text(encoding="utf-8")
+    # `research` names another thread's delivered research; the host reads it.
+    assert set(re.findall(r"\bargs\.(\w+)", script)) == params - {"research"}
+    # The open ones are taught with RunWorkflow itself, a research's own with it.
+    guide = ROOT / "plugins/finworkbench_service/skills/run-workflow/SKILL.md"
+    skill = SKILL.read_text(encoding="utf-8") + guide.read_text(encoding="utf-8")
     assert name in skill, f"the skill never names {name}"
     for param in params:
         assert f'"{param}"' in skill, f"the skill never names {name}'s param {param}"
@@ -90,9 +93,9 @@ def test_every_agent_type_a_workflow_dispatches_is_registered(name):
     script = _script(name)
     used = set(re.findall(r"(?:agentType: |roleOf\()'([\w-]+)'", script))
     # Every stand-in a workflow names must be a real role too.
-    fallback = re.search(r"^const FALLBACK = (\{.*\})$", script, re.M)
-    if fallback:
-        used |= set(re.findall(r"'([\w-]+)'", fallback.group(1)))
+    library = (WORKFLOWS / "_lib" / "gate.js").read_text(encoding="utf-8")
+    roles = library[library.index("const roles = {"): library.index("\n  }\n", library.index("const roles = {"))]
+    used |= set(re.findall(r"'([\w-]+)'", re.sub(r"//.*", "", roles)))
     assert used, name
     assert used <= set(BUILTIN_SUBAGENTS), used - set(BUILTIN_SUBAGENTS)
     assert used <= set(SUBAGENT_CARDS), used - set(SUBAGENT_CARDS)
@@ -102,6 +105,18 @@ def test_every_agent_type_a_workflow_dispatches_is_registered(name):
 def test_every_dispatch_carries_a_task_note(name):
     """Goal, deliverable and acceptance on every task the workflow writes."""
     script = _script(name)
-    assert "## 任务单" in script
-    for field in ("目标", "交付", "验收"):
-        assert f"- {field}：" in script, f"{name}: the task note has no {field}"
+    library = (WORKFLOWS / "_lib" / "gate.js").read_text(encoding="utf-8")
+    # Steps run through plan.run get their note from the library.
+    assert "gate.taskNote({" in script or "plan.run(" in script, f"{name}: no task note"
+    assert "gate.taskNote({" in (WORKFLOWS / "_lib" / "plan.js").read_text(encoding="utf-8")
+    note = library[library.index("const taskNote"): library.index("// --- shapes")]
+    for field in ("目标", "输入", "范围", "交付", "验收"):
+        assert f"- {field}：" in note
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_no_script_copies_the_shared_library(name):
+    """The check, receipt and revision code has one home (Phase 7, F6)."""
+    script = _script(name)
+    for helper in ("receiptOf", "applyFixes", "withFixes", "mergeFixes", "roleOf", "twice", "remarkOnly"):
+        assert not re.search(rf"^const {helper} = |^function {helper}\b", script, re.M), f"{name} defines its own {helper}"

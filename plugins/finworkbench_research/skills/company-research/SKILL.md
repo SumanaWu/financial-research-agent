@@ -17,6 +17,8 @@ description: Standardized US company research at a historical cutoff, with SEC e
 
 **Existing memo:** use the requested format to convert the verified edition without drafting again. Set `"rewrite": true` only when the user asks for a new draft. On a conversion, report the returned path without claiming a new review.
 
+**From another conversation:** both workflows also run outside a research thread: add `"research": "<thread id of the delivered research>"` to their `params` (the research list in your context gives the ids).
+
 **Investment memo:** the result card's menu asks for one, and the server starts the `research-memo` workflow itself (`params: {"format": "docx"|"pdf"}`); say it is being written and end your turn. If the user asks for a memo in words, run RunWorkflow with `workflow: "research-memo"` and that format (Word unless they say PDF), then end your turn. When it reports back, tell the user the file (`file`, under the research folder), its sections, how many figures the program matched (`numbers`), whether the verifier checked it (`checked`), and any sentences removed as unverified. Do not write or edit a memo yourself, and do not add figures to it.
 
 **Narrative correction the user asks for:** edit analysis.json (claims are `{text, sources}`; every source must be an observation source_id, a filing accession or an evidence paragraph ID), then run `python -m company_research.cli render --root ROOT` and `python -m company_research.cli seal --root ROOT`. Never rebuild or edit the workbook, raw/ or evidence/.

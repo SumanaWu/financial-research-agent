@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
+import re
 import time
-from collections.abc import Coroutine
+from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass, field
 from typing import Any
 
 import structlog
 
+from ptc_agent.agent.capabilities import RESEARCH_PRODUCE, CapabilityCard, card_from_data
+from ptc_agent.agent.middleware.background_subagent.board import Board
 from ptc_agent.agent.middleware.background_subagent.dispatch import SubagentDispatcher
 from ptc_agent.core.paths import WorkspaceLayout
 from ptc_agent.core.project_context import ProjectContext, set_project
@@ -22,6 +26,8 @@ from ptc_agent.agent.middleware.background_subagent.registry import (
     BackgroundTaskRegistry,
 )
 from ptc_agent.agent.middleware.background_subagent.tools import extract_result_content
+from ptc_agent.agent.middleware.background_subagent.workflow.actions import ACTIONS
+from ptc_agent.agent.middleware.background_subagent.workflow.declarative import plan_of_script
 from ptc_agent.agent.middleware.background_subagent.workflow.emitter import (
     WORKFLOW_CHILD_STATUSES,
     WorkflowChildStatus,
@@ -31,12 +37,14 @@ from ptc_agent.agent.middleware.background_subagent.workflow.emitter import (
 )
 from ptc_agent.agent.middleware.background_subagent.workflow.engine import (
     WorkflowHostError,
+    WorkflowInputNeeded,
     WorkflowUsageError,
     WorkflowLimits,
     WorkflowMeta,
     WorkflowOutcome,
     run_workflow_script,
 )
+from ptc_agent.agent.middleware.background_subagent.workflow.registry import params_problem
 from ptc_agent.agent.middleware.background_subagent.workflow.ui_snapshot import (
     persist_task_result,
 )
@@ -49,6 +57,7 @@ from ptc_agent.agent.middleware.background_subagent.workflow.validation import (
 )
 from src.config.models import WorkflowOrchestrationConfig
 from src.server.utils.error_sanitization import sanitize_error_text
+from src.utils.host_clock import host_clock
 
 logger = structlog.get_logger(__name__)
 
@@ -60,16 +69,37 @@ _RECORD_ERROR_BYTES = 4000
 # reads its usage. Generous for an already-cancelled task, and the cost of
 # overrunning it is a token count, never a stuck run.
 _CANCEL_SETTLE_TIMEOUT = 5.0
+# After the computer wakes, how long a child gets to show that its model call
+# survived before it is given up and sent again.
+WAKE_GRACE_S = 20.0
+# Tools a child may have used and still be sent again from the start: running
+# them twice changes nothing.
+REPEATABLE_TOOLS = frozenset({
+    "Read", "Glob", "Grep", "read_file", "glob", "grep", "ls",
+    "WebSearch", "WebFetch", "web_search", "web_fetch",
+})
+# Why a dispatch gave no value, as ``agentResult()`` tells the script.
+_RATE_LIMITED = re.compile(r"\b429\b|rate.?limit|too many requests|quota", re.IGNORECASE)
+_PROVIDER = re.compile(
+    r"\b5\d\d\b|connection|stream|overloaded|server error|service unavailable|timed? ?out|APIError|incomplete chunk",
+    re.IGNORECASE,
+)
 # Dispatches a shipped workflow's ordinary calls leave for its essential ones:
 # two editor attempts and two attempts of the check after it.
 BUILTIN_RESERVE = 4
 # The least JavaScript budget a shipped workflow runs with (see _cpu_budget).
 BUILTIN_CPU_BUDGET_S = 300.0
+# How deep ``workflow()`` goes: a run's script may call one, which may not.
+MAX_NESTING = 1
 
 
 # The configurable key a closed-book dispatch carries; read by
 # ``ptc_agent.agent.middleware.closed_book.ClosedBookMiddleware``.
 from ptc_agent.agent.middleware.closed_book import CLOSED_BOOK_KEY  # noqa: E402
+
+
+#: Research steps that rewrite the sealed manifest; the kept copy follows them.
+RESEALING_ACTIONS = frozenset({"finalize", "memo", "convert_memo"})
 
 
 def run_dir(short_thread_id: str, run_task_id: str) -> str:
@@ -106,8 +136,46 @@ class WorkflowRunSpec:
     # only inherits the context that existed when it was created.
     project: ProjectContext | None = None
     # A company-research thread's server-held scope (spec, SEC identity, base
-    # version). Only then, and only for a shipped script, does research() run.
+    # version): what its shipped pipeline produces a research from.
     research_scope: dict[str, Any] | None = None
+    # The workflow's card. None: the shipped one of this name, or what the
+    # script's own meta declares.
+    card: CapabilityCard | None = None
+    # ``(thread_id) -> scope`` for a delivered research of this workspace,
+    # checked by the server; raises ``ValueError`` with the reason it cannot
+    # be read. None where nothing can be resolved.
+    research_access: Callable[[str], Awaitable[dict[str, Any]]] | None = None
+    # Copies what the program sealed, so a later change can be put back
+    # (``services/research_seal.ResearchSeal``).
+    research_seal: Any = None
+    # ``(name) -> WorkflowEntry | None`` and every entry's card, for
+    # ``workflow()`` and the planner.
+    catalog: Any = None
+    # The thread's collaboration board; one of its own when not given.
+    board: Board | None = None
+    # An earlier run of this thread whose finished steps are reused, and the
+    # user's answers to what it asked, by question key.
+    resume_from: str | None = None
+    answers: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, kw_only=True)
+class RunFrame:
+    """The script being run: the run's own, or one it called as a step.
+
+    What a script may do is its own card's, never its caller's; the dispatch
+    cap, the concurrency limit, the board and the ledger are the run's.
+    """
+
+    name: str
+    source: str
+    card: CapabilityCard
+    args: Any = None
+    depth: int = 0
+    # Keeps the last dispatches for the steps marked essential.
+    reserves: bool = False
+    # Reviewed JavaScript: shipped, or steps a plan compiled to.
+    trusted: bool = False
 
 
 class WorkflowRunError(RuntimeError):
@@ -168,6 +236,12 @@ def run_ledger(children: list[dict[str, Any]], *, run_id: str, workflow: str, st
         add(by_phase.setdefault(str(row.get("phase") or "—"), {}), row)
     totals["cache_rate"] = round(totals["cached_tokens"] / totals["input_tokens"], 4) if totals["input_tokens"] else None
     totals["tools"] = sum(int(row.get("tools") or 0) for row in children)
+    reasons: dict[str, int] = {}
+    for row in children:
+        reason = row.get("reason") or (row.get("status") if row.get("status") != "ok" else None)
+        if reason:
+            reasons[str(reason)] = reasons.get(str(reason), 0) + 1
+    totals["failures"] = reasons
     return {
         "run_id": run_id,
         "workflow": workflow,
@@ -215,6 +289,37 @@ def critical_path(children: list[dict[str, Any]], *, slack: float = 0.5) -> dict
     }
 
 
+class _NestedHost:
+    """The host of a workflow run as a step: the run's own dispatches, board
+    and ledger, under the called workflow's permissions."""
+
+    def __init__(self, driver: WorkflowDriver, frame: RunFrame) -> None:
+        self._driver = driver
+        self._inner = frame
+
+    async def agent(self, prompt: str, opts: dict[str, Any]) -> Any:
+        return (await self._driver._agent(self._inner, prompt, opts, retry=True))["value"]
+
+    async def agent_result(self, prompt: str, opts: dict[str, Any]) -> dict[str, Any]:
+        return await self._driver.agent_result_of(self._inner, prompt, opts)
+
+    async def research(self, action: str, opts: dict[str, Any]) -> Any:
+        return await self._driver.research_step(self._inner, action, opts)
+
+    async def call(self, name: str, opts: dict[str, Any]) -> Any:
+        return await self._driver.host_call(self._inner, name, opts)
+
+    def phase(self, title: str) -> None:
+        self._driver.phase(f"{self._inner.name} › {title}")
+
+    def log(self, message: str) -> None:
+        self._driver.log(message)
+
+
+class _CutOffBySleep(asyncio.TimeoutError):
+    """A child whose model call did not survive the computer's sleep."""
+
+
 @dataclass(kw_only=True)
 class _ChildRun:
     """One dispatched child, from admission to record.
@@ -241,6 +346,8 @@ class _ChildRun:
     truncated: bool = False
     tokens_used: int = 0
     began_at: float = 0.0
+    # Why it gave no value (``failure_reason``); None when it did.
+    reason: str | None = None
 
     @property
     def duration_s(self) -> float:
@@ -265,6 +372,7 @@ class _ChildRun:
             "result": self.content,
             "result_json": self.parsed,
             "schema_valid": self.schema_valid,
+            "reason": self.reason,
             "error": error,
             "truncated": self.truncated,
             "full_result_ref": {"task_id": task_id} if task_id else None,
@@ -272,6 +380,15 @@ class _ChildRun:
             "ended_at": self.ended_at,
             "duration_s": self.duration_s,
         }
+
+
+def _value(child: _ChildRun) -> dict[str, Any]:
+    return {"ok": True, "value": child.content if child.schema_valid is None else child.parsed}
+
+
+def _no_value(reason: str, detail: str | None) -> dict[str, Any]:
+    text = sanitize_error_text(detail or "")
+    return {"ok": False, "value": None, "reason": reason, "detail": truncate_to_bytes(text, 1000)[0]}
 
 
 def _stop_targets_this_run() -> bool:
@@ -300,6 +417,18 @@ def _child_status(task: BackgroundTask | None) -> WorkflowChildStatus:
     return status if status in WORKFLOW_CHILD_STATUSES else "error"
 
 
+def failure_reason(status: str, error: str | None) -> str | None:
+    """A child's status and error as one of the reasons a script can act on."""
+    if status == "ok":
+        return None
+    if status in ("timeout", "invalid_schema", "cancelled"):
+        return status
+    text = error or ""
+    if _RATE_LIMITED.search(text):
+        return "rate_limited"
+    return "provider_error" if _PROVIDER.search(text) else "error"
+
+
 class WorkflowDriver:
     """Run one workflow and implement its server-side host operations."""
 
@@ -316,6 +445,8 @@ class WorkflowDriver:
         )
         self._sem: asyncio.Semaphore | None = None
         self._dispatched = 0
+        # Children sent again because the computer slept.
+        self._resent = 0
         self._child_seq = 0
         self._tokens_spent = 0
         # Per-child usage already folded into the total, keyed by child task id.
@@ -337,6 +468,37 @@ class WorkflowDriver:
         self._stopping = False
         self._progress: Any = None
         self._cpu_s: float | None = None
+        self.board = spec.board or Board(thread_id=spec.thread_id)
+        self._root = self._frame(spec.meta.name, spec.source, spec.script, spec.card or self._own_card(), spec.script_args)
+        # Whether this run produces the thread's research itself (not a
+        # follow-up, a memo or anything else run beside it).
+        self._produces = spec.research_scope is not None and spec.source == "builtin" and self._root.card.allows(RESEARCH_PRODUCE)
+        # What the run asks the user before it can go on (``askUser``).
+        self._question: dict[str, Any] | None = None
+        # Finished steps of the run being resumed, by dispatch key.
+        self._finished: dict[str, list[dict[str, Any]]] = {}
+        self._reused = 0
+        self._nested: list[dict[str, Any]] = []
+        self._scopes: dict[str, dict[str, Any]] = {}
+
+    def _own_card(self) -> CapabilityCard:
+        meta = self.spec.meta
+        if self.spec.source == "builtin":
+            from ptc_agent.agent.middleware.background_subagent.workflow.prebuilt import get_prebuilt_workflows
+
+            card = get_prebuilt_workflows().card(meta.name)
+            if card is not None:
+                return card
+        return card_from_data(meta.name, meta.card, description=meta.description)
+
+    @staticmethod
+    def _frame(name: str, source: str, script: str, card: CapabilityCard, args: Any, depth: int = 0) -> RunFrame:
+        shipped = source == "builtin"
+        return RunFrame(
+            name=name, source=source, card=card, args=args, depth=depth,
+            reserves=shipped or "gate." in script or "plan.run(" in script,
+            trusted=shipped or plan_of_script(script) is not None,
+        )
 
     async def run(self, _request: Any = None) -> str:
         """Drive the run to a terminal state.
@@ -359,6 +521,8 @@ class WorkflowDriver:
                 description=self.spec.meta.description,
                 source=self.spec.source,
             )
+            if self.spec.resume_from:
+                self._finished = await self._finished_steps(self.spec.resume_from)
             async with asyncio.timeout(caps.run_timeout):
                 outcome = await run_workflow_script(
                     self.spec.script,
@@ -428,6 +592,17 @@ class WorkflowDriver:
         return error
 
     async def _finish_outcome(self, outcome: WorkflowOutcome) -> _Terminal:
+        if self._question is not None and outcome.status != "completed":
+            # Not a failure: the run waits for the user without holding
+            # anything, and goes on from its finished steps once answered.
+            await self._cancel_children(reason="the run is waiting for the user")
+            outcome = WorkflowOutcome(status="completed", result={
+                "status": "needs_input", **self._question,
+                "how_to_continue": (
+                    f"Ask the user this question. Then call RunWorkflow(resume_from=\"{self.wf_task_id}\", "
+                    f"answers={{\"{self._question['key']}\": <the answer>}}): finished steps are not run again."
+                ),
+            }, cpu_s=outcome.cpu_s)
         if outcome.status != "completed":
             await self._write_json(
                 "error.json",
@@ -522,8 +697,8 @@ class WorkflowDriver:
         self._emitter.log(message)
 
     def _research_progress(self) -> Any:
-        """The research folder's progress file, for a shipped research run only."""
-        if self.spec.research_scope is None or self.spec.source != "builtin":
+        """The research folder's progress file, for the run that produces it only."""
+        if not self._produces:
             return None
         if getattr(self, "_progress", None) is None:
             from ptc_agent.agent.middleware.background_subagent.workflow.research_host import (
@@ -537,7 +712,7 @@ class WorkflowDriver:
 
     async def _research_activity(self):
         progress = getattr(self, "_progress", None)
-        if not progress or self.spec.meta.name != "company-research":
+        if not progress:
             return
         progress.state["activity"] = {
             "roles": sorted({r["subagent_type"] for r in self._inflight.values()}),
@@ -549,16 +724,201 @@ class WorkflowDriver:
         """Compact per-dispatch timing for the quality record."""
         origin = self._started_at or 0.0
         rows = [{
-            "seq": r.get("seq"), "label": r.get("label"), "agent_type": r.get("agent_type"), "status": r.get("status"),
+            "seq": r.get("seq"), "label": r.get("label"), "agent_type": r.get("agent_type"), "status": r.get("status"), "reason": r.get("reason"),
             "start_s": round((r.get("started_at") or origin) - origin, 1), "queued_s": r.get("queued_s") or 0.0,
             "duration_s": r.get("duration_s"), "calls": r.get("calls"), "tools": r.get("tools"),
             "input_tokens": r.get("input_tokens"), "cached_tokens": r.get("cached_tokens"), "output_tokens": r.get("output_tokens"),
             "cost_usd": r.get("cost_usd"),
         } for r in sorted(self._ledger, key=lambda r: r.get("seq") or 0)]
-        return {"children": rows, "critical_path": critical_path(self._ledger)}
+        return {"children": rows, "reused": self._reused, "critical_path": critical_path(self._ledger), "suspended_s": self._suspended_s(), "resent": self._resent}
+
+    def _suspended_s(self) -> float:
+        """Seconds of the run the computer was asleep."""
+        return round(host_clock.suspended_since(self._started_at), 1) if self._started_at else 0.0
+
+    # --- what a script asks the host for ----------------------------------
+
+    def reads_research(self, frame: RunFrame, opts: dict[str, Any]) -> bool:
+        """Whether an action's evidence is a company research, not the board."""
+        return bool(self._named_research(frame, opts)) or self.spec.research_scope is not None
+
+    @staticmethod
+    def _named_research(frame: RunFrame, opts: dict[str, Any]) -> str | None:
+        named = opts.get("research") or (frame.args.get("research") if isinstance(frame.args, dict) else None)
+        return str(named).strip().removeprefix("research/").strip("/") if named else None
+
+    async def _target(self, frame: RunFrame, opts: dict[str, Any]) -> tuple[str, dict[str, Any] | None]:
+        """The research an action works on: ``(thread id, scope)``."""
+        named = self._named_research(frame, opts)
+        if not named or named == self.spec.thread_id:
+            return self.spec.thread_id, self.spec.research_scope
+        if named not in self._scopes:
+            if self.spec.research_access is None:
+                raise WorkflowUsageError("No delivered research can be read from this thread")
+            try:
+                self._scopes[named] = await self.spec.research_access(named)
+            except ValueError as error:
+                raise WorkflowUsageError(str(error)) from error
+        # Another thread's research is read, never produced from here.
+        return named, self._scopes[named]
 
     async def research(self, action: str, opts: dict[str, Any]) -> Any:
         """Run one fixed company-research program step in the sandbox."""
+        return await self.research_step(self._root, action, opts)
+
+    async def call(self, name: str, opts: dict[str, Any]) -> Any:
+        """The operations behind ``act``, ``workflow``, ``inbox`` and ``askUser``."""
+        return await self.host_call(self._root, name, opts)
+
+    async def host_call(self, frame: RunFrame, name: str, opts: dict[str, Any]) -> Any:
+        if name == "workflow":
+            return await self._call_workflow(frame, str(opts.get("name") or ""), opts.get("params"))
+        if name == "inbox":
+            return await self._read_inbox() if frame.depth == 0 else []
+        if name == "ask_user":
+            return self._ask_user(opts)
+        action = ACTIONS.get(name)
+        if action is None:
+            raise WorkflowUsageError(f"act('{name}') is not an action (available: {', '.join(ACTIONS)})")
+        return await action(self, frame, opts)
+
+    async def workflow_cards(self) -> list[CapabilityCard]:
+        """The workflows this run can call as a step."""
+        cards = await self.spec.catalog.cards() if self.spec.catalog is not None else []
+        return [c for c in cards if not c.allows(RESEARCH_PRODUCE) and c.where != "research"]
+
+    def role_description(self, role: str) -> str:
+        described = getattr(self.spec.dispatcher, "descriptions", None) or {}
+        return str(described.get(role) or role)[:400]
+
+    async def _call_workflow(self, frame: RunFrame, name: str, params: Any) -> Any:
+        """Run another workflow as one step of this one."""
+        if frame.depth >= MAX_NESTING:
+            raise WorkflowUsageError(f"workflow('{name}'): a workflow called by another cannot call a third")
+        entry = await self.spec.catalog.resolve(name) if self.spec.catalog is not None and name else None
+        if entry is None:
+            raise WorkflowUsageError(f"workflow('{name}'): there is no such workflow")
+        if entry.card.allows(RESEARCH_PRODUCE):
+            raise WorkflowUsageError(f"workflow('{name}') produces a sealed research and only runs in a research thread of its own")
+        problem = params_problem(entry.card, params)
+        if problem:
+            raise WorkflowUsageError(f"workflow('{name}'): {problem}")
+        inner = self._frame(name, entry.source, entry.script, entry.card, params, frame.depth + 1)
+        self._emitter.log(f"[workflow] {name} started as a step")
+        outcome = await run_workflow_script(
+            entry.script, params, host=_NestedHost(self, inner),
+            limits=WorkflowLimits(memory_limit_mb=self.spec.caps.memory_limit_mb, cpu_budget_s=self._cpu_budget(inner)),
+        )
+        self._nested.append({"workflow": name, "source": entry.source, "status": outcome.status})
+        if self._question is not None:
+            raise WorkflowInputNeeded("waiting for the user")
+        if outcome.status != "completed":
+            raise WorkflowHostError(f"workflow '{name}' failed: {outcome.error}")
+        return outcome.result
+
+    async def _read_inbox(self) -> list[dict[str, Any]]:
+        """What was sent into this run since the script last looked. Taking a
+        message closes it: the script holds it from here."""
+        task = self.spec.run_task
+        inbox = getattr(self.spec.registry, "report_inbox", None)
+        take, confirm = getattr(inbox, "take_task", None), getattr(inbox, "confirm_task", None)
+        if take is None or confirm is None or not task.task_run_id:
+            return []
+        taken = await take(self.spec.thread_id, self.wf_task_id, task.task_run_id)
+        if not taken:
+            return []
+        await confirm(task.task_run_id, [t["job_id"] for t in taken])
+        self._emitter.log(f"[inbox] {len(taken)} instruction(s) received")
+        try:
+            await self.spec.registry.append_captured_event(task.tool_call_id, {
+                "event": "steering_delivered", "ts": time.time(),
+                "data": {
+                    "agent": f"task:{self.wf_task_id}", "content": "\n".join(t["content"] for t in taken), "count": len(taken),
+                    "input_ids": [t["input_id"] for t in taken if t.get("input_id")],
+                    "entries": [{"input_id": t.get("input_id"), "content": t["content"]} for t in taken],
+                },
+            })
+        except Exception:  # noqa: BLE001 - the script has the message either way
+            logger.debug("inbox event was not captured", exc_info=True)
+        return [{"text": t["content"], "from": t.get("sender") or "user"} for t in taken]
+
+    def _ask_user(self, opts: dict[str, Any]) -> Any:
+        question = str(opts.get("question") or "")[:1000]
+        key = str(opts.get("key") or hashlib.sha256(question.encode()).hexdigest()[:8])[:40]
+        if key in self.spec.answers:
+            return self.spec.answers[key]
+        choices = opts.get("options")
+        self._question = {"key": key, "question": question, "options": [str(o)[:200] for o in choices[:8]] if isinstance(choices, list) else []}
+        raise WorkflowInputNeeded(question)
+
+    # --- resuming ------------------------------------------------------------
+
+    async def _finished_steps(self, run_id: str) -> dict[str, list[dict[str, Any]]]:
+        """An earlier run's successful dispatches, by key, in the order made."""
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", run_id):
+            return {}
+        folder = f"{run_dir(self.spec.short_thread_id, run_id)}/children"
+        try:
+            paths = sorted(await self.spec.backend.aglob_paths("*.json", folder))
+        except Exception:  # noqa: BLE001 - nothing to reuse: every step runs
+            logger.warning("could not list the steps of the run to resume", run=run_id, exc_info=True)
+            return {}
+
+        async def read(path: str) -> dict[str, Any] | None:
+            try:
+                return json.loads(await self.spec.backend.aread_text(path) or "")
+            except Exception:  # noqa: BLE001 - an unreadable record is a step to run again
+                return None
+
+        done: dict[str, list[dict[str, Any]]] = {}
+        for record in await asyncio.gather(*(read(p) for p in paths)):
+            if isinstance(record, dict) and record.get("key") and record.get("status") == "ok" and not record.get("truncated"):
+                done.setdefault(record["key"], []).append(record)
+        self._emitter.log(f"[resume] {sum(map(len, done.values()))} finished step(s) of {run_id} can be reused")
+        return done
+
+    @staticmethod
+    def _dispatch_key(rec: dict[str, Any]) -> str:
+        """What makes two dispatches the same work: role, prompt, shape and
+        whether tools were there. A changed input is a changed prompt."""
+        what = [rec["subagent_type"], rec["prompt"], rec["schema"], rec["closed"]]
+        return hashlib.sha256(json.dumps(what, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+
+    async def _file_hashes(self, value: Any) -> dict[str, str | None]:
+        """The files a reply names, as they are now."""
+        files = value.get("files") if isinstance(value, dict) else None
+        paths = [f.get("path") if isinstance(f, dict) else f for f in files] if isinstance(files, list) else []
+        out: dict[str, str | None] = {}
+        for path in [p for p in paths if isinstance(p, str) and p][:20]:
+            try:
+                text = await self.spec.backend.aread_text(path)
+            except Exception:  # noqa: BLE001
+                text = None
+            out[path] = hashlib.sha256(text.encode()).hexdigest() if isinstance(text, str) else None
+        return out
+
+    async def _reuse(self, key: str, label: str, phase: str | None) -> dict[str, Any] | None:
+        """The value an earlier run already has for this dispatch, or None.
+        A step whose files are gone or changed is run again."""
+        while self._finished.get(key):
+            record = self._finished[key].pop(0)
+            before = record.get("files") or {}
+            if before and await self._file_hashes({"files": list(before)}) != before:
+                continue
+            seq = self._next_seq()
+            self._reused += 1
+            self._emitter.log(f"[resume] {label} reused")
+            now = time.time()
+            self._ledger.append({
+                "seq": seq, "label": label, "agent_type": record.get("subagent_type"), "phase": phase, "status": "ok", "reason": None,
+                "reused": True, "duration_s": 0.0, "queued_s": 0.0, "tools": 0, "started_at": now, "ended_at": now,
+            })
+            # Kept with this run too, so a run resumed twice still has it.
+            await self._write_json(f"children/{seq:03d}.json", {**record, "seq": seq, "reused": True})
+            return {"ok": True, "value": record.get("result") if record.get("schema_valid") is None else record.get("result_json")}
+        return None
+
+    async def research_step(self, frame: RunFrame, action: str, opts: dict[str, Any]) -> Any:
         from ptc_agent.agent.middleware.background_subagent.workflow.research_host import (
             run_research_action,
         )
@@ -569,6 +929,7 @@ class WorkflowDriver:
 
         # Only the steps the result card shows move its progress; check and
         # brief run inside the analysis step.
+        thread_id, scope = await self._target(frame, opts)
         progress = self._research_progress() if action in TRACKED_ACTIONS else None
         if action == "finalize" and isinstance(opts.get("quality"), dict):
             # The dispatch timeline so far: what each child waited and took,
@@ -581,12 +942,13 @@ class WorkflowDriver:
             result = await run_research_action(
                 backend=self.spec.backend,
                 project=self.spec.project,
-                source=self.spec.source,
-                scope=self.spec.research_scope,
-                thread_id=self.spec.thread_id,
+                source=frame.source,
+                scope=scope,
+                thread_id=thread_id,
                 action=action,
                 opts=opts,
                 run_id=self.wf_task_id,
+                permissions=frame.card.permissions,
             )
         except WorkflowHostError:
             self._emitter.log(f"[research] {action} failed")
@@ -595,25 +957,49 @@ class WorkflowDriver:
             raise
         if progress is not None:
             await progress.finished(action, ok=True)
+        if action in RESEALING_ACTIONS and self.spec.research_seal is not None:
+            try:
+                await self.spec.research_seal.seal(thread_id)
+            except Exception:  # noqa: BLE001 - the next turn makes the copy
+                logger.warning("research copy failed", thread_id=thread_id, exc_info=True)
         self._emitter.log(
             f"[research] {action} done in {result.get('wall_s')}s · state {result.get('state', '-')}"
         )
         return result
 
     async def agent(self, prompt: str, opts: dict[str, Any]) -> Any:
-        """Dispatch one subagent for the JavaScript ``agent()`` helper."""
-        # Shipped workflows retry in the script and mark what must not be
-        # crowded out; neither rule depends on a workflow's name or a label.
-        builtin = self.spec.source == "builtin"
-        if builtin:
-            opts = self._resolve_role(opts)
+        """Dispatch one subagent for the JavaScript ``agent()`` helper: its
+        value, or None for every way it can fail."""
+        return (await self._agent(self._root, prompt, opts, retry=True))["value"]
+
+    async def agent_result(self, prompt: str, opts: dict[str, Any]) -> dict[str, Any]:
+        """The same dispatch for ``agentResult()``, which says why it failed:
+        ``{ok, value, reason, detail}``. A cap reached is a reason too, so a
+        script stops asking instead of catching."""
+        return await self.agent_result_of(self._root, prompt, opts)
+
+    async def agent_result_of(self, frame: RunFrame, prompt: str, opts: dict[str, Any]) -> dict[str, Any]:
+        try:
+            return await self._agent(frame, prompt, opts)
+        except WorkflowUsageError:
+            raise
+        except WorkflowHostError as error:
+            return _no_value("cap_reached" if self._cap_reached() else "error", str(error))
+
+    async def _agent(self, frame: RunFrame, prompt: str, opts: dict[str, Any], *, retry: bool = False) -> dict[str, Any]:
+        # ``retry``: a plain ``agent()`` of a script that does not see why a
+        # child failed has its malformed answer sent back once here. Shipped
+        # workflows and ``agentResult()`` retry in the script.
+        retry = retry and frame.source != "builtin"
+        opts = self._resolve_role(opts)
+        if frame.reserves:
             # Ordinary dispatches leave the last few for essential ones (the
             # editor, the checks after it, a follow-up's or memo's verifier).
             remaining = self.spec.caps.max_dispatches_per_run - self._dispatched
             reserve = 0 if opts.get("essential") is True else BUILTIN_RESERVE
-            if remaining <= reserve:
-                return None
-            opts = {k: v for k, v in opts.items() if k not in ("fallback", "essential")}
+            if 0 < remaining <= reserve or (remaining <= 0 and frame.source == "builtin"):
+                return _no_value("cap_reached", "the run's last dispatches are kept for its final steps")
+        opts = {k: v for k, v in opts.items() if k not in ("fallback", "essential")}
         if self._cap_reached():
             raise WorkflowHostError(
                 "Run dispatch cap max_dispatches_per_run="
@@ -633,21 +1019,23 @@ class WorkflowDriver:
             # above and the retry-prompt cap below stay plain host errors —
             # both depend on how the run unfolded, not on the call's shape.
             raise WorkflowUsageError(str(error)) from error
-        if rec.get("timeout") is not None and self.spec.source != "builtin":
-            # A shorter clock per child is for the shipped workflows, whose
-            # steps have known sizes; other scripts keep the run's default.
-            raise WorkflowUsageError("opts.timeout is only available to shipped workflows")
-        if rec.get("closed") and self.spec.source != "builtin":
-            # Closed-book children see no tools at all; the shipped research
-            # workflows hand them every piece of evidence in the prompt.
-            raise WorkflowUsageError("opts.closed is only available to shipped workflows")
-
-        self._dispatched += 1
-        seq = self._next_seq()
         phase = rec["phase"] or self._emitter.current_phase
         label = rec["label"] or prompt[:60]
+        rec["key"] = self._dispatch_key(rec)
+        reused = await self._reuse(rec["key"], label, phase) if self._finished else None
+        if reused is not None:
+            return reused
+        if self._cap_reached():
+            # The look at the earlier run's files gave others time to dispatch.
+            raise WorkflowHostError(
+                f"Run dispatch cap max_dispatches_per_run={self.spec.caps.max_dispatches_per_run} has been reached"
+            )
+        self._dispatched += 1
+        seq = self._next_seq()
         schema = rec["schema"]
 
+        if rec["delay"]:
+            await asyncio.sleep(rec["delay"])
         child = await self._dispatch_child(
             seq=seq,
             rec=rec,
@@ -656,17 +1044,12 @@ class WorkflowDriver:
             phase=phase,
             schema=schema,
         )
-        if schema is None:
-            return child.content if child.status == "ok" else None
-        if child.schema_valid:
-            return child.parsed
-        # Shipped workflows already retry once in the script. Repeating that
-        # retry here turned one malformed response into four paid dispatches.
-        if builtin or child.status != "invalid_schema":
-            return None
-
-        if self._cap_reached():
-            return None
+        if child.status == "ok" and (schema is None or child.schema_valid):
+            return _value(child)
+        # A script that retries itself must not have it repeated here: that
+        # turned one malformed response into four paid dispatches.
+        if not retry or child.status != "invalid_schema" or self._cap_reached():
+            return _no_value(child.reason or "error", child.error)
         retry_prompt = compose_child_prompt(
             prompt, schema, validation_error=child.error
         )
@@ -678,7 +1061,7 @@ class WorkflowDriver:
         except DispatchValidationError as error:
             raise WorkflowHostError(str(error)) from error
         self._dispatched += 1
-        retry = await self._dispatch_child(
+        again = await self._dispatch_child(
             seq=self._next_seq(),
             rec=rec,
             prompt=retry_prompt,
@@ -686,13 +1069,13 @@ class WorkflowDriver:
             phase=phase,
             schema=schema,
         )
-        return retry.parsed if retry.schema_valid else None
+        return _value(again) if again.schema_valid else _no_value(again.reason or "error", again.error)
 
     def _resolve_role(self, opts: dict[str, Any]) -> dict[str, Any]:
         """The first available role of ``agentType`` then ``opts.fallback``.
 
         An operator can switch a built-in role off in ``subagents.enabled``;
-        a shipped workflow names who stands in (never the writer for its own
+        a workflow names who stands in (never the writer for its own
         verifier) instead of failing the dispatch as an unknown type. The
         substitution is logged and kept on the run ledger.
         """
@@ -708,7 +1091,17 @@ class WorkflowDriver:
                 return {**opts, "agentType": role}
         return opts
 
-    async def _dispatch_child(
+    async def _dispatch_child(self, *, seq: int, **call: Any) -> _ChildRun:
+        """Dispatch one child; one the computer's sleep cut off is sent again,
+        once, outside the dispatch cap: the script did not ask for it twice."""
+        run = await self._dispatch_once(seq=seq, **call)
+        if run.reason != "suspended":
+            return run
+        self._emitter.log(f"[runtime] the computer slept; {run.label} is sent again")
+        self._resent += 1
+        return await self._dispatch_once(seq=self._next_seq(), **call)
+
+    async def _dispatch_once(
         self,
         *,
         seq: int,
@@ -773,6 +1166,7 @@ class WorkflowDriver:
                 run.error = str(dispatch_error)
 
         run.status = _child_status(run.task)
+        run.reason = run.reason or failure_reason(run.status, run.error)
         if schema is not None and run.status == "ok" and run.content is not None:
             # Off the loop: this walks agent-supplied schema against model
             # output, and both are sized by the turn rather than by us.
@@ -780,7 +1174,7 @@ class WorkflowDriver:
                 parse_schema_result, run.content, schema
             )
             if not run.schema_valid:
-                run.status = "invalid_schema"
+                run.status = run.reason = "invalid_schema"
                 run.error = schema_error
 
         run.ended_at = time.time()
@@ -792,7 +1186,7 @@ class WorkflowDriver:
         usage = self._usage.get(run.task.task_id, {}) if run.task else {}
         self._ledger.append({
             "seq": seq, "label": run.label, "agent_type": run.subagent_type, "phase": phase,
-            "status": run.status, "duration_s": run.duration_s, **usage,
+            "status": run.status, "reason": run.reason, "duration_s": run.duration_s, **usage,
             "queued_s": round(max(0.0, (run.began_at or run.started_at) - run.started_at), 1),
             "tools": int(getattr(run.task, "total_tool_calls", 0) or 0) if run.task else 0,
             "started_at": run.started_at, "ended_at": run.ended_at,
@@ -811,10 +1205,11 @@ class WorkflowDriver:
             calls=usage.get("calls"),
             cost_usd=usage.get("cost_usd"),
         )
-        await self._write_json(f"children/{seq:03d}.json", run.to_record())
+        files = await self._file_hashes(run.parsed) if run.status == "ok" else {}
+        await self._write_json(f"children/{seq:03d}.json", {**run.to_record(), "key": rec.get("key"), **({"files": files} if files else {})})
         return run
 
-    def _cpu_budget(self) -> float:
+    def _cpu_budget(self, frame: RunFrame | None = None) -> float:
         """The script's budget: the configured one, or for a shipped workflow
         at least ``BUILTIN_CPU_BUDGET_S``. The budget is wall-clock time while
         JavaScript runs on the run's worker thread, which a busy server (many
@@ -822,7 +1217,7 @@ class WorkflowDriver:
         actually uses; a shipped script is trusted and light, a user's keeps
         the configured guard against runaway loops."""
         caps = self.spec.caps
-        if self.spec.source == "builtin":
+        if (frame or self._root).trusted:
             return max(caps.cpu_budget_s, BUILTIN_CPU_BUDGET_S)
         return caps.cpu_budget_s
 
@@ -846,7 +1241,10 @@ class WorkflowDriver:
         caps = self.spec.caps
         started = self._started_at if self._started_at is not None else time.time()
         limit = min(caps.child_timeout, timeout or caps.child_timeout)
-        return min(limit, caps.run_timeout - (time.time() - started))
+        # Time the computer slept is not time the run used: the deadline that
+        # ends the run is on the monotonic clock, which stopped with it.
+        used = time.time() - started - host_clock.suspended_since(started)
+        return min(limit, caps.run_timeout - used)
 
     async def _await_child(self, run: _ChildRun, timeout: float | None = None) -> None:
         """Await one dispatched child and settle how it ended.
@@ -857,16 +1255,17 @@ class WorkflowDriver:
         task = run.task
         limit = min(self.spec.caps.child_timeout, timeout or self.spec.caps.child_timeout)
         try:
-            result = await asyncio.wait_for(
-                asyncio.shield(task.asyncio_task),
-                timeout=limit,
-            )
+            result = await self._settled(run, limit)
             task.adopt_writer_outcome(task.asyncio_task)
             ok, run.content = extract_result_content(result)
             if not ok:
                 run.error, run.content = run.content, None
-        except asyncio.TimeoutError:
-            run.error = f"Timed out after {limit:g}s"
+        except asyncio.TimeoutError as timeout_error:
+            if isinstance(timeout_error, _CutOffBySleep):
+                run.reason = "suspended"
+                run.error = str(timeout_error)
+            else:
+                run.error = f"Timed out after {limit:g}s"
             # Durable intent before signalling the writer (registry cancel-path
             # invariant): a worker dying mid-unwind must recover this child as
             # cancelled, not worker_lost. A timeout is this run's own verdict on
@@ -903,6 +1302,48 @@ class WorkflowDriver:
         except Exception as child_error:
             run.error = str(child_error)
             task.mark_error(run.error)
+
+    async def _settled(self, run: _ChildRun, limit: float) -> Any:
+        """The child's result, or ``TimeoutError`` at its limit.
+
+        The limit runs on the loop's clock, which the computer's sleep does
+        not advance. When it wakes, a child that shows no output within the
+        grace period has lost its model call: it raises ``_CutOffBySleep``
+        when sending it again repeats nothing, and is otherwise left to its
+        own retries and its limit.
+        """
+        task = run.task
+        loop = asyncio.get_running_loop()
+        end = loop.time() + limit
+        wake = host_clock.next_wake()
+        try:
+            while True:
+                await asyncio.wait(
+                    {task.asyncio_task, wake}, timeout=max(0.0, end - loop.time()),
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                if task.asyncio_task.done():
+                    return task.asyncio_task.result()
+                if not wake.done():
+                    raise asyncio.TimeoutError
+                slept, wake = wake.result(), host_clock.next_wake()
+                # The end the child was given is a wall time.
+                if task.stop_at is not None:
+                    task.stop_at += slept
+                seen = task.captured_event_count
+                await asyncio.wait({task.asyncio_task}, timeout=WAKE_GRACE_S)
+                if task.asyncio_task.done():
+                    return task.asyncio_task.result()
+                if task.captured_event_count == seen and self._repeatable(run):
+                    raise _CutOffBySleep(f"the computer slept for {slept:.0f} s and the model call was lost")
+        finally:
+            wake.cancel()
+
+    @staticmethod
+    def _repeatable(run: _ChildRun) -> bool:
+        """Whether the child has done nothing a second run would do twice."""
+        used = getattr(run.task, "tool_call_counts", None) or {}
+        return all(name in REPEATABLE_TOOLS for name in used)
 
     def _cap_reached(self) -> bool:
         """Whether the run has spent its dispatch budget.
@@ -1014,6 +1455,13 @@ class WorkflowDriver:
         ledger = run_ledger(self._ledger, run_id=self.wf_task_id, workflow=self.spec.meta.name, status=status, duration_s=duration)
         ledger["script_cpu_s"] = getattr(self, "_cpu_s", None)
         ledger["script_budget_s"] = self._cpu_budget()
+        ledger["suspended_s"] = self._suspended_s()
+        ledger["resent"] = self._resent
+        ledger["reused"] = self._reused
+        if self.spec.resume_from:
+            ledger["resumed_from"] = self.spec.resume_from
+        if self._nested:
+            ledger["nested"] = list(self._nested)
         if self._substitutions:
             ledger["substitutions"] = list(self._substitutions)
         await self._emitter.emit(
@@ -1032,8 +1480,9 @@ class WorkflowDriver:
         await self._write_research_ledger(ledger)
         progress = getattr(self, "_progress", None)
         if progress is not None:
+            progress.state["suspended_s"] = self._suspended_s()
             await progress.ended(status, error)
-            if self.spec.meta.name == "company-research":
+            if self._produces:
                 from src.tools.secretary.research_batch import batch_completed
 
                 batch_completed.set()
@@ -1052,14 +1501,14 @@ class WorkflowDriver:
         """A shipped research run's ledger also lands in its research folder:
         ledger/<workflow>-<run>.json, and run_ledger.json for the research itself.
         Not sealed: it describes how the delivery was made, not what it says."""
-        if self.spec.research_scope is None or self.spec.source != "builtin":
+        if self.spec.research_scope is None or self._root.source != "builtin":
             return
         from ptc_agent.agent.middleware.background_subagent.workflow.research_host import research_root
 
         root = research_root(self.spec.thread_id)
         text = json.dumps(ledger, ensure_ascii=False, default=str)
         paths = [f"{root}/ledger/{self.spec.meta.name}-{self.wf_task_id}.json"]
-        if self.spec.meta.name == "company-research":
+        if self._produces:
             paths.append(f"{root}/run_ledger.json")
         for path in paths:
             try:

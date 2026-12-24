@@ -20,6 +20,7 @@ import zipfile
 from typing import Any
 
 from src.server.database.plugin_subagents import list_plugin_subagents
+from src.server.database.plugin_workflows import list_plugin_workflows
 from src.server.database.plugins import list_plugin_skill_names
 from src.server.services.user_skills.limits import MAX_CONCURRENT_ARCHIVE_OPS
 from src.server.services.user_skills.materialize import fetch_skill_archive
@@ -78,6 +79,10 @@ async def export_plugin_zip(user_id: str, plugin: dict[str, Any]) -> bytes:
     docs += [
         (f"agents/{row['name']}.md", row["file_text"])
         for row in await list_plugin_subagents(user_id, plugin["user_plugin_id"])
+    ]
+    docs += [
+        (row["file_path"], row["file_text"])
+        for row in await list_plugin_workflows(user_id, plugin["user_plugin_id"])
     ]
     refs = await list_plugin_skill_names(user_id, plugin["user_plugin_id"])
     gate = asyncio.Semaphore(MAX_CONCURRENT_ARCHIVE_OPS)

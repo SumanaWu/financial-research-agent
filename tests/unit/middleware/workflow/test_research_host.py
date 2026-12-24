@@ -356,7 +356,7 @@ async def test_ask_saves_the_question_and_runs_the_question_brief() -> None:
 async def test_answer_saves_draft_and_notes_then_renders() -> None:
     backend = ExecBackend('{"qid": "q1734567890123", "markdown": "x"}')
     await _run(backend, "answer", opts={"qid": "q1734567890123", "claims": [{"text": "t", "sources": ["a"]}], "notes": {"checked": True, "unverified": ["u"]}})
-    assert json.loads(backend.writes["research/t-1/answers/q1734567890123/notes.json"]) == {"checked": True, "unverified": ["u"]}
+    assert json.loads(backend.writes["research/t-1/answers/q1734567890123/notes.json"]) == {"checked": True, "unverified": ["u"], "open": []}
     assert "company_research.cli answer --root research/t-1 --qid q1734567890123" in backend.commands[0][0]
     with pytest.raises(WorkflowUsageError):
         await _run(ExecBackend(), "answer", opts={"qid": "../x", "claims": []})

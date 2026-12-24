@@ -485,6 +485,9 @@ async def astream_ptc_workflow(
             research_meta = (research_thread or {}).get("metadata") or {}
             research_spec = research_meta.get("company_research")
             research_scope = None
+            # From collection to sealing a research thread is closed: SEC files
+            # and the pipeline only. Once delivered it works like any other.
+            research_producing = False
             if research_spec:
                 query_metadata["company_research"] = research_spec
                 # Held server-side for the workflow's research() steps; the SEC
@@ -520,6 +523,11 @@ async def astream_ptc_workflow(
                         None,
                     ),
                 }
+                from src.server.services.research_access import research_is_open
+
+                research_producing = not await research_is_open(
+                    thread_id, user_id, research_meta, resuming=research_scope["resume"]
+                )
                 source = getattr(request, "report_source", None)
                 manual = any(getattr(ctx, "type", None) == "company_research" and getattr(ctx, "action", None) == "report"
                              for ctx in (request.additional_context or []))
@@ -582,6 +590,18 @@ async def astream_ptc_workflow(
                         " its result when it finishes."
                         if research_scope["memo"]
                         else ""
+                    )
+                    + (
+                        ""
+                        if research_producing
+                        else "\nThis research is delivered and sealed at its cutoff "
+                        + str(research_spec.get("as_of"))
+                        + ". Questions it covers go to the research-question workflow."
+                        " For what it cannot hold (events after the cutoff, other"
+                        " companies, new calculations or charts) use your other tools"
+                        " and sub-agents: say the as-of date of every new figure, keep"
+                        " it apart from the sealed conclusions, and save new files"
+                        " outside research/."
                     )
                     + (
                         "\nThis research reviews base version thread "
@@ -946,7 +966,7 @@ async def astream_ptc_workflow(
             # need TaskOutput to fetch the result); their re-announce
             # recursion is handled by the outbox's ledger arbitration.
             disable_subagents=bool(request.disable_subagents),
-            research_only=bool(query_metadata.get("company_research")),
+            research_only=research_producing,
             research_scope=research_scope,
             operation_callback=None,
             # I2: the run's fenced session-bound saver when the WriterGuard

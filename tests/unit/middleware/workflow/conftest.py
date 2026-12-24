@@ -55,6 +55,11 @@ class FakeBackend:
             raise FileNotFoundError(path)
         return self.files[path]
 
+    async def aglob_paths(self, pattern: str, path: str = ".") -> list[str]:
+        from fnmatch import fnmatch
+
+        return [p for p in {**self.files, **self.writes} if fnmatch(p, f"{path}/{pattern}")]
+
     async def awrite_text(self, path: str, content: str) -> bool:
         # Returns the real backends' success bool, not None: the driver treats
         # a falsy write as "did not land", so a fake that shrugs would make

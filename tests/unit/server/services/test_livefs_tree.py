@@ -515,7 +515,7 @@ async def test_every_file_lists_the_size_version_and_content_its_read_returns(
             "user/agents/README.md",
             "workflows/daily.js",
             # Workflows the repo ships are listed beside the user's own.
-            *(f"workflows/{d.name}.js" for d in SHIPPED_WORKFLOWS.iterdir() if (d / "workflow.js").is_file()),
+            *(f"workflows/{d.name}.js" for d in SHIPPED_WORKFLOWS.iterdir() if (d / "workflow.js").is_file() or (d / "workflow.json").is_file()),
             f"workspaces/{HERE}/memory/plan.md",
             *(transcripts + name for name in TRANSCRIPT),
             "computer/threads.jsonl",

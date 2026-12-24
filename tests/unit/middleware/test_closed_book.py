@@ -87,3 +87,77 @@ def test_a_closed_request_leaves_out_runtime_rows_ahead_of_the_brief() -> None:
     out = _run({}, Request(messages=[row, task]))
     assert out.messages == [task]
     assert _run(None, Request(messages=[row, task])).messages == [row, task]
+
+
+# --- the shared prefix (Phase 7): what every child of a run has in common goes first.
+
+
+def _wire(role_prompt: str, task: str, task_id: str) -> str:
+    """What one closed-book child sends, through the baseline block too, as one string."""
+    import asyncio
+
+    from langchain_core.messages import HumanMessage, SystemMessage
+
+    from ptc_agent.agent.context_stack import SubagentContext
+    from ptc_agent.agent.middleware.closed_book import _text
+
+    context = SubagentContext(scratchpad="/home/workspace/x/.agents/scratchpad/1234", skills=lambda _s: "skill list")
+    _, baseline = context.baseline(
+        user_profile={"user": {"locale": "zh-CN"}}, memory=False, mcp_servers="tools of this role", files=True, writes_files=True, guidance=None
+    )
+    state = {"messages": [HumanMessage(task)]}
+    config = {"configurable": {"checkpoint_ns": f"task:{task_id}", "closed_book": {"json": True}}}
+
+    async def go():
+        from langchain_core.runnables import RunnableLambda
+
+        async def inner(_):
+            state.update(await baseline.abefore_agent(state, None) or {})
+            request = Request(messages=[HumanMessage(task)])
+            request = _WithSystem(**{**request.__dict__, "system_message": SystemMessage(role_prompt), "state": state})
+            sent = {}
+
+            async def model(r):
+                sent["r"] = r
+
+            await ClosedBookMiddleware().awrap_model_call(request, lambda r: baseline.awrap_model_call(r, model))
+            return sent["r"]
+
+        return await RunnableLambda(inner).ainvoke(None, config)
+
+    out = asyncio.run(go())
+    return _text(out.system_message.content) + "\n" + "\n".join(_text(m.content) for m in out.messages)
+
+
+@dataclass
+class _WithSystem(Request):
+    system_message: Any = None
+    state: Any = None
+
+
+def test_two_children_of_one_role_send_the_same_prefix_up_to_their_own_task() -> None:
+    role = "You are the sec-analyst subagent.\n<role>\nCite IDs.\n</role>"
+    brief = "# shared brief\n" + "row\n" * 50
+    one, two = _wire(role, brief + "TASK one", "aaa111"), _wire(role, brief + "TASK two", "bbb222")
+    assert "aaa111" not in one and "scratchpad" not in one
+    shared = one[: one.index("TASK one")]
+    assert two.startswith(shared)
+    assert "skill list" not in one and "tools of this role" not in one
+
+
+def test_a_writer_and_its_verifier_share_the_brief_and_each_keeps_its_role() -> None:
+    brief = "# shared brief\n" + "row\n" * 50
+    writer = _wire("You are A.\n# Tools\nuse them\n<role>\nWrite claims.\n</role>", brief + "write", "a1")
+    verifier = _wire("You are B.\n<role>\nDoubt every claim.\n</role>", brief + "check", "b2")
+    shared = writer[: writer.index("write")]
+    assert shared.endswith(brief) and verifier.startswith(shared)
+    assert writer.rstrip().endswith("Write claims.\n</your_role>")
+    assert verifier.rstrip().endswith("Doubt every claim.\n</your_role>")
+    assert "use them" not in writer
+
+
+def test_an_open_child_keeps_its_own_system_prompt() -> None:
+    from langchain_core.messages import HumanMessage, SystemMessage
+
+    request = _WithSystem(messages=[HumanMessage("task")], system_message=SystemMessage("mine"))
+    assert _run(None, request).system_message.content == "mine"

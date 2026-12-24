@@ -268,7 +268,10 @@ class SubagentDispatcher:
         middleware: "BackgroundSubagentMiddleware",
         subagent_graphs: dict[str, Any],
         thread_id: str,
+        descriptions: dict[str, str] | None = None,
     ) -> None:
+        #: What each type is for, for a planner choosing among types that have no card.
+        self.descriptions = descriptions or {}
         self.middleware = middleware
         self.subagent_graphs = subagent_graphs
         self.thread_id = thread_id

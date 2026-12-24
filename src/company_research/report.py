@@ -465,9 +465,11 @@ def render_quarters(series, sources):
 
 
 def render_peer_table(peers, sources):
+    from .core import CURRENCY, currency_name
+
     fields = ["revenue", "revenue_growth", "gross_margin", "operating_margin", "net_margin", "free_cashflow", "roe", "cash_conversion", "debt_ratio"]
     out = (
-        '<p class="note">每家公司取研究区间内最近一个财年，口径相同。金额单位：亿美元（境外公司为其报告币种，未换算的金额不可直接横比）。</p><div class="table-wrap"><table><thead><tr><th>公司</th><th>财年末</th>'
+        '<p class="note">每家公司取研究区间内最近一个财年，口径相同。金额单位：亿（各公司自己的报告币种，本公司为' + currency_name(CURRENCY.get()) + '；未换算的金额不可直接横比）。</p><div class="table-wrap"><table><thead><tr><th>公司</th><th>财年末</th>'
         + "".join(f"<th>{METRIC_NAMES[f]}</th>" for f in fields)
         + "<th>市盈率</th><th>市销率</th></tr></thead><tbody>"
     )
@@ -491,7 +493,7 @@ def render_valuation_table(valuation, sources):
     if not valuation.get("rows"):
         return f'<p class="note">估值未提供：{esc(valuation.get("reason") or "没有可用的股价")}</p>'
     out = (
-        '<p class="note">股价取当日实际成交收盘价（已还原拆股），股数取公司在申报封面披露的流通股数。市盈率、市销率按对应财年的净利润和收入计算；EV = 市值 + 债务 − 现金，EV/EBITDA 用同一财年的 EBITDA；截止日一行用最近一个财年。金额单位：亿美元。</p>'
+        '<p class="note">股价取当日实际成交收盘价（已还原拆股），股数取公司在申报封面披露的流通股数。市盈率、市销率按对应财年的净利润和收入计算；EV = 市值 + 债务 − 现金，EV/EBITDA 用同一财年的 EBITDA；截止日一行用最近一个财年。金额单位：' + unit() + '。</p>'
         '<div class="table-wrap"><table><thead><tr><th>时点</th><th>股价（美元）</th><th>流通股（亿股）</th><th>市值</th><th>市盈率</th><th>市销率</th><th>自由现金流收益率</th><th>EV/EBITDA</th></tr></thead><tbody>'
     )
     for row in valuation["rows"]:

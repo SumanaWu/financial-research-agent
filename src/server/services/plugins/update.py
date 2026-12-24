@@ -112,6 +112,7 @@ from src.server.services.user_skills.validate import (
 )
 from src.server.services.vault_invalidation import after_secrets_changed
 from src.server.utils.error_sanitization import validation_error_text
+from src.server.services.plugins.workflows import store_workflows
 
 logger = logging.getLogger(__name__)
 
@@ -984,6 +985,7 @@ async def update_plugin_package(
         await reconcile_subagents(
             user_id, plugin_id, plugin["name"], package.agent_plans, report
         )
+        await store_workflows(user_id, plugin_id, package.workflow_plans, report)
 
         # An unreadable mcp.json left the servers untouched above, so the stored
         # document is still the one that describes them. Replacing it with NULL

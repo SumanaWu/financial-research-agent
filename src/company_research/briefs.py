@@ -815,6 +815,21 @@ def need_terms(needs) -> tuple[list[str], set[str], set[str]]:
     return sorted(set(words)), set(_YEAR.findall(text)), set(_PARA_ID.findall(text))
 
 
+def brief_path(task: str) -> str:
+    """The brief a subagent's task was written from, in the research folder:
+    a part of the report, a follow-up question (its qid) or the memo."""
+    if re.match(r"^q\d+$", task):
+        return f"answers/{task}/brief.md"
+    return "memo/brief.md" if task == "memo" else f"briefs/{task}.md"
+
+
+def needs_path(task: str) -> str:
+    """Where the host writes what that subagent lacks, beside its other drafts."""
+    if re.match(r"^q\d+$", task):
+        return f"answers/{task}/needs.json"
+    return "memo/needs.json" if task == "memo" else f"analysis/needs-{task}.json"
+
+
 def supplement(root: Path, task: str, needs) -> dict:
     """More evidence for a subagent that said what it lacks.
 
@@ -823,12 +838,12 @@ def supplement(root: Path, task: str, needs) -> dict:
     then what the brief left out for space. Nothing is written; the
     workflow sends the text with the task again.
     """
-    brief = root / "briefs" / f"{task}.md"
+    brief = root / brief_path(task)
     shown = set(re.findall(r"^\[([^\]]+)\]", brief.read_text(encoding="utf-8"), re.M)) if brief.exists() else set()
     words, years, wanted = need_terms(needs)
     filings = load_evidence(root)
     request = _load(root, "request.json", {}) or {}
-    own = {p["id"] for p in select_paragraphs(filings, task, terms=focus_terms(request.get("focus")))} if not task.startswith("review-") else set()
+    own = {p["id"] for p in select_paragraphs(filings, task, terms=focus_terms(request.get("focus")))} if task in TASK_TITLES else set()
     scored = []
     for order, filing in enumerate(filings):
         for section in filing.get("sections") or {}:

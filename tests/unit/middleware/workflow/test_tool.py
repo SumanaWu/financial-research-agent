@@ -31,6 +31,8 @@ from ptc_agent.core.paths import (
 )
 from src.config.models import WorkflowOrchestrationConfig
 
+from ptc_agent.agent.middleware.background_subagent.workflow import registry as registry_module
+
 from .conftest import FakeBackend, workflow_script
 
 
@@ -409,7 +411,7 @@ async def test_a_stalled_store_refuses_instead_of_wedging_the_turn(
         async def aget(self, namespace: tuple[str, str], key: str) -> Any:
             await asyncio.sleep(3600)
 
-    monkeypatch.setattr(tool_module, "_STORE_OP_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(registry_module, "STORE_OP_TIMEOUT_S", 0.05)
     prebuilt = FakePrebuilt({"named": _script("named")})
     workflow_tool = _make_tool(
         FakeBackend(), store=StalledStore({}), prebuilt=prebuilt
@@ -1012,9 +1014,9 @@ def test_an_ordinary_workspace_script_survives_canonicalization() -> None:
 
 class _CardedPrebuilt(FakePrebuilt):
     def card(self, name: str) -> Any:
-        from types import SimpleNamespace
+        from ptc_agent.agent.capabilities import CapabilityCard
 
-        return SimpleNamespace(params={
+        return CapabilityCard(name=name, kind="workflow", purpose="p", use_when="u", params={
             "type": "object",
             "properties": {"question": {"type": "string", "minLength": 2}},
             "required": ["question"],

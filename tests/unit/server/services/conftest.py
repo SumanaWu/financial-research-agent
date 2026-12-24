@@ -149,3 +149,25 @@ def _patch_machine_bind(workspace, *, computer_id):
             )
         )
         yield cas
+
+
+@pytest.fixture(autouse=True)
+def plugin_workflow_rows():
+    """The plugins' workflow rows, in memory: a plugin id → its rows. Install,
+    update and export all touch them, most tests about something else."""
+    held: dict[str, dict] = {}
+
+    async def replace(user_id, plugin_id, rows, *, conn=None):
+        before = set(held.get(str(plugin_id), {}))
+        others = {n for pid, mine in held.items() if pid != str(plugin_id) for n in mine}
+        held[str(plugin_id)] = {r["name"]: dict(r) for r in rows if r["name"] not in others}
+        return set(held[str(plugin_id)]), before
+
+    async def listed(user_id, plugin_id=None, *, conn=None):
+        return [{**row, "plugin_id": pid} for pid, mine in held.items() if plugin_id in (None, pid) for row in mine.values()]
+
+    with (
+        patch("src.server.services.plugins.workflows.replace_plugin_workflows", replace),
+        patch("src.server.services.plugins.export.list_plugin_workflows", listed),
+    ):
+        yield held

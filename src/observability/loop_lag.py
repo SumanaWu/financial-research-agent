@@ -5,6 +5,9 @@ side: both surface as ``Timeout reading from redis`` because redis-py's socket
 reader never gets scheduled to drain the reply. This sampler makes the
 difference observable — if lag spikes alongside the timeout, the fault is
 in-process (CPU-bound work on the loop), not on the wire.
+
+The same samples show the computer going to sleep: the wall clock moves on and
+the monotonic one does not (``src.utils.host_clock``).
 """
 
 from __future__ import annotations
@@ -15,6 +18,7 @@ import time
 from typing import Optional
 
 from src.utils.concurrency import cancel_and_join
+from src.utils.host_clock import host_clock
 
 logger = logging.getLogger(__name__)
 
@@ -63,12 +67,14 @@ class EventLoopLagMonitor:
         from src.observability.metrics import event_loop_lag_ms
 
         while not self._stopping.is_set():
-            before = time.monotonic()
+            before, wall = time.monotonic(), time.time()
             try:
                 await asyncio.sleep(_INTERVAL_S)
             except asyncio.CancelledError:
                 return
-            lag_ms = (time.monotonic() - before - _INTERVAL_S) * 1000.0
+            elapsed = time.monotonic() - before
+            host_clock.observe(time.time() - wall, elapsed)
+            lag_ms = (elapsed - _INTERVAL_S) * 1000.0
             if lag_ms < 0:
                 lag_ms = 0.0
             self.max_lag_ms = max(self.max_lag_ms, lag_ms)

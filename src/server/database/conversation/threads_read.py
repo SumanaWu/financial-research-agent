@@ -887,6 +887,25 @@ async def get_research_versions(workspace_id: str, cik: str) -> List[Dict[str, A
             return [dict(row) for row in await cur.fetchall()]
 
 
+async def get_workspace_researches(workspace_id: str, *, limit: int = 20) -> List[Dict[str, Any]]:
+    """The workspace's active company-research threads, newest first."""
+    async with pool.get_db_connection() as conn:
+        async with conn.cursor(row_factory=dict_row) as cur:
+            await cur.execute(
+                """
+                SELECT conversation_thread_id, title, metadata
+                FROM conversation_threads
+                WHERE workspace_id = %s
+                  AND archived_at IS NULL
+                  AND metadata ? 'company_research'
+                ORDER BY created_at DESC
+                LIMIT %s
+                """,
+                (workspace_id, limit),
+            )
+            return [dict(row) for row in await cur.fetchall()]
+
+
 async def latest_research_identity(user_id: str) -> Optional[str]:
     """The SEC identity the user gave their most recent company research.
 

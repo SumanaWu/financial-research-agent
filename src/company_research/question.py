@@ -26,6 +26,32 @@ def _qdir(root: Path, qid: str) -> Path:
     return root / "answers" / qid
 
 
+def conclusions(root: Path) -> list[str]:
+    """What the delivered research concluded: its summary and its judgments,
+    each with the evidence it cites. A question may be about them, and a
+    counter-case starts from them."""
+    out = []
+    for name, title in (("judgments.json", "核心判断"), ("analysis.json", "投资要点")):
+        path = root / name
+        if not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        rows = (data.get("items") if name == "judgments.json" else data.get("summary")) if isinstance(data, dict) else data
+        rows = [r for r in rows or [] if isinstance(r, dict)][:12]
+        if rows:
+            out.append(f"## {title}")
+        for row in rows:
+            text = row.get("statement") or row.get("text") or ""
+            refs = "".join(f"[{s}]" for s in (row.get("sources") or [])[:12])
+            out.append(f"- {row['id'] + '：' if row.get('id') else ''}{text}{refs}")
+    if not out:
+        return []
+    return ["# 本研究已经得出的结论", "这些是研究的结论，不是证据；引用时用句中列出的证据编号。", "", *out, ""]
+
+
 def question_brief(root: Path, qid: str) -> dict:
     """answers/<qid>/brief.md: the shared brief and the paragraphs the question needs."""
     folder = _qdir(root, qid)
@@ -45,6 +71,7 @@ def question_brief(root: Path, qid: str) -> dict:
     common = root / "briefs" / "common.md"
     if common.is_file():
         out += [common.read_text(encoding="utf-8"), ""]
+    out += conclusions(root)
     out += ["# 与问题相关的申报段落", ""]
     if not kept:
         # Nothing matched: the trends and business briefs are the best general evidence.
@@ -119,12 +146,16 @@ def render_answer(root: Path, qid: str) -> dict:
     body = "\n\n".join(lines) if lines else "研究文件夹里的材料不足以回答这个问题。"
     if unverified:
         body += "\n\n未能核实、已从回答中去掉的内容：\n" + "\n".join(f"- {u}" for u in unverified)
+    missing = notes.get("open") or []
+    if missing:
+        body += "\n\n研究材料没有覆盖的部分：\n" + "\n".join(f"- {u}" for u in missing)
     markdown = body + ("\n\n来源：\n" + "\n".join(listing) if listing else "")
     answer = {
         "question": question,
         "claims": claims,
         "sources": cited,
         "unverified": unverified,
+        "open": missing,
         "checked": notes.get("checked", False),
         "markdown": markdown,
     }

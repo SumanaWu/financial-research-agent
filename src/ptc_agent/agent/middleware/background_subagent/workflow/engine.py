@@ -21,6 +21,7 @@ import structlog
 from quickjs_rs import Runtime, SourceTransform, ThreadWorker
 
 from ptc_agent.agent.backends.workflows import WORKFLOW_NAME_RE
+from ptc_agent.agent.middleware.background_subagent.workflow.library import library_source
 
 logger = structlog.get_logger(__name__)
 
@@ -73,12 +74,25 @@ class WorkflowUsageError(WorkflowHostError):
     infrastructure failure, so the prelude escalates it as a script bug."""
 
 
+class WorkflowInputNeeded(WorkflowHostError):
+    """The run cannot go on without the user: it ends here, and is started
+    again from its finished steps once the user has answered."""
+
+
 @dataclass(frozen=True)
 class WorkflowMeta:
     """Validated workflow metadata."""
 
     name: str
     description: str
+    #: The capability-card fields the literal declares (``CARD_KEYS``), which
+    #: is how a workflow kept in one file (a user's, a plugin's) describes itself.
+    card: dict[str, Any] = dataclasses.field(default_factory=dict)
+
+
+#: What of the meta literal is kept as its card.
+CARD_KEYS = ("purpose", "use_when", "avoid_when", "returns", "side_effects", "params", "permissions", "takes_messages")
+MAX_CARD_BYTES = 16 * 1024
 
 
 @dataclass(frozen=True)
@@ -107,11 +121,15 @@ class WorkflowHost(Protocol):
 
     async def agent(self, prompt: str, opts: dict[str, Any]) -> Any: ...
 
+    async def agent_result(self, prompt: str, opts: dict[str, Any]) -> dict[str, Any]: ...
+
     def phase(self, title: str) -> None: ...
 
     def log(self, message: str) -> None: ...
 
     async def research(self, action: str, opts: dict[str, Any]) -> Any: ...
+
+    async def call(self, name: str, opts: dict[str, Any]) -> Any: ...
 
 
 def _transform_source(
@@ -309,11 +327,19 @@ def compile_check(script: str) -> WorkflowMeta:
             f"meta.description is {len(description)} chars; the cap is "
             f"{MAX_DESCRIPTION_CHARS}"
         )
-    # Only the two fields the server reads survive the literal, and both are
-    # length-bounded above. The rest is script-declared and unbounded —
+    # Only the fields the server reads survive the literal, and all are
+    # length-bounded. The rest is script-declared and unbounded —
     # anything kept here is pinned for the life of the compile memo, so a
     # padded meta would retain megabytes per entry.
-    return WorkflowMeta(name=name, description=description)
+    card = {key: raw[key] for key in CARD_KEYS if raw.get(key) not in (None, "", quickjs_rs.UNDEFINED)}
+    if card:
+        try:
+            size = len(json.dumps(card, ensure_ascii=False).encode())
+        except (TypeError, ValueError) as error:
+            raise WorkflowScriptError("meta's capability card must be plain JSON values") from error
+        if size > MAX_CARD_BYTES:
+            raise WorkflowScriptError(f"meta's capability card is {size} bytes; the cap is {MAX_CARD_BYTES}")
+    return WorkflowMeta(name=name, description=description, card=card)
 
 
 _COMPILE_CACHE: dict[str, WorkflowMeta | str] = {}
@@ -463,6 +489,7 @@ async def run_workflow_script(
     """Execute one workflow in an isolated QuickJS worker thread."""
     server_loop = asyncio.get_running_loop()
     prelude = resources.files(__package__).joinpath("prelude.js").read_text(encoding="utf-8")
+    library = library_source()
     worker = ThreadWorker(name="workflow-quickjs")
     stop = threading.Event()
     preemption = _Preemption()
@@ -480,13 +507,14 @@ async def run_workflow_script(
         runtime = None
         ctx = None
 
-        async def _host_agent(prompt: str, opts: dict[str, Any] | None = None) -> Any:
-            future = asyncio.run_coroutine_threadsafe(
-                host.agent(prompt, opts or {}), server_loop
-            )
+        async def _on_server(name: str, *call: Any) -> str:
+            """One host operation on the server loop, as an envelope."""
+            run = getattr(host, name, None)
+            if run is None:
+                return _envelope({"ok": False, "error": f"{name}() is unavailable in this run", "usage": True})
+            future = asyncio.run_coroutine_threadsafe(run(*call), server_loop)
             try:
-                result = await asyncio.wrap_future(future)
-                return _envelope({"ok": True, "value": result})
+                return _envelope({"ok": True, "value": await asyncio.wrap_future(future)})
             except asyncio.CancelledError:
                 future.cancel()
                 raise
@@ -495,27 +523,27 @@ async def run_workflow_script(
                     "ok": False,
                     "error": str(error),
                     "usage": isinstance(error, WorkflowUsageError),
+                    "input": isinstance(error, WorkflowInputNeeded),
                 })
 
+        async def _host_agent(prompt: str, opts: dict[str, Any] | None = None) -> Any:
+            return await _on_server("agent", prompt, opts or {})
+
+        async def _host_agent_result(prompt: str, opts: dict[str, Any] | None = None) -> Any:
+            if hasattr(host, "agent_result"):
+                return await _on_server("agent_result", prompt, opts or {})
+            # A host that only knows values: null is a failure without a reason.
+            reply = json.loads(await _on_server("agent", prompt, opts or {}))
+            if not reply["ok"]:
+                return _envelope(reply)
+            value = reply["value"]
+            return _envelope({"ok": True, "value": {"ok": value is not None, "value": value, "reason": None if value is not None else "error"}})
+
         async def _host_research(action: str, opts: dict[str, Any] | None = None) -> Any:
-            run = getattr(host, "research", None)
-            if run is None:
-                return _envelope(
-                    {"ok": False, "error": "research() is unavailable in this run", "usage": True}
-                )
-            future = asyncio.run_coroutine_threadsafe(run(str(action), opts or {}), server_loop)
-            try:
-                result = await asyncio.wrap_future(future)
-                return _envelope({"ok": True, "value": result})
-            except asyncio.CancelledError:
-                future.cancel()
-                raise
-            except WorkflowHostError as error:
-                return _envelope({
-                    "ok": False,
-                    "error": str(error),
-                    "usage": isinstance(error, WorkflowUsageError),
-                })
+            return await _on_server("research", str(action), opts or {})
+
+        async def _host_call(name: str, opts: dict[str, Any] | None = None) -> Any:
+            return await _on_server("call", str(name), opts or {})
 
         def _host_phase(title: Any) -> None:
             host.phase(str(title)[:_HOST_TEXT_LIMIT])
@@ -536,10 +564,14 @@ async def run_workflow_script(
             _install_stop_aware_interrupt(runtime, stop, preemption)
             ctx = runtime.new_context(timeout=limits.cpu_budget_s)
             ctx.register("__host_agent", _host_agent, is_async=True)
+            ctx.register("__host_agent_result", _host_agent_result, is_async=True)
             ctx.register("__host_phase", _host_phase, is_async=False)
             ctx.register("__host_log", _host_log, is_async=False)
             ctx.register("__host_research", _host_research, is_async=True)
+            ctx.register("__host_call", _host_call, is_async=True)
             ctx.eval(f"{prelude}\nundefined;")
+            if library:
+                ctx.eval(f"{library}\nundefined;")
             # The native object marshaller rejects nested empty strings. Parse
             # JSON in the VM so valid JSON arguments keep their exact values.
             ctx.eval(

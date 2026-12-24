@@ -45,6 +45,7 @@ from ptc_agent.agent.middleware.provider_cache import (
     breakpoint_marker,
     tag_last_text_block,
 )
+from ptc_agent.agent.middleware.closed_book import closed_book_settings
 from ptc_agent.agent.middleware.runtime_context.changes import SourceRead
 from ptc_agent.agent.middleware.runtime_context.durable import (
     build_update_message,
@@ -106,6 +107,8 @@ AGENT_MD_PATH = "/agent.md"
 # and one per memory tier, ``memory:<tier>``.
 SECTION_AGENT_MD = "agent_md"
 SECTION_MEMORY_PREFIX = "memory:"
+#: What a closed-book child's block keeps: who the work is for.
+CLOSED_BOOK_SECTIONS = frozenset({SECTION_WORKSPACE, SECTION_PROFILE, SECTION_IDENTITY})
 
 
 
@@ -755,7 +758,13 @@ class BaselineContextMiddleware(AgentMiddleware):
         """The block a call is sent for the epoch frozen in ``state``, or ""
         when it fails to render, so the call goes without it: context is never
         worth failing a turn for."""
-        return block_of(self.sent_sections(state))
+        sections = self.sent_sections(state)
+        # A child that answers from its prompt alone can use none of the
+        # sections about tools and files, and the scratchpad names the task:
+        # sent, it would split the prefix a workflow's children share.
+        if self._subagent and closed_book_settings() is not None:
+            sections = {k: v for k, v in sections.items() if k in CLOSED_BOOK_SECTIONS}
+        return block_of(sections)
 
     def sent_sections(self, state: Any) -> dict[str, str]:
         """The sections of the block a call is sent, keyed as

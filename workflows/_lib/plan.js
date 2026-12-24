@@ -1,0 +1,233 @@
+// Steps as data, run in dependency order: the frozen global `plan`. A workflow
+// declared in JSON, and the steps the `team` workflow has a model write, both
+// run through `plan.run`, on the same engine, board and quality gate as a
+// script. The fields of a step are documented in docs/WORKFLOWS.md.
+(function () {
+  const DONE = new Set(['done', 'partial'])
+  const text = (v) => typeof v === 'string' ? v : JSON.stringify(v)
+  const clip = (s, n) => s.length > n ? `${s.slice(0, n)}…（已截断，共 ${s.length} 字）` : s
+
+  // What a step with tools hands back: findings that go on the board, the
+  // files it wrote, what it still lacks and which sources disagree.
+  // The fields of a finding are told in FINDINGS_NOTE: a schema that spelled
+  // them out would pass the depth a dispatch may have.
+  const FINDINGS = {
+    type: 'object',
+    properties: {
+      status: gate.STATUS, summary: { type: 'string' }, findings: gate.list(40, ['text', 'sources']), files: gate.list(20, ['path']),
+      needs: gate.strings(8), conflicts: gate.strings(8),
+    },
+    required: ['status', 'summary', 'findings'],
+  }
+  const FINDINGS_NOTE = `findings 的每一条是 {"text", "sources", "topic", "as_of", "entity", "metric", "period", "value", "unit"}，前两项必填；files 的每一条是 {"path", "what"}。text 是一句可以单独核对的事实或结论，数字写全单位和期间；sources 写真实来源：你写出的数据文件路径、网页完整网址、或协作板编号（如 b12）。同一个指标请同时填 entity、metric、period、value、unit，便于程序发现来源之间的冲突。取到的数据先存成文件再引用。缺少的东西写进 needs，来源互相矛盾的写进 conflicts，不要猜。`
+
+  // {params.x}, {steps.id} and {steps.id.field} in a goal, an input or a
+  // step's `with`. A string that is one placeholder keeps the value's type.
+  const fill = (value, scope) => {
+    if (Array.isArray(value)) return value.map((v) => fill(v, scope))
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, fill(v, scope)]))
+    if (typeof value !== 'string') return value
+    const read = (path) => path.split('.').reduce((at, key) => (at === null || at === undefined ? undefined : at[key]), scope)
+    const only = value.match(/^\{((?:params|steps)[\w.-]*)\}$/)
+    if (only) return read(only[1]) ?? null
+    return value.replace(/\{((?:params|steps)[\w.-]*)\}/g, (all, path) => {
+      const found = read(path)
+      return found === undefined || found === null ? '（未提供）' : text(found)
+    })
+  }
+
+  // What one finished step passes to those that need it.
+  const handOver = (step, r) => {
+    const head = `### 步骤 ${step.id}（${step.title || step.by}）：${r.status}${r.reason ? `，${r.reason}` : ''}`
+    if (!DONE.has(r.status)) return `${head}\n没有结果，按缺口处理，不要猜。`
+    const lines = [head]
+    if (r.summary) lines.push(r.summary)
+    if (r.claims && r.claims.length) lines.push(r.claims.map((c) => `- ${JSON.stringify(c)}`).join('\n'))
+    if (r.files && r.files.length) lines.push(`文件：\n${r.files.map((f) => `- ${f.path}${f.what ? `（${f.what}）` : ''}`).join('\n')}`)
+    if (r.value !== undefined && !r.claims && !r.summary) lines.push(clip(text(r.value), 12000))
+    return lines.join('\n')
+  }
+
+  const run = async (spec, given, options = {}) => {
+    const params = given && typeof given === 'object' ? given : {}
+    const steps = spec.steps
+    const results = options.results || {}
+    const byId = Object.fromEntries(steps.map((s) => [s.id, s]))
+    const scope = { params, steps: {} }
+    const mode = spec.evidence || (params.research ? 'research' : 'board')
+    const target = params.research ? { research: params.research } : {}
+    let common = null
+
+    // The evidence every closed or gated step shares, read once: it opens
+    // each of their prompts, so they share one cached prefix.
+    const evidenceOf = (topic) => {
+      if (mode === 'research') {
+        if (!common) common = act('evidence', { topic: clip(options.topic || topic, 480), ...target })
+        return common
+      }
+      return null
+    }
+    // What the needed steps put on the board, and nothing else: no broadcast.
+    const boardOf = async (step) => {
+      const from = [...upstream(step)]
+      return from.length ? await act('board_read', { steps: from, limit: 24000 }) : { text: '', ids: [] }
+    }
+    const upstream = (step, seen = new Set()) => {
+      for (const id of step.needs || []) if (!seen.has(id)) { seen.add(id); if (byId[id]) upstream(byId[id], seen) }
+      return seen
+    }
+
+    const settle = async (step, r) => {
+      const out = { id: step.id, by: step.by, status: r.status, ...r }
+      results[step.id] = out
+      scope.steps[step.id] = out.claims ? { ...out, text: out.claims.map((c) => c.text).join('\n') } : { ...out, text: out.summary || text(out.value ?? '') }
+      return out
+    }
+
+    const execute = async (step) => {
+      const [kind, name] = step.by.includes(':') ? step.by.split(/:(.*)/s) : ['role', step.by]
+      const filled = { ...step, goal: fill(step.goal || '', scope), inputs: fill(step.inputs || [], scope), with: fill(step.with || {}, scope) }
+      if (kind === 'action') {
+        const opts = { ...target, ...filled.with }
+        if ((name === 'render_claims' || name === 'check_claims') && !opts.claims) {
+          opts.claims = (step.needs || []).flatMap((id) => (results[id] && results[id].claims) || [])
+        }
+        if (name === 'render_claims') {
+          if (mode === 'research' && !opts.id) opts.id = (await evidenceOf(options.topic || filled.goal || step.id)).id
+          opts.notes = { removed: Object.values(results).flatMap((r) => r.removed || []), gaps: gaps(), ...(opts.notes || {}) }
+          opts.title = opts.title || filled.goal || step.title || ''
+        }
+        const value = await act(name, opts)
+        return { status: 'done', value, ...(value && value.file ? { files: [{ path: value.file }] } : {}), ...(value && value.markdown ? { summary: value.markdown } : {}) }
+      }
+      if (kind === 'workflow') {
+        const value = await workflow(name, filled.with)
+        return { status: value && value.status === 'blocked' ? 'blocked' : 'done', value, summary: value && (value.answer || value.summary || value.markdown) }
+      }
+      return await dispatch(filled, name)
+    }
+
+    const dispatch = async (step, role) => {
+      const wants = step.deliverable || (step.gate === 'verified' ? 'claims' : 'findings')
+      const gated = step.gate === 'verified'
+      const closed = step.closed ?? (gated || wants === 'claims')
+      const board = await boardOf(step)
+      const shared = closed || gated ? await evidenceOf(step.goal) : null
+      const material = [
+        shared ? shared.text : '',
+        board.text,
+        (step.needs || []).map((id) => handOver(byId[id], results[id])).join('\n\n'),
+        step.inputs.length ? `## 其他输入\n${step.inputs.map((x) => `- ${x}`).join('\n')}` : '',
+      ].filter(Boolean).join('\n\n')
+      const note = gate.taskNote({
+        goal: step.goal,
+        inputs: material ? '上面的材料' : '没有前置材料',
+        scope: closed ? '只用本消息里的材料（没有工具，不能打开文件），不联网' : '可以使用你自己的工具；只做这一步，不要重做前面步骤已经完成的工作',
+        deliverable: wants === 'claims' ? '{"status", "claims": [{"text", "sources"}], "open_questions", "needs"}'
+          : wants === 'findings' ? '{"status", "summary", "findings", "files", "needs", "conflicts"}'
+            : wants === 'text' ? '正文文字' : '符合下面 JSON Schema 的结果',
+        acceptance: (step.acceptance || []).join('；') || (wants === 'claims' ? '每个数字和判断都引用上面材料里的编号；证据不够就写进 needs' : '每条事实都有真实来源；数字带单位、期间和数据时点'),
+      })
+      const rules = wants === 'claims'
+        ? 'Write in the language of the goal (Simplified Chinese when it is Chinese). Each claim is one or two plain sentences; put the IDs of the material that supports it in "sources", never inside the text. Every number must come from a cited ID.'
+        : wants === 'findings' ? FINDINGS_NOTE : ''
+      const prompt = [material, note, rules].filter(Boolean).join('\n')
+      const label = step.title || step.id
+      const base = { label, phase: options.phase, ...(step.timeout ? { timeout: step.timeout } : {}) }
+      const opts = closed ? gate.roleOf(role, base) : { agentType: role, fallback: gate.roles[role] || [], ...base }
+
+      if (wants === 'claims') {
+        const schema = gate.claimsSchema(step.max || 14)
+        const draft = await gate.attempt(prompt, { ...opts, schema })
+        if (!draft.ok) return { status: 'failed', reason: draft.reason, detail: draft.detail }
+        const claims = (draft.value.claims || []).filter(gate.validCitations)
+        const needs = draft.value.needs || []
+        if (!gated || !claims.length) return { status: claims.length ? 'done' : 'blocked', claims, needs, open: draft.value.open_questions || [] }
+        const id = shared ? shared.id : null
+        const unit = {
+          key: step.id, label, items: claims, needs, max: step.max || 14, evidence: material, write: () => prompt,
+          writer: { agentType: role, ...(step.timeout ? { timeout: step.timeout } : {}) },
+          verifier: { essential: true },
+          check: (items) => act('check_claims', { ...target, ...(id ? { id } : {}), claims: items }),
+          lookup: async (u) => {
+            if (!u.needs.length) return null
+            const extra = await act('lookup', { ...target, ...(id ? { id } : {}), needs: u.needs.slice(0, 6) }).catch(() => null)
+            return extra && extra.text ? extra : null
+          },
+        }
+        await gate.verified(unit)
+        const unchecked = unit.q.rounds[0].verifier === null
+        return {
+          status: unchecked ? 'failed' : unit.items.length ? (unit.q.removed.length ? 'partial' : 'done') : 'blocked',
+          ...(unchecked ? { reason: 'no_receipt' } : {}),
+          claims: unit.items, needs, open: draft.value.open_questions || [],
+          removed: unit.q.removed.map((r) => r.text), checked: !unchecked, quality: unit.q,
+        }
+      }
+      if (wants === 'findings') {
+        const reply = await gate.attempt(prompt, { ...opts, schema: FINDINGS })
+        if (!reply.ok) return { status: 'failed', reason: reply.reason, detail: reply.detail }
+        const v = reply.value
+        const posted = await act('board_post', { step: step.id, author: role, findings: v.findings || [], files: v.files || [], needs: v.needs || [], conflicts: v.conflicts || [] })
+        return { status: v.status || 'done', summary: v.summary, files: v.files || [], needs: v.needs || [], conflicts: [...(v.conflicts || []), ...(posted.conflicts || [])], entries: posted.ids }
+      }
+      const schema = typeof wants === 'object' ? { schema: wants } : {}
+      const reply = await gate.attempt(prompt, { ...opts, ...schema })
+      return reply.ok ? { status: 'done', value: reply.value, ...(typeof reply.value === 'string' ? { summary: reply.value } : {}) } : { status: 'failed', reason: reply.reason, detail: reply.detail }
+    }
+
+    const gaps = () => steps.flatMap((s) => {
+      const r = results[s.id]
+      if (!r) return []
+      const title = s.title || s.id
+      const out = []
+      if (r.status === 'failed') out.push(`${title}：没有完成（${r.reason || '未说明原因'}）`)
+      if (r.status === 'blocked') out.push(`${title}：材料不足，没有结果`)
+      if (r.status === 'skipped' && r.reason) out.push(`${title}：未执行（${r.reason}）`)
+      return out.concat((r.open || []).map((x) => `${title}：${x}`))
+    })
+
+    // Each step starts once everything it needs has settled. A failed step is
+    // a gap for those after it; a step all of whose inputs failed is skipped.
+    const started = {}
+    const start = (step) => started[step.id] || (started[step.id] = (async () => {
+      // Settled in an earlier round, a failure too: a new plan adds steps of its
+      // own rather than paying for the same failure again.
+      if (results[step.id]) return settle(step, results[step.id])
+      const before = await Promise.all((step.needs || []).map((id) => start(byId[id])))
+      if (step.when && !fill(`{${step.when}}`, scope)) return settle(step, { status: 'skipped' })
+      if (before.length && before.every((r) => !DONE.has(r.status))) return settle(step, { status: 'skipped', reason: '前置步骤都没有结果' })
+      phase(step.title || step.id)
+      try {
+        return await settle(step, await execute(step))
+      } catch (e) {
+        if (e instanceof TypeError || (e && e.name === 'NeedsInput')) throw e
+        return settle(step, { status: 'failed', reason: 'error', detail: String((e && e.message) || e) })
+      }
+    })())
+    await Promise.all(steps.map(start))
+
+    const last = spec.output || steps[steps.length - 1].id
+    const out = results[last]
+    const failed = steps.filter((s) => !DONE.has(results[s.id].status) && !(results[s.id].status === 'skipped' && !results[s.id].reason))
+    const hard = failed.filter((s) => !s.optional)
+    return {
+      status: !DONE.has(out.status) ? 'blocked' : hard.length || out.status === 'partial' ? 'partial' : 'done',
+      output: last,
+      ...(out.claims ? { claims: out.claims } : {}),
+      ...(out.summary ? { summary: out.summary } : {}),
+      ...(out.value !== undefined && !out.claims && !out.summary ? { value: out.value } : {}),
+      files: steps.flatMap((s) => results[s.id].files || []),
+      steps: steps.map((s) => ({ id: s.id, by: s.by, status: results[s.id].status, ...(results[s.id].reason ? { reason: results[s.id].reason } : {}) })),
+      gaps: gaps(),
+      needs: [...new Set(steps.flatMap((s) => results[s.id].needs || []))],
+      conflicts: [...new Set(steps.flatMap((s) => results[s.id].conflicts || []))],
+      removed: steps.flatMap((s) => results[s.id].removed || []),
+      ...(options.keep ? { results } : {}),
+    }
+  }
+
+  Object.defineProperty(globalThis, 'plan', {
+    value: Object.freeze({ run, fill, FINDINGS, FINDINGS_NOTE }), writable: false, configurable: false,
+  })
+})()

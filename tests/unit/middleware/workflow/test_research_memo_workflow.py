@@ -23,7 +23,7 @@ def receipt(prompt: str, issues) -> dict:
     import re as _re
 
     draft = prompt.split("## 程序发现的问题", 1)[0]
-    draft = draft[max(draft.rfind("## 回答（"), draft.rfind("## 备忘录（")):]
+    draft = draft[max(draft.rfind("## 草稿（"), draft.rfind("## 回答（"), draft.rfind("## 备忘录（")):]
     count = len(_re.findall(r"^\d+\. ", draft, _re.M))
     issues = list(issues or [])
     bad = {x["claim"]: x for x in issues if isinstance(x.get("claim"), int) and 0 <= x["claim"] < count}
@@ -35,7 +35,8 @@ def receipt(prompt: str, issues) -> dict:
 
 
 class Host:
-    def __init__(self, *, first_issues=(), verifier=(), second_issues=(), delivered=True):
+    def __init__(self, *, first_issues=(), verifier=(), second_issues=(), delivered=True, program_fixes=()):
+        self.program_fixes = list(program_fixes)
         self.first_issues, self.verifier, self.second_issues = list(first_issues), list(verifier), list(second_issues)
         self.delivered = delivered
         self.calls: list[tuple[str, dict]] = []
@@ -82,7 +83,8 @@ class Host:
             return {"key": opts["key"], "saved": True}
         if action == "check_memo":
             self.checks += 1
-            return {"issues": self.first_issues if self.checks == 1 else self.second_issues}
+            return {"issues": self.first_issues if self.checks == 1 else self.second_issues,
+                    "fixes": self.program_fixes if self.checks == 1 else []}
         if action == "memo":
             return {"file": f"memo/memo.{opts['format']}", "title": opts["title"], "sections": ["投资要点"], "claims": len(opts["claims"]), "numbers": {"matched": 3, "checked": 3}, "sealed": 4}
         raise AssertionError(action)
@@ -111,9 +113,10 @@ async def test_problems_are_revised_once_and_what_still_fails_is_removed():
     host = Host(first_issues=[{"claim": None, "problem": "缺少「财务与现金流」一节"}], verifier=[{"claim": 1, "problem": "推断过度"}], second_issues=[{"claim": 1, "problem": "仍然对不上"}])
     outcome = await _run(host, {"format": "docx"})
     assert outcome.status == "completed", outcome.error
-    assert host.labels == ["Memo draft", "Verify memo", "Revise memo", "Verify memo (revised)"]
+    # The revised sentence still fails the program check, so nothing is left to verify.
+    assert host.labels == ["Memo draft", "Verify memo", "Revise memo"]
     final = host.calls[-1][1]
-    assert [c["text"] for c in final["claims"]] == ["修改后一"]
+    assert [c["text"] for c in final["claims"]] == ["初稿一"]
     assert final["notes"]["unverified"] == ["修改后二"] and final["notes"]["first_issues"] == 2
 
 
@@ -131,24 +134,28 @@ def test_the_card_matches_the_script():
     assert "name: 'research-memo'" in SCRIPT
 
 
-@pytest.mark.parametrize("folder", ["research-memo", "research-question"])
-def test_the_scripts_schemas_fit_the_dispatch_caps(folder):
+@pytest.mark.asyncio
+async def test_the_schemas_sent_fit_the_dispatch_caps():
     """Each response schema passes the engine's own shape check (depth, keys)."""
-    import re
-
     from ptc_agent.agent.middleware.background_subagent.workflow.validation import _validate_schema
     from src.config.models import WorkflowOrchestrationConfig
 
-    script = (FOLDER.parent / folder / "workflow.js").read_text()
-    names = re.findall(r"^const (\w+) = \{\n  type: 'object'", script, re.M)
-    assert len(names) == 2
-    for name in names:
-        start = script.index(f"const {name} = ")
-        body = script[start + len(f"const {name} = "): script.index("\n}\n", start) + 2]
-        js = re.sub(r"//.*", "", body)
-        js = re.sub(r"(\w+):", r'"\1":', js).replace("'", '"')
-        js = re.sub(r",(\s*[}\]])", r"\1", js)
-        _validate_schema(json.loads(js), WorkflowOrchestrationConfig())
+    from . import test_research_question_workflow as question
+
+    seen = []
+
+    def recording(base):
+        class Recording(base):
+            async def agent(self, prompt, opts):
+                seen.append((opts["label"], opts["schema"]))
+                return await super().agent(prompt, opts)
+        return Recording(verifier=[{"claim": 1, "problem": "x"}])
+
+    await _run(recording(Host), {"format": "pdf"})
+    await question._run(recording(question.Host), {"question": "q?"})
+    assert {"Memo draft", "Verify memo", "Revise memo", "Answer", "Verify answer", "Revise answer"} <= {label for label, _ in seen}
+    for _, schema in seen:
+        _validate_schema(schema, WorkflowOrchestrationConfig())
 
 
 @pytest.mark.asyncio
@@ -196,3 +203,17 @@ async def test_a_failed_second_check_keeps_the_verified_sentences():
     assert [c["text"] for c in final["claims"]] == ["初稿一"]
     assert final["claims"][0]["section"] == "thesis"
     assert final["notes"]["unverified"] == ["改后二"]
+
+
+@pytest.mark.asyncio
+async def test_a_figure_the_program_filled_in_reaches_the_memo():
+    host = Host(program_fixes=[{"claim": 0, "text": "营收 8,942.38 亿新台币", "sources": ["tsm#fact-1"], "expanded": ["fact:revenue:FY2024"]}])
+    outcome = await _run(host, {"format": "docx"})
+    assert outcome.status == "completed", outcome.error
+    assert host.calls[-1][1]["claims"][0] == {"section": "thesis", "text": "营收 8,942.38 亿新台币", "sources": ["tsm#fact-1"]}
+
+
+@pytest.mark.parametrize("folder", ["research-memo", "research-question", "company-research"])
+def test_no_script_hard_codes_the_dollar(folder):
+    script = (FOLDER.parent / folder / "workflow.js").read_text()
+    assert "figures in 亿美元" not in script

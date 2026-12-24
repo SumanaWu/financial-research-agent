@@ -222,13 +222,15 @@ async def dispatch(
     preapproved: bool = False,
     company_research: dict | None = None,
     batch_request: str | None = None,
+    own_workspace: bool = False,
 ) -> Command:
     """Start ``question`` as a background turn of a workspace's own agent.
 
     The workspace is ``thread_id``'s when continuing one, else ``workspace_id``;
     the caller refuses a call naming neither. The dispatcher's own workspace is
     refused: a turn there is the dispatcher again, not the agent of the
-    workspace it meant. A ``preapproved`` hand-off, one the user approved in
+    workspace it meant. Except with ``own_workspace``: a company research runs
+    as a thread of its own beside the analyst's that asks for it. A ``preapproved`` hand-off, one the user approved in
     advance, starts without asking.
     """
     import aiohttp
@@ -301,7 +303,10 @@ async def dispatch(
     # Any Home row or its stand-in, not only the dispatcher's: a turn there is
     # never a workspace's analyst.
     if (
-        workspace_id == normalize_uuid(configurable.get("workspace_id"))
+        (
+            workspace_id == normalize_uuid(configurable.get("workspace_id"))
+            and not (own_workspace and research_metadata is not None)
+        )
         or is_reserved_row(workspace)
     ):
         return error_command(
@@ -374,7 +379,7 @@ async def dispatch(
             research_metadata["origin"] = {
                 "type": "agent",
                 "id": configurable.get("thread_id"),
-                "agent": "chief_of_staff",
+                "agent": "analyst" if own_workspace else "chief_of_staff",
             }
             try:
                 await create_thread(

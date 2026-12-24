@@ -20,7 +20,7 @@ from pathlib import Path
 from .check import References, check_and_repair, check_claims, text_numbers
 
 # Working files of the memo workflow; only the delivered memo is sealed.
-MEMO_WORK = {"draft.json", "notes.json", "brief.md"}
+MEMO_WORK = {"draft.json", "notes.json", "brief.md", "needs.json"}
 
 FORMATS = ("docx", "pdf")
 # The memo's sections, in order, and what each must do.

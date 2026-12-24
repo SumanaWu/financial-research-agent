@@ -339,6 +339,18 @@ async def _handle_update(
             status="error",
         )
 
+    if not task.takes_messages:
+        return ToolMessage(
+            content=(
+                f"Error: {task.display_id} is a workflow that does not read instructions while it runs, "
+                "so nothing was sent. Wait for its result, or stop it and run it again with changed params "
+                f"(RunWorkflow(resume_from=\"{task.task_id}\", params=...) reuses every step that stays the same)."
+            ),
+            tool_call_id=tool_call_id,
+            name="Task",
+            status="error",
+        )
+
     state, detail = await mw._admit_followup(task, prompt, input_id=input_id)
     if state == "accepted":
         input_id = detail
@@ -350,7 +362,10 @@ async def _handle_update(
             input_id=input_id,
         )
         return ToolMessage(
-            content=f"Follow-up sent to **{task.display_id}**. The subagent will receive your instructions before its next reasoning step.",
+            content=f"Follow-up sent to **{task.display_id}**. "
+            + ("The workflow reads it at its next checkpoint; its result says whether it was used."
+               if task.subagent_type == WORKFLOW_SUBAGENT_TYPE
+               else "The subagent will receive your instructions before its next reasoning step."),
             tool_call_id=tool_call_id,
             name="Task",
             additional_kwargs={

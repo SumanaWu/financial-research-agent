@@ -20,8 +20,8 @@ class Diagnostic(BaseModel):
     level: Literal["info", "warning", "error"] = "warning"
     # plugin = the whole bundle; mcp = the MCP component; entry = one mcp.json
     # server; skill = one skills/ directory; subagent = one agents/ file;
-    # file = an archive member.
-    scope: Literal["plugin", "mcp", "entry", "skill", "subagent", "file"] = "plugin"
+    # workflow = one workflows/ entry; file = an archive member.
+    scope: Literal["plugin", "mcp", "entry", "skill", "subagent", "workflow", "file"] = "plugin"
     # The entry key / skill dir / file path the finding is about; "" = whole
     # plugin.
     target: str = ""
@@ -49,7 +49,7 @@ ComponentStatus = Literal[
 class ComponentResult(BaseModel):
     """The outcome for one declared component (an mcp.json entry, a skill or a subagent)."""
 
-    kind: Literal["mcp", "skill", "subagent"]
+    kind: Literal["mcp", "skill", "subagent", "workflow"]
     # The component's identity in the package: the mcp.json key, the
     # skills/ directory name or the agents/ file name. Stable across renames,
     # so update diffs use it.
@@ -107,6 +107,7 @@ class InstallReport(BaseModel):
     servers_created: int = 0
     skills_created: int = 0
     subagents_created: int = 0
+    workflows_created: int = 0
 
     @property
     def landed_whole(self) -> bool:
@@ -136,7 +137,7 @@ class InstallReport(BaseModel):
 class PluginComponentRef(BaseModel):
     """A component row still owned by the plugin — the detail view's chips."""
 
-    kind: Literal["mcp", "skill", "subagent"]
+    kind: Literal["mcp", "skill", "subagent", "workflow"]
     name: str
     key: str
     # Subagents only: the user changed it. Uninstall takes those changes, and

@@ -96,6 +96,11 @@ class BackgroundTask:
     hidden from agent-facing aggregation: turn notifications, wait-all, and
     the TaskOutput overview."""
 
+    takes_messages: bool = True
+    """Whether what is sent into the task while it runs is ever read. A
+    workflow run that never looks (``inbox()``) says no, and the sender is
+    told instead of left waiting."""
+
     asyncio_task: asyncio.Task | None = None
     """The asyncio.Task object running the background wrapper."""
 

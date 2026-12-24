@@ -1,0 +1,124 @@
+"""The shared workflow library: retries that fit the failure, and the gate any script delivers through."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from ptc_agent.agent.middleware.background_subagent.workflow.engine import WorkflowLimits, run_workflow_script
+from ptc_agent.agent.middleware.background_subagent.workflow.library import library_source
+
+from .conftest import workflow_script
+
+
+class Host:
+    """Answers each dispatch from a list of ``agent_result`` replies."""
+
+    def __init__(self, replies: list[dict[str, Any]]) -> None:
+        self.replies = list(replies)
+        self.prompts: list[str] = []
+        self.opts: list[dict] = []
+        self.logs: list[str] = []
+
+    async def agent(self, prompt, opts):  # pragma: no cover - the library asks for reasons
+        raise AssertionError
+
+    async def agent_result(self, prompt: str, opts: dict[str, Any]) -> dict[str, Any]:
+        self.prompts.append(prompt)
+        self.opts.append(opts)
+        return self.replies.pop(0)
+
+    def phase(self, title: str) -> None: ...
+
+    def log(self, message: str) -> None:
+        self.logs.append(message)
+
+
+def fails(reason: str, detail: str = "") -> dict[str, Any]:
+    return {"ok": False, "value": None, "reason": reason, "detail": detail}
+
+
+def gives(value: Any) -> dict[str, Any]:
+    return {"ok": True, "value": value}
+
+
+async def _run(body: str, host: Host) -> Any:
+    outcome = await run_workflow_script(workflow_script(body), None, host, WorkflowLimits())
+    assert outcome.status == "completed", outcome.error
+    return outcome.result
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("reason", "sent"), [
+    ("timeout", 2), ("invalid_schema", 2), ("rate_limited", 2), ("provider_error", 2), ("error", 2),
+    ("cancelled", 1), ("cap_reached", 1), ("suspended", 1),
+])
+async def test_only_what_a_retry_can_cure_is_sent_again(reason, sent) -> None:
+    host = Host([fails(reason, "detail"), fails(reason, "detail"), fails(reason)])
+    result = await _run("return await gate.attempt('p', {label: 'x', agentType: 'a'});", host)
+    assert len(host.prompts) == sent
+    assert result["ok"] is False and result["reason"] == reason
+
+
+@pytest.mark.asyncio
+async def test_a_malformed_reply_is_told_what_was_wrong_after_the_shared_prefix() -> None:
+    host = Host([fails("invalid_schema", "'claims' is required"), gives({"a": 1})])
+    assert await _run("return await gate.ask('the brief and the task', {});", host) == {"a": 1}
+    assert host.prompts[1].startswith(host.prompts[0]) and "'claims' is required" in host.prompts[1]
+
+
+@pytest.mark.asyncio
+async def test_a_rate_limit_waits_before_the_second_try() -> None:
+    host = Host([fails("rate_limited"), gives("v")])
+    await _run("return await gate.ask('p', {});", host)
+    assert "delay" not in host.opts[0] and 4 <= host.opts[1]["delay"] <= 12
+
+
+GATE = """
+const claims = [{text: 'one', sources: ['a']}, {text: 'two', sources: ['b']}];
+const checks = [];
+const unit = {
+  key: 'part', label: 'part', items: claims, evidence: '<evidence>', write: () => '<evidence>\\ntask',
+  writer: {agentType: 'general-purpose'},
+  check: async (items) => { checks.push(items.length); return {issues: [], fixes: []}; },
+};
+await gate.verified(unit);
+return {items: unit.items, q: unit.q, checks};
+"""
+
+
+@pytest.mark.asyncio
+async def test_any_script_can_deliver_through_the_gate() -> None:
+    host = Host([
+        gives({"results": [{"claim": 0, "ok": True}, {"claim": 1, "ok": False, "problem": "没有依据"}]}),
+        gives({"fixes": [{"index": 0, "text": "tampered", "sources": []}, {"index": 1, "text": "two, narrower", "sources": ["b"]}]}),
+        gives({"results": [{"claim": 0, "ok": True}]}),
+    ])
+    out = await _run(GATE, host)
+    assert [c["text"] for c in out["items"]] == ["one", "two, narrower"]
+    assert out["q"]["verifier"] == 1 and out["q"]["removed"] == [] and out["checks"] == [2, 2]
+    assert all(p.startswith("<evidence>") for p in host.prompts)  # one cached prefix for all three
+    assert host.opts[0]["agentType"] == "verifier" and host.opts[1]["agentType"] == "general-purpose"
+
+
+@pytest.mark.asyncio
+async def test_nothing_is_delivered_without_a_receipt() -> None:
+    out = await _run(GATE, Host([gives({"results": "?"}), gives({"issues": []})]))
+    assert out["items"] == [] and out["q"]["unchecked"] == ["part"]
+
+
+@pytest.mark.asyncio
+async def test_the_library_cannot_be_replaced_by_a_script() -> None:
+    host = Host([])
+    assert await _run("try { gate.verified = () => 1 } catch (e) {} try { globalThis.gate = 1 } catch (e) {} return typeof gate.verified === 'function' && gate.verified.length;", host) == 1
+
+
+def test_the_library_is_read_again_when_a_file_changes(tmp_path) -> None:
+    folder = tmp_path / "workflows" / "_lib"
+    assert library_source(tmp_path) == ""
+    folder.mkdir(parents=True)
+    (folder / "a.js").write_text("1")
+    assert library_source(tmp_path) == "1"
+    (folder / "b.js").write_text("2")
+    assert library_source(tmp_path) == "1\n;\n2"

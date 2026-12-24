@@ -6,8 +6,27 @@
   "side_effects": "Writes only research/<thread id>/answers/<qid>/; the sealed report is not changed.",
   "params": {
     "type": "object",
-    "properties": { "question": { "type": "string", "minLength": 2, "maxLength": 500 } },
-    "required": ["question"],
+    "properties": {
+      "question": {
+        "type": "string",
+        "minLength": 2,
+        "maxLength": 500
+      },
+      "research": {
+        "type": "string",
+        "minLength": 8,
+        "maxLength": 80,
+        "description": "The thread id of a delivered company research in this workspace; leave it out inside a company-research thread."
+      }
+    },
+    "required": [
+      "question"
+    ],
     "additionalProperties": false
-  }
+  },
+  "permissions": [
+    "evidence.read",
+    "output.write"
+  ],
+  "protected": true
 }

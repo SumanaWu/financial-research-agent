@@ -27,7 +27,7 @@ def test_every_shipped_workflow_has_a_capability_file() -> None:
     registry = PrebuiltWorkflowRegistry(ROOT)
     assert registry.names()
     for name in registry.names():
-        assert (ROOT / "workflows" / name / "capability.json").is_file(), name
+        assert any((ROOT / "workflows" / name / f).is_file() for f in ("capability.json", "workflow.json")), name
         card = registry.card(name)
         assert card is not None and card.kind == "workflow"
         assert card.use_when != registry.meta(name).description, name

@@ -7,10 +7,32 @@
   "params": {
     "type": "object",
     "properties": {
-      "format": { "type": "string", "enum": ["docx", "pdf"] },
-      "rewrite": { "type": "boolean", "description": "Request a new memo draft instead of converting the verified edition." }
+      "format": {
+        "type": "string",
+        "enum": [
+          "docx",
+          "pdf"
+        ]
+      },
+      "rewrite": {
+        "type": "boolean",
+        "description": "Request a new memo draft instead of converting the verified edition."
+      },
+      "research": {
+        "type": "string",
+        "minLength": 8,
+        "maxLength": 80,
+        "description": "The thread id of a delivered company research in this workspace; leave it out inside a company-research thread."
+      }
     },
-    "required": ["format"],
+    "required": [
+      "format"
+    ],
     "additionalProperties": false
-  }
+  },
+  "permissions": [
+    "evidence.read",
+    "output.write"
+  ],
+  "protected": true
 }

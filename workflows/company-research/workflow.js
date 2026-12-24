@@ -1,45 +1,24 @@
 export const meta = { name: 'company-research', description: 'SEC point-in-time company research, alone or against up to four peers: programs collect, calculate, brief and seal; evidence analysts write each section closed-book from a program-built brief, the program and a verifier check every claim, writers fix only what failed while the editor reads what passed, and the program fills what is still missing once' }
 
+// The dispatches, receipts, revisions and the check-verify-revise loop are the
+// shared library's (workflows/_lib/gate.js, the global `gate`); this script
+// holds what is particular to the research: its parts, the editor who reads
+// what passed, the reviews of earlier judgments and the sealed delivery.
+const { roleOf, attempt, ask, validCitations, verify, FIXES, list, strings, STATUS } = gate
+
 // Dispatch schemas are capped at five levels of nesting (schema_max_depth), so
 // list items are pinned by their required keys only; the program check and
 // finalize test every text and citation anyway.
-const CLAIMS = {
-  type: 'object',
-  properties: {
-    status: { type: 'string', enum: ['done', 'partial', 'blocked'] },
-    claims: { type: 'array', maxItems: 14, items: { type: 'object', required: ['text', 'sources'] } },
-    open_questions: { type: 'array', maxItems: 6, items: { type: 'string' } },
-    needs: { type: 'array', maxItems: 6, items: { type: 'string' } },
-  },
-  required: ['status', 'claims'],
-}
+const CLAIMS = gate.claimsSchema(14)
 const JUDGMENTS = {
   type: 'object',
-  properties: {
-    status: { type: 'string', enum: ['done', 'partial', 'blocked'] },
-    judgments: { type: 'array', maxItems: 5, items: { type: 'object', required: ['statement', 'sources'] } },
-    open_questions: { type: 'array', maxItems: 6, items: { type: 'string' } },
-    needs: { type: 'array', maxItems: 6, items: { type: 'string' } },
-  },
+  properties: { status: STATUS, judgments: list(5, ['statement', 'sources']), open_questions: strings(6), needs: strings(6) },
   required: ['status', 'judgments'],
 }
 const REVIEWS = {
   type: 'object',
-  properties: {
-    status: { type: 'string', enum: ['done', 'partial', 'blocked'] },
-    reviews: { type: 'array', maxItems: 4, items: { type: 'object', required: ['base_id', 'verdict', 'reason', 'sources'] } },
-    open_questions: { type: 'array', maxItems: 6, items: { type: 'string' } },
-  },
+  properties: { status: STATUS, reviews: list(4, ['base_id', 'verdict', 'reason', 'sources']), open_questions: strings(6) },
   required: ['status', 'reviews'],
-}
-// One verdict per claim sent: a claim the verifier leaves out is not passed.
-const VERDICT = {
-  type: 'object',
-  properties: {
-    results: { type: 'array', maxItems: 40, items: { type: 'object', required: ['claim', 'ok'] } },
-    issues: { type: 'array', maxItems: 10, items: { type: 'object', required: ['problem'] } },
-  },
-  required: ['results'],
 }
 const EDIT = {
   type: 'object',
@@ -52,25 +31,12 @@ const EDIT = {
   required: ['summary', 'drop', 'judgment_conflicts'],
 }
 
-// A revision returns only what it changes; claims it does not list stay as they were.
-const FIXES = {
-  type: 'object',
-  properties: { fixes: { type: 'array', maxItems: 20, items: { type: 'object' } } },
-  required: ['fixes'],
-}
-
 // Timeouts per kind of work (seconds); a child that times out or fails is sent
 // once more. A closed-book child answers in one model call, so these bound a
 // stuck call, not a search through files. Set from the Phase 6 real runs
 // (152 writes: p95 60 s, max 160 s; 154 checks: p95 37 s, max 119 s; the
 // editor on low reasoning: under 100 s), with room above the longest seen.
 const TIMEOUT = { write: 240, verify: 150, edit: 240 }
-
-// Who stands in when an operator switched a role off (subagents.enabled).
-// A writer never stands in for the verifier: no one checks their own work.
-// Every research dispatch is closed-book: no tools, the evidence is in the prompt.
-const FALLBACK = { 'sec-analyst': ['equity-analyst'], 'valuation-analyst': ['sec-analyst'], verifier: ['research-editor'], 'research-editor': ['verifier'] }
-const roleOf = (agentType, opts) => ({ agentType, fallback: FALLBACK[agentType] || [], closed: true, ...opts })
 
 const TASKS = {
   business: { label: 'Business', ask: 'Describe what the company does: segments, products and services, customers, geography and business model, as the latest annual filing states them. 4-8 claims.' },
@@ -97,9 +63,8 @@ KIND_ASKS.broker = { ...KIND_ASKS.bank, trends: KIND_ASKS.bank.trends.replace('t
 
 const CITE = 'Write in Simplified Chinese for an investor: plain sentences, amounts in 亿 of the reporting currency the shared brief names (亿美元 for USD) or %, never an ID, file name or JSON field name inside the text (IDs go only in sources). Use a separate string per ID, never concatenate IDs. Cite only IDs that appear in this message: table IDs (short IDs such as fact:revenue:FY2024 or fact:revenue:FY2025Q3 are fine), paragraph IDs and accession numbers. You may also write a short ID in braces inside the sentence, such as {fact:revenue:FY2025Q3}, and the program puts in the exact figure and its source. You have no tools and cannot open files: everything you may use is in this message. Every number in a sentence must come from a cited source. Do not explain causes the evidence does not state. If the evidence cannot support part of the task, say so in open_questions or needs instead of guessing.'
 
-// The task note every dispatch carries: goal, inputs, scope, deliverable and acceptance.
-const envelope = (goal, deliverable, acceptance) =>
-  `## 任务单\n- 目标：${goal}\n- 输入：上面的共用简报和本段证据\n- 范围：只用本消息里的材料（没有工具，不能打开文件），不联网\n- 交付：${deliverable}\n- 验收：${acceptance}\n`
+// The task note every dispatch carries.
+const envelope = (goal, deliverable, acceptance) => gate.taskNote({ goal, inputs: '上面的共用简报和本段证据', deliverable, acceptance })
 
 phase('Prepare data')
 // The peers start with the main company: their SEC reads share one rate limit
@@ -138,9 +103,6 @@ const timed = (key, run) => {
   const started = Date.now()
   return run().then((result) => { agentSeconds[key] = Math.round((Date.now() - started) / 100) / 10; return result })
 }
-// One more try after a failure or timeout; null when both fail.
-const twice = async (run) => { const first = await run(); return first || run() }
-
 // Units of work: each is written, checked, verified and, where something
 // failed, revised once and verified again.
 const units = []
@@ -186,15 +148,8 @@ for (let i = 0; i < reviewTargets.length;) {
     write: () => `${common}\n${briefs.join('\n')}\n${envelope(`Test each earlier judgment above (${batch.map((j) => j.id).join(', ')}) against the evidence now available, especially the new filings. For each give a verdict: "support" (new evidence confirms it), "weaken" (new evidence contradicts part of it), "mixed" (evidence points both ways) or "insufficient" (nothing new bears on it); the reason in one or two sentences; and, when the verdict is weaken or mixed and the evidence supports a narrower wording, that wording in proposed_statement (otherwise leave it out: the verdict and reason stand on their own).`, '{"status", "reviews": [{"base_id", "verdict", "reason", "proposed_statement", "sources"}]}', '每条旧判断都有一个结论和引用')}\n${CITE}\nReturn {"status": "done", "reviews": [{"base_id": "J1", "verdict": "...", "reason": "...", "proposed_statement": "...", "sources": ["..."]}], "open_questions": []}.`,
   })
 }
-// Preserve the claim index. A malformed citation group must be rewritten,
-// never truncated or sent to the host where it would abort the entire run.
-const validCitations = item => item && typeof (item.text || item.reason || item.statement) === 'string' &&
-  (item.text || item.reason || item.statement).length <= 2000 && (item.proposed_statement || '').length <= 2000 &&
-  Array.isArray(item.sources) && item.sources.length <= 128 &&
-  item.sources.every(s => typeof s === 'string' && s.length <= 200)
 const schemaOf = { claims: CLAIMS, judgments: JUDGMENTS, reviews: REVIEWS }
 const itemsOf = (unit, result) => (result && Array.isArray(result[unit.kind])) ? result[unit.kind] : null
-const textOf = (unit, item) => String((item && item[unit.field]) || '')
 
 // Stages: each part's draft and its checked final text are saved as they
 // finish, so a resumed run (args.resume) skips what an earlier run completed.
@@ -208,7 +163,7 @@ const stageOf = async (key) => {
 }
 const save = (key, data) => research('save', { key, data: { stamp, ...data } }).catch((e) => log(`could not save stage ${key}: ${String(e && e.message || e)}`))
 for (const unit of units) {
-  unit.q = { program: 0, verifier: 0, revised: false, removed: [], unchecked: [], uncovered: [], autofixed: [], expanded: 0 }
+  unit.q = gate.freshRecord()
   // Settles when this part's first check is done: the editor reads only what
   // passed it, so it starts as soon as every part has been checked once.
   unit.firstPass = new Promise((resolve) => { unit.passed = resolve })
@@ -230,75 +185,6 @@ for (const unit of units) {
 }
 const restored = units.filter((u) => u.restored).map((u) => u.key)
 if (restored.length) log(`resuming: ${restored.length} part(s) restored (${restored.join(', ')})`)
-const numbered = (items) => items.map(([i, item]) => `${i}. ${JSON.stringify(item)}`).join('\n')
-
-// A receipt: one verdict per claim sent. Small shape errors are read
-// leniently (a claim number given as a string, a fail without a reason);
-// a remark the verifier marks as not failing the sentence is a pass. A claim
-// left out, or named twice with different verdicts, is not passed.
-const remarkOnly = (x) => x.blocking === false || /不影响(通过|结论|核对)|non-blocking/i.test(String(x.problem || ''))
-const receiptOf = (reply, count) => {
-  if (!reply || !Array.isArray(reply.results)) return null
-  const verdicts = new Map()
-  for (const row of reply.results) {
-    if (!row || typeof row !== 'object') continue
-    const claim = Number(row.claim)
-    if (!Number.isInteger(claim) || claim < 0 || claim >= count) continue
-    const ok = row.ok === true || (row.ok !== false && String(row.ok) === 'true') || (row.ok === false && remarkOnly(row))
-    const problem = String(row.problem || '').trim() || '核验员判定这句没有被证据支撑'
-    const before = verdicts.get(claim)
-    if (before && before.ok !== ok) verdicts.set(claim, { ok: false, problem: before.ok ? problem : before.problem })
-    else if (!before) verdicts.set(claim, { ok, problem })
-  }
-  const issues = []
-  const confirmed = new Set()
-  for (const [claim, v] of verdicts) {
-    if (v.ok) confirmed.add(claim)
-    else issues.push({ claim, problem: v.problem })
-  }
-  for (const x of Array.isArray(reply.issues) ? reply.issues : []) {
-    if (x && typeof x === 'object' && String(x.problem || '').trim() && !remarkOnly(x)) issues.push({ claim: null, problem: String(x.problem) })
-  }
-  const missing = [...Array(count).keys()].filter((i) => !verdicts.has(i))
-  return { issues, confirmed, missing }
-}
-// Verify `rows` ([index, item] pairs). The verifier sees them numbered 0..n-1;
-// results come back keyed by the original index. A reply with no results is
-// sent once more; a reply that leaves claims out is asked again for those
-// claims only. A claim still without a verdict is reported in `missing`.
-const verify = async (unit, rows, programIssues, round, extra = {}, context = '') => {
-  const ask = (subset, issues) => agent(
-    `${common}\n${unit.brief}${unit.supplementText || ''}\n${envelope(
-      `Check the draft "${unit.label}" below claim by claim: does each cited paragraph or value really support the sentence; does any sentence go beyond the evidence (causes, forecasts, comparisons without a source); does any number disagree with the briefs; does any sentence contradict the passed sentences listed as context? The program has already found the problems listed; confirm or add to them.`,
-      '{"results": [{"claim": <index>, "ok": true|false, "problem"}], "issues": [{"problem"}]}',
-      '每句恰好一个结论；只核事实和引用，不评价文笔；不通过的写出依据',
-    )}\nThe briefs above are the evidence the writer had.${context ? `\n## 已通过的句子（只作对照，不用核）\n${context}` : ''}\n## 草稿（第 ${round} 稿）\n${subset.map(([, item], k) => `${k}. ${JSON.stringify(item)}`).join('\n')}\n## 程序发现的问题\n${JSON.stringify(issues)}\nReturn {"results": [{"claim": 0, "ok": true, "problem": ""}, ...], "issues": []}: one result for every claim above, in order. "issues" holds only problems of the part as a whole (something missing). List as not ok only problems that make a sentence wrong.`,
-    roleOf('verifier', { label: `Verify ${unit.label}${round > 1 ? ' (revised)' : ''}`, schema: VERDICT, timeout: TIMEOUT.verify, ...extra }),
-  ).catch(() => null)
-  const localIssues = (subset) => programIssues
-    .filter((x) => x.claim == null || subset.some(([i]) => i === x.claim))
-    .map((x) => x.claim == null ? x : { ...x, claim: subset.findIndex(([i]) => i === x.claim) })
-  let receipt = receiptOf(await ask(rows, localIssues(rows)), rows.length)
-  let dispatches = 1
-  if (!receipt) {
-    receipt = receiptOf(await ask(rows, localIssues(rows)), rows.length)
-    dispatches = 2
-    if (!receipt) return null
-  }
-  const issues = receipt.issues.map((x) => x.claim == null ? x : { ...x, claim: rows[x.claim][0] })
-  const confirmed = new Set([...receipt.confirmed].map((k) => rows[k][0]))
-  let missing = receipt.missing.map((k) => rows[k][0])
-  if (missing.length && dispatches < 2) {
-    const subset = rows.filter(([i]) => missing.includes(i))
-    const again = receiptOf(await ask(subset, localIssues(subset)), subset.length)
-    if (again) {
-      for (const x of again.issues) issues.push(x.claim == null ? x : { ...x, claim: subset[x.claim][0] })
-      for (const k of again.confirmed) confirmed.add(subset[k][0])
-      missing = again.missing.map((k) => subset[k][0])
-    }
-  }
-  return { issues, confirmed, missing }
-}
 // Every earlier judgment a batch was given gets a verdict: one whose review was
 // not returned, or was removed by the checks, stays as it was ("insufficient",
 // no new wording), so the judgments tab and the next review still list it.
@@ -336,71 +222,29 @@ const fetchSupplement = async (unit) => {
   if (extra && extra.paragraphs) unit.supplementText = `\n${extra.text}`
   return extra && extra.paragraphs ? extra : null
 }
-// A revision lists only its changes: {index, ...corrected item} replaces a
-// failed claim, {index, drop: true} deletes one, {index: null, ...item} adds
-// what a whole-part problem or the supplement covers. Claims that passed are
-// frozen: a change to one is ignored.
 const FIELDS = {
-  claims: '"text", "sources"',
   judgments: '"statement", "sources"',
   reviews: '"base_id", "verdict", "reason", "proposed_statement", "sources"',
 }
-const REVISE = (fields) => `## 修改任务（以此为准：只交回改动，不要重交整稿）\nFix exactly what the problems above name, under the same rules. Only the claims listed under 待修改 may change; the others passed the checks and stay as they are. Return {"fixes": [...]}, one entry per change:\n- {"index": n, ${fields}} replaces claim n with its corrected version;\n- {"index": n, "drop": true} deletes claim n when the evidence cannot support it;\n- {"index": null, ${fields}} adds what a problem without a claim number says is missing, or what the supplementary evidence now lets you write.\nWork only from the material in this message. When the evidence for a fix is not there, drop the claim or leave the missing item out.`
-const applyFixes = (unit, reply, open) => {
-  if (!reply || !Array.isArray(reply.fixes)) return null
-  const items = unit.items.slice(), dropped = new Set(), added = []
-  for (const fix of reply.fixes) {
-    if (!fix || typeof fix !== 'object') continue
-    const { index, drop, ...item } = fix
-    const at = Number.isInteger(index) && index >= 0 && index < items.length ? index : null
-    if (at !== null && !open.has(at)) continue // a passed claim is frozen
-    if (drop === true) { if (at !== null) dropped.add(at); continue }
-    if (typeof item[unit.field] !== 'string' || !item[unit.field].trim() || !Array.isArray(item.sources)) continue
-    if (at !== null) items[at] = unit.kind === 'reviews' ? { ...item, base_id: items[at].base_id } : item
-    else if (unit.kind !== 'reviews' || ((unit.targets || []).includes(item.base_id) &&
-      !items.concat(added).some(r => r.base_id === item.base_id))) added.push(item)
-  }
-  // The writer's own deletions are not failures: the delivered part is still
-  // fully checked. They are listed apart from what the checks removed.
-  unit.q.withdrawn = [...(unit.q.withdrawn || []), ...[...dropped].map(i => ({ section: unit.key,
-    ...(items[i].base_id ? { base_id: items[i].base_id } : {}), text: textOf(unit, items[i]).slice(0, 200) }))]
-  // Additions never take a part past its own size (5 judgments, 14 claims, a
-  // review per judgment): what was kept comes first.
-  const kept = items.map((item, i) => dropped.has(i) ? null : item).filter(Boolean)
-  const room = Math.max(0, (MAX_ITEMS[unit.kind] || 14) - kept.length)
-  return kept.concat(added.slice(0, room))
-}
 const MAX_ITEMS = { claims: 14, judgments: 5, reviews: 4 }
-// The program check of a whole part. Its own corrections (short IDs and
-// placeholders turned into figures and filing IDs, a fact ID of the wrong
-// period whose numbers match the right one) are applied before anyone reads
-// the draft, never to a frozen claim.
+// The program check of a whole part, as the gate asks for it.
 const kindOf = (unit) => unit.kind === 'judgments' ? 'candidates' : unit.kind
-const programCheck = async (unit, frozen = new Set()) => {
+const programCheck = (unit) => async (items) => {
   const kind = kindOf(unit)
   const section = kind === 'claims'
   const report = await research('check', { unit: unit.key,
-    analysis: section ? { [unit.key]: unit.items } : {},
-    judgments: section ? {} : { [kind]: unit.items },
+    analysis: section ? { [unit.key]: items } : {},
+    judgments: section ? {} : { [kind]: items },
   })
   const result = section ? report.sections[unit.key] : report.judgments[kind]
-  for (const fix of (result && result.fixes) || []) {
-    const item = unit.items[fix.claim]
-    if (!item || frozen.has(item)) continue
-    const next = { ...item, sources: fix.sources }
-    for (const f of ['text', 'statement', 'reason', 'proposed_statement']) if (typeof fix[f] === 'string') next[f] = fix[f]
-    unit.items[fix.claim] = next
-    if (fix.replaced) unit.q.autofixed.push({ section: unit.key, ...(item.base_id ? { base_id: item.base_id } : {}), replaced: fix.replaced })
-    if (fix.expanded) unit.q.expanded += 1
-  }
   const issues = ((result && result.issues) || []).slice()
-  for (const [claim, item] of unit.items.entries()) {
+  for (const [claim, item] of items.entries()) {
     const invalidReview = unit.kind === 'reviews' && !['support', 'weaken', 'mixed', 'insufficient'].includes(item.verdict)
     if ((!item.sources.length || invalidReview) && !issues.some(x => x.claim === claim)) {
       issues.push({ claim, problem: '引用或判断格式错误，请检查 verdict 并逐项列出来源 ID' })
     }
   }
-  return { issues, ok: Boolean(result) || !prepared.fingerprint }
+  return { issues, fixes: result && result.fixes, ok: Boolean(result) || !prepared.fingerprint }
 }
 const normalize = (unit) => {
   unit.items = (unit.items || []).map(item => validCitations(item) ? item : { ...item, sources: [] })
@@ -409,9 +253,25 @@ const normalize = (unit) => {
       all.findIndex(v => v && v.base_id === r.base_id) === i)
   }
 }
-const remove = (unit, index, reason) => {
-  const item = unit.items[index]
-  unit.q.removed.push({ section: unit.key, ...(item.base_id ? { base_id: item.base_id } : {}), text: textOf(unit, item).slice(0, 200), reason })
+// What the gate needs to know about each part.
+for (const unit of units) {
+  const reviews = unit.kind === 'reviews'
+  Object.assign(unit, {
+    evidence: `${common}\n${unit.brief}`,
+    writer: { agentType: unit.agentType, timeout: TIMEOUT.write },
+    verifier: { timeout: TIMEOUT.verify },
+    fields: FIELDS[unit.kind],
+    max: MAX_ITEMS[unit.kind],
+    check: programCheck(unit),
+    normalize,
+    lookup: reviews && !unit.briefName ? null : fetchSupplement,
+    onFirstPass: () => unit.passed(),
+    ...(reviews ? {
+      keep: (before) => ({ base_id: before.base_id }),
+      mayAdd: (item, all) => unit.targets.includes(item.base_id) && !all.some((r) => r.base_id === item.base_id),
+      absent: (items) => unit.targets.filter((id) => !items.some((r) => r.base_id === id)).map((id) => '漏掉判断 ' + id),
+    } : {}),
+  })
 }
 
 const reuse = prepared.reuse || {}
@@ -428,129 +288,21 @@ const processUnit = async (unit) => {
       unit.open = []
     }
     if (!unit.items) {
-      const draft = await timed(unit.key, () => twice(async () => {
-        try {
-          return await agent(unit.write(), roleOf(unit.agentType, { label: unit.label, schema: schemaOf[unit.kind], timeout: TIMEOUT.write }))
-        } catch (e) {
-          if (unit.agentType !== 'sec-analyst') {
-            log(`${unit.key}: specialist unavailable, retry with sec-analyst`)
-            unit.agentType = 'sec-analyst'
-          }
-          return null
-        }
-      }))
+      const opts = { label: unit.label, schema: schemaOf[unit.kind], timeout: TIMEOUT.write }
+      const draft = await timed(unit.key, async () => {
+        const reply = await attempt(unit.write(), roleOf(unit.agentType, opts))
+        if (reply.ok || reply.reason !== 'refused' || unit.agentType === 'sec-analyst') return reply.value
+        log(`${unit.key}: specialist unavailable, sec-analyst writes it`)
+        unit.agentType = unit.writer.agentType = 'sec-analyst'
+        return ask(unit.write(), roleOf(unit.agentType, opts))
+      })
       unit.items = itemsOf(unit, draft) || []
       unit.open = draft ? [...(draft.open_questions || []), ...(draft.needs || [])] : []
       // A blocked writer's open questions are what it lacks too.
       unit.needs = draft ? ((draft.needs || []).length ? draft.needs : draft.status === 'blocked' ? (draft.open_questions || []) : []) : []
       if (draft) await save(`draft-${unit.key}`, { items: unit.items, open: unit.open, needs: unit.needs })
     }
-    normalize(unit)
-    unit.q.original = unit.items.length
-    if (!unit.items.length) {
-      unit.q.unchecked.push(unit.key)
-      unit.frozen = new Set()
-      coverReviews(unit)
-      unit.passed()
-      return
-    }
-
-    // Round 1: the program check and the lookup of what the writer lacks run
-    // together; then the verifier reads every claim.
-    const [first, extra] = await Promise.all([programCheck(unit), unit.kind === 'reviews' && !unit.briefName ? null : fetchSupplement(unit)])
-    unit.q.program = first.issues.length
-    const rows1 = unit.items.map((item, i) => [i, item])
-    const receipt = first.ok ? await verify(unit, rows1, first.issues, 1) : null
-    unit.q.rounds = [{ round: 1, sources: unit.items.map(r => r.sources.length), program: first.issues.length,
-      verifier: receipt ? receipt.issues.length : null, checked_indexes: rows1.map(([i]) => i) }]
-    if (!receipt) {
-      // Nothing was checked: none of it is delivered.
-      unit.q.unchecked.push(unit.key)
-      unit.items = []
-      unit.frozen = new Set()
-      coverReviews(unit)
-      unit.passed()
-      return
-    }
-    unit.q.verifier = receipt.issues.length
-    const failures = [...first.issues, ...receipt.issues]
-    const failing = new Set(failures.filter((x) => x.claim != null).map((x) => x.claim))
-    const whole = failures.filter((x) => x.claim == null)
-    // Passed both checks: frozen from here on, and what the editor reads.
-    unit.frozen = new Set(unit.items.filter((_, i) => !failing.has(i) && receipt.confirmed.has(i)))
-    // A claim the verifier never ruled on is checked again, not revised.
-    const unruled = new Set(receipt.missing.filter((i) => !failing.has(i)))
-    unit.passed()
-
-    if (unit.kind === 'reviews') {
-      for (const id of unit.targets) {
-        if (!unit.items.some(r => r.base_id === id)) whole.push({ claim: null, problem: '漏掉判断 ' + id })
-      }
-    }
-    const open = new Set(failing)
-    let changed = false
-    if (failing.size || whole.length || extra) {
-      // Round 2: the writer fixes what failed, with what the program found
-      // for its needs, in one reply; the claims that passed are context only.
-      const issues = failures.filter((x) => x.claim == null || failing.has(x.claim))
-      const listed = unit.items.map((item, i) => [i, item])
-      const prompt = `${unit.write()}${extra ? `\n${extra.text}` : ''}\n## 你的上一稿（已通过的句子不要改）\n${numbered(listed.filter(([i]) => !open.has(i)))}\n## 待修改\n${numbered(listed.filter(([i]) => open.has(i))) || '（无，只需补写缺少的内容）'}\n## 核对发现的问题（程序和核验员）\n${JSON.stringify(issues)}${unit.needs && unit.needs.length ? `\n## 你上一稿说缺少\n${JSON.stringify(unit.needs)}${extra ? '\n上面的补充证据是研究文件夹里能找到的相关内容。' : '\n研究文件夹里没有找到更多相关材料。'}` : ''}\n${REVISE(FIELDS[unit.kind])}`
-      const before = unit.items.slice()
-      const revised = await twice(() => agent(prompt,
-        roleOf(unit.agentType, { label: `Revise ${unit.label}`, schema: FIXES, timeout: TIMEOUT.write }),
-      ).catch(() => null).then(reply => applyFixes(unit, reply, open)))
-      if (unit.supplement) unit.supplement.used = Boolean(revised && extra)
-      if (revised) {
-        unit.items = revised
-        normalize(unit)
-        unit.q.revised = true
-        changed = true
-      } else {
-        // No usable revision: the failed claims go.
-        unit.items = unit.items.filter((item, i) => {
-          if (!failing.has(i)) return true
-          remove(unit, i, failures.filter(x => x.claim === i).map(x => x.problem).join('；'))
-          return false
-        })
-      }
-      // A failed claim the writer returned word for word is removed anyway.
-      const failedText = new Set(before.filter((_, i) => failing.has(i)).map((x) => JSON.stringify(x)))
-      unit.unchangedFailures = new Set(unit.items.filter((x) => !unit.frozen.has(x) && failedText.has(JSON.stringify(x))))
-    }
-    if (changed || unruled.size) {
-      const second = await programCheck(unit, unit.frozen)
-      const bad = new Map()
-      for (const x of second.issues) if (x.claim != null && !unit.frozen.has(unit.items[x.claim])) bad.set(x.claim, [...(bad.get(x.claim) || []), x.problem])
-      unit.items.forEach((item, i) => {
-        if ((unit.unchangedFailures || new Set()).has(item) && !bad.has(i)) bad.set(i, ['修改稿没有改正这句'])
-      })
-      // The verifier reads only what changed (or was never ruled on) and
-      // could still be kept; the passed claims come along as context.
-      const rows2 = unit.items.map((item, i) => [i, item]).filter(([i, item]) => !unit.frozen.has(item) && !bad.has(i))
-      const context = unit.items.filter((item) => unit.frozen.has(item)).map((item) => `- ${JSON.stringify(item)}`).join('\n')
-      const receipt2 = rows2.length && second.ok ? await verify(unit, rows2, [], 2, {}, context) : rows2.length ? null : { issues: [], confirmed: new Set(), missing: [] }
-      unit.q.rounds.push({ round: 2, sources: unit.items.map(r => r.sources.length), program: second.issues.length,
-        verifier: receipt2 ? receipt2.issues.length : null, checked_indexes: rows2.map(([i]) => i) })
-      for (const [i] of rows2) {
-        if (!receipt2) { bad.set(i, ['核验员未返回有效回执']); continue }
-        const problems = receipt2.issues.filter((x) => x.claim === i).map((x) => x.problem)
-        if (problems.length) bad.set(i, problems)
-        else if (!receipt2.confirmed.has(i)) bad.set(i, ['核验员没有给出结论'])
-      }
-      if (!receipt2 && rows2.length) unit.q.unchecked.push(unit.key)
-      // What the checklist still lacks is pending; what the verifier adds about
-      // the part as a whole is a note for the reader, not a missing item.
-      unit.q.uncovered = second.issues.filter(x => x.claim === null).map(x => x.problem)
-      unit.q.notes = [...receipt.issues, ...(receipt2 ? receipt2.issues : [])].filter((x) => x.claim == null).map((x) => x.problem)
-      unit.items = unit.items.filter((item, i) => {
-        if (!bad.has(i)) return true
-        remove(unit, i, bad.get(i).join('；'))
-        return false
-      })
-    } else {
-      unit.q.uncovered = first.issues.filter((x) => x.claim == null).map((x) => x.problem)
-      unit.q.notes = receipt.issues.filter((x) => x.claim == null).map((x) => x.problem)
-    }
+    await gate.verified(unit)
     coverReviews(unit)
     if (!unit.q.unchecked.length) await finish(unit)
   } catch (e) {
@@ -597,14 +349,14 @@ const editorRun = async () => {
   // A resumed run whose parts were all finished keeps the editor's earlier pass too.
   const prior = units.every(u => u.finished) ? await stageOf('editor') : null
   const editorStage = prior && prior.listing === listing ? prior : null
-  const edited = editorStage ? editorStage.edited : rowsOf.size ? await timed('editor', () => twice(() => agent(
+  const edited = editorStage ? editorStage.edited : rowsOf.size ? await timed('editor', () => ask(
     `${common}\n${envelope(
       'Read the whole research below as its editor. (1) List sentences that repeat another (keep the better-sourced one) and sentences that contradict another (keep the one the evidence supports better) in drop with kind "duplicate" or "conflict", by their ref such as "trends:3". (2) List core judgments (J1...) or reviews (by base_id) that the analysis does not support or contradicts, in judgment_conflicts. When a narrow correction is possible, include replacement with the corrected statement and sources (for reviews: verdict, reason, proposed_statement, sources). Do not invent evidence. (3) Write a 3-5 sentence executive summary that only restates what the analysis and judgments already say. For each sentence give basis: the refs of the claims or judgments it restates (such as "trends:3" or "J2", never one you drop); cite only the source IDs those claims cite, and write every number exactly as they write it. A sentence that keeps to this is accepted by the program without another check.' + (prepared.focus ? ` (4) In focus, answer the research focus "${prepared.focus}" in one or two cited sentences, from the analysis only, each with its basis.` : ''),
       '{"summary": [{"text", "sources", "basis"}], "focus": [{"text", "sources", "basis"}], "drop": [{"ref", "kind", "reason"}], "judgment_conflicts": [{"id", "reason"}]}',
       '摘要不引入新事实；删除建议必须说明理由',
     )}\n## 全文（已通过核对的句子）\n${listing}\n${CITE}`,
     roleOf('research-editor', { label: 'Editor', schema: EDIT, timeout: TIMEOUT.edit, essential: true }),
-  ).catch(() => null))) : null
+  )) : null
   editor.ran = Boolean(edited)
   if (!edited) return { edited: null, rowsOf, listing }
 
@@ -719,7 +471,7 @@ const editorRun = async () => {
   let receipt = { issues: [], confirmed: new Set(toCheck.map((_, k) => k)), missing: [] }
   if (toCheck.length) {
     const briefs = [...new Set(proposed.map(c => c.unit.brief))]
-    const unit = { label: 'Summary and corrections', brief: [...briefs, '## 正文（摘要和研究重点回答只能转述这里的内容）', listing].join('\n') }
+    const unit = { label: 'Summary and corrections', verifier: { timeout: TIMEOUT.verify }, evidence: [common, ...briefs, '## 正文（摘要和研究重点回答只能转述这里的内容）', listing].join('\n') }
     receipt = await verify(unit, toCheck.map(([, item], k) => [k, item]), [], 1, { essential: true })
   }
   editor.post_checks = toCheck.length ? 1 : 0
@@ -881,7 +633,7 @@ if (wantSummary || wantFocus || gaps.length) {
       const bad = new Set(((sec && sec.issues) || []).map((x) => x.claim))
       const candidates = rows.map(([where, x], i) => [where, { text: x.text, sources: x.sources, basis: x.basis }, i]).filter(([, , i]) => !bad.has(i))
       if (!candidates.length) return
-      const receipt = await verify({ label: 'Fill-in summary', brief: `## 定稿正文（只能转述这里的内容）\n${finalListing}` },
+      const receipt = await verify({ label: 'Fill-in summary', verifier: { timeout: TIMEOUT.verify }, evidence: `${common}\n## 定稿正文（只能转述这里的内容）\n${finalListing}` },
         candidates.map(([where, x], k) => [k, { text: x.text, sources: x.sources, check: where === 'focus' ? `Answer to the research focus "${prepared.focus}": must answer it and only restate the final text.` : 'Executive summary sentence: may only restate the final text.' }]), [], 1, { essential: true })
       if (!receipt) return
       candidates.forEach(([where, x], k) => {

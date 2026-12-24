@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import structlog
 
+from ptc_agent.agent.middleware.closed_book import ClosedBookTraceMiddleware
 from ptc_agent.agent.middleware.runtime_context.profile import TRADING_KEYS
 from ptc_agent.agent.middleware.skills.content import load_skill_content
 from ptc_agent.agent.middleware.skills.registry import SkillDefinition
@@ -240,7 +241,8 @@ class SubagentCompiler:
         # follows the caching middlewares, as the main agent's does, and its
         # block lands after their system breakpoint.
         if baseline is not None:
-            result["middleware"] = [baseline]
+            # The trace sits inside it, to log what is really sent.
+            result["middleware"] = [baseline, ClosedBookTraceMiddleware()]
 
         return result
 

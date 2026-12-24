@@ -172,6 +172,8 @@ async def _make_driver(
     subagent_types: list[str] | None = None,
     source: str = "inline",
     checkpointer: Any = None,
+    files: dict[str, str] | None = None,
+    **spec_fields: Any,
 ) -> tuple[WorkflowDriver, RecordingRegistry, FakeDispatcher, FakeBackend]:
     registry = RecordingRegistry()
     run_task = await registry.register(
@@ -184,7 +186,7 @@ async def _make_driver(
     dispatcher = FakeDispatcher(
         registry, behaviors, subagent_types=subagent_types
     )
-    backend = FakeBackend()
+    backend = FakeBackend(files)
     spec = WorkflowRunSpec(
         run_task=run_task,
         registry=registry,
@@ -198,6 +200,7 @@ async def _make_driver(
         source=source,
         base_configurable={"user_id": "user-1"},
         caps=caps or _caps(),
+        **spec_fields,
     )
     return WorkflowDriver(spec), registry, dispatcher, backend
 
@@ -1488,14 +1491,13 @@ async def test_a_shipped_workflow_can_give_a_child_a_shorter_clock() -> None:
 
 
 @pytest.mark.asyncio
-async def test_other_scripts_may_not_set_a_child_timeout() -> None:
+async def test_any_script_may_set_a_child_timeout() -> None:
     driver, _, dispatcher, backend = await _make_driver(
         _script("return await agent('a', { timeout: 20 });"),
         behaviors=[Immediate({"success": True, "result": "A"})],
     )
-    with pytest.raises(Exception, match="only available to shipped workflows"):
-        await driver.run()
-    assert dispatcher.calls == []
+    assert "A" in await driver.run()
+    assert 0 < dispatcher.calls[0]["time_limit"] < 60
 
 
 @pytest.mark.asyncio
@@ -1565,11 +1567,12 @@ async def test_a_shipped_workflow_can_send_a_child_closed_book() -> None:
 
 
 @pytest.mark.asyncio
-async def test_other_scripts_may_not_send_a_child_closed_book() -> None:
+async def test_any_script_may_send_a_child_closed_book() -> None:
+    from ptc_agent.agent.middleware.closed_book import CLOSED_BOOK_KEY
+
     driver, _, dispatcher, _ = await _make_driver(
         _script("return await agent('a', { closed: true });"),
         behaviors=[Immediate({"success": True, "result": "A"})],
     )
-    with pytest.raises(Exception, match="only available to shipped workflows"):
-        await driver.run()
-    assert dispatcher.calls == []
+    assert "A" in await driver.run()
+    assert dispatcher.calls[0]["base_configurable"][CLOSED_BOOK_KEY] == {"json": False}

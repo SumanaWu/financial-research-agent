@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from functools import partial
 from typing import Any, Protocol, runtime_checkable
 
 from ptc_agent.agent.agent import AgentRole, PTCAgent
@@ -67,6 +68,40 @@ _HOME_DESCRIPTION = (
 
 # The `<workspace>` block's facts of the computer, as get_workspace_naming reads them.
 _COMPUTER_FACTS = ("computer_name", "computers", "computer_kind", "provider_config", "root_dir")
+
+
+async def _read_catalog_blocks(
+    catalog: Any, workspace_id: str, thread_id: str | None
+) -> dict[str, str | None]:
+    """The workflows and researches this turn may name, for every role.
+
+    Each is ``""`` when there are none, which renders nothing, and None when
+    the read did not answer, which the baseline asks again next turn.
+    """
+    from ptc_agent.agent.middleware.background_subagent.workflow.registry import (
+        own_workflows_text,
+    )
+
+    async def workflows() -> str | None:
+        try:
+            return own_workflows_text(await catalog.own_entries())
+        except Exception:  # noqa: BLE001 - the shipped ones still run
+            logger.warning("could not list the user's workflows", exc_info=True)
+            return None
+
+    async def researches() -> str | None:
+        if not workspace_id:
+            return ""
+        from src.server.services.research_access import workspace_researches
+
+        try:
+            return await workspace_researches(workspace_id, except_thread=thread_id)
+        except Exception:  # noqa: BLE001 - they can still be opened by id
+            logger.warning("could not list the workspace's researches", exc_info=True)
+            return None
+
+    found = await asyncio.gather(workflows(), researches())
+    return dict(zip(("workflows", "researches"), found))
 
 
 async def _read_harness_blocks(
@@ -308,11 +343,33 @@ async def build_ptc_graph_with_session(
             f"Session for workspace {workspace_id} is not properly initialized"
         )
 
+    from ptc_agent.agent.middleware.background_subagent.workflow.prebuilt import (
+        get_prebuilt_workflows,
+    )
+    from ptc_agent.agent.middleware.background_subagent.workflow.registry import (
+        WorkflowCatalog,
+    )
+
+    plugins = None
+    research_desk = None
+    if user_id:
+        from src.server.database.plugin_workflows import enabled_plugin_scripts
+
+        plugins = partial(enabled_plugin_scripts, user_id)
+        if project:
+            from src.server.services.research_seal import ResearchDesk
+
+            research_desk = ResearchDesk(user_id=user_id, workspace_id=project.owner_id)
+    catalog = WorkflowCatalog(
+        prebuilt=get_prebuilt_workflows(), store=store, user_id=user_id, plugins=plugins
+    )
+
     (
         user_data_counts,
         ptc_agent,
         workspace,
         (harness_blocks, computers),
+        catalog_blocks,
     ) = await asyncio.gather(
         fetch_user_data_counts(user_id),
         asyncio.to_thread(PTCAgent, config),
@@ -325,7 +382,11 @@ async def build_ptc_graph_with_session(
             user_id, session, project.owner_id if project else "", thread_id,
             turn_context, role, reached_computers,
         ),
+        _read_catalog_blocks(catalog, project.owner_id if project else "", thread_id)
+        if user_id
+        else asyncio.sleep(0, {}),
     )
+    harness_blocks = {**harness_blocks, **catalog_blocks}
 
     if workspace_id and user_id:
         from src.server.database.user_vault_secrets import get_user_secrets_decrypted
@@ -343,6 +404,8 @@ async def build_ptc_graph_with_session(
         disable_subagents=disable_subagents,
         research_only=research_only,
         research_scope=research_scope,
+        research_desk=research_desk,
+        workflow_catalog=catalog,
         operation_callback=operation_callback,
         checkpointer=checkpointer,
         background_registry=background_registry,

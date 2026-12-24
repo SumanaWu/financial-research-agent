@@ -42,7 +42,7 @@ from .core import (
     validate_analysis,
     validate_bundle,
 )
-from .briefs import build_briefs, supplement
+from .briefs import build_briefs, needs_path, supplement
 from .check import run_check
 from .memo import MEMO_WORK
 from .evidence import build_evidence, evidence_ids, paragraph_lookup
@@ -1501,7 +1501,7 @@ def main():
         print(json.dumps(run_check(root, payload), ensure_ascii=False))
     elif args.action == "supplement":
         # The needs come from the host, written where only drafts live.
-        needs = json.loads((root / "analysis" / f"needs-{args.task}.json").read_text(encoding="utf-8"))
+        needs = json.loads((root / needs_path(args.task or "")).read_text(encoding="utf-8"))
         print(json.dumps(supplement(root, args.task or "", needs), ensure_ascii=False))
     elif args.action in ("question", "check_answer", "answer"):
         from .question import check_answer, question_brief, render_answer

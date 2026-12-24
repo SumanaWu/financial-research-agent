@@ -1,0 +1,126 @@
+"""The ``team`` workflow: planned, run, planned again, checked (Phase 7 step 10)."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from ptc_agent.agent.middleware.background_subagent.workflow.declarative import compile_plan, plan_problems
+from ptc_agent.agent.middleware.background_subagent.workflow.dry_run import rehearse
+from ptc_agent.agent.middleware.background_subagent.workflow.prebuilt import PrebuiltWorkflowRegistry
+from ptc_agent.agent.middleware.background_subagent.workflow.registry import WorkflowCatalog
+
+from .test_driver import Immediate, _make_driver
+from .test_open_workflows import ROLES, ok
+
+CATALOG = WorkflowCatalog(prebuilt=PrebuiltWorkflowRegistry())
+STEP = {"id": "msft", "by": "data-prep", "goal": "取微软 2024 财年资本开支", "deliverable": "findings"}
+OTHER = {"id": "aapl", "by": "data-prep", "goal": "取苹果 2024 财年资本开支", "deliverable": "findings"}
+
+
+def found(text: str, url: str, **more):
+    return ok({"status": "done", "summary": text, "findings": [{"text": text, "sources": [url]}], **more})
+
+
+def answer(*claims):
+    return ok({"status": "done", "claims": [{"text": t, "sources": s} for t, s in claims], "open_questions": []})
+
+
+def receipts(*good):
+    return ok({"results": [{"claim": i, "ok": g, **({} if g else {"problem": "没有依据"})} for i, g in enumerate(good)], "issues": []})
+
+
+async def _run(behaviors, **params):
+    entry = CATALOG.shipped("team")
+    driver, _, dispatcher, backend = await _make_driver(
+        entry.script, source="builtin", card=entry.card, catalog=CATALOG, subagent_types=ROLES,
+        script_args={"goal": "比较微软和苹果的资本开支", **params}, behaviors=behaviors,
+    )
+    await driver.run()
+    return json.loads(backend.writes[f"{driver.base_rel}/result.json"]), dispatcher.calls, backend
+
+
+@pytest.mark.asyncio
+async def test_a_plan_runs_and_its_answer_passes_the_gate() -> None:
+    result, calls, backend = await _run([
+        ok({"approach": "并行取数", "title": "资本开支对比", "steps": [STEP, OTHER], "writer": "verifier"}),
+        found("微软资本开支 444.77 亿美元", "https://sec.gov/msft"), found("苹果资本开支 94.47 亿美元", "https://sec.gov/aapl"),
+        answer(("微软 444.77 亿美元，苹果 94.47 亿美元", ["b1", "b2"])), receipts(True),
+    ])
+    assert result["status"] == "done" and result["checked"] and result["replans"] == 0
+    assert "444.77 亿美元" in result["answer"] and "https://sec.gov/msft" in result["answer"]
+    # The checker is never the writer, whatever the plan says.
+    assert [c["subagent_type"] for c in calls] == ["general-purpose", "data-prep", "data-prep", "equity-analyst", "verifier"]
+    assert result["file"] in backend.writes and "资本开支对比" in backend.writes[result["file"]]
+    # What ran can be saved as a workflow as it is.
+    plan = {**result["plan"], "name": "capex", "purpose": "p", "permissions": ["output.write"]}
+    assert plan_problems(plan, roles=ROLES) == [] and "plan.run" in compile_plan(plan)
+
+
+@pytest.mark.asyncio
+async def test_a_plan_that_cannot_run_is_sent_back_once_with_the_reasons() -> None:
+    bad = {**STEP, "by": "bloomberg"}
+    result, calls, _ = await _run([
+        ok({"approach": "a", "title": "t", "steps": [bad]}), ok({"approach": "a", "title": "t", "steps": [STEP]}),
+        found("微软资本开支 444.77 亿美元", "https://sec.gov/msft"), answer(("微软 444.77 亿美元", ["b1"])), receipts(True),
+    ])
+    assert "bloomberg" in calls[1]["prompt"] and result["status"] == "done"
+    result, calls, _ = await _run([ok({"approach": "a", "title": "t", "steps": [bad]})] * 2)
+    assert result["status"] == "blocked" and len(calls) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_missing_part_is_planned_again_and_finished_steps_are_kept() -> None:
+    result, calls, _ = await _run([
+        ok({"approach": "a", "title": "t", "steps": [STEP]}),
+        found("微软资本开支 444.77 亿美元", "https://sec.gov/msft", needs=["苹果同期资本开支"]),
+        ok({"approach": "b", "title": "t", "steps": [OTHER]}),
+        found("苹果资本开支 94.47 亿美元", "https://sec.gov/aapl"),
+        answer(("微软 444.77 亿美元，苹果 94.47 亿美元", ["b1", "b3"])), receipts(True),
+    ])
+    assert result["replans"] == 1 and "苹果同期资本开支" in calls[2]["prompt"]
+    assert sum(c["prompt"].count("取微软 2024 财年资本开支") > 0 and c["subagent_type"] == "data-prep" for c in calls) == 1
+    assert result["status"] == "done", result
+
+
+@pytest.mark.asyncio
+async def test_it_stops_planning_at_its_budget_and_delivers_with_the_gap_named() -> None:
+    def failed():
+        return Immediate({"success": False, "error": "KeyError"})
+
+    result, calls, _ = await _run([
+        ok({"approach": "a", "title": "t", "steps": [STEP, OTHER]}),
+        found("微软资本开支 444.77 亿美元", "https://sec.gov/msft"), failed(), failed(),
+        ok({"approach": "b", "title": "t", "steps": [{**OTHER, "id": "aapl2", "by": "research"}]}), failed(), failed(),
+        answer(("微软 444.77 亿美元", ["b1"])), receipts(True),
+    ])
+    assert result["replans"] == 1 and result["status"] == "partial" and any("aapl" in g for g in result["gaps"])
+    assert "没有完成" in result["answer"]
+    small, calls, _ = await _run([
+        ok({"approach": "a", "title": "t", "steps": [STEP]}), found("微软资本开支 444.77 亿美元", "https://x.com/a", needs=["别的"]),
+        answer(("微软 444.77 亿美元", ["b1"])), receipts(True),
+    ], budget="small")
+    assert small["replans"] == 0 and len(calls) == 4
+
+
+@pytest.mark.asyncio
+async def test_a_figure_nothing_supports_does_not_reach_the_reader() -> None:
+    result, _, _ = await _run([
+        ok({"approach": "a", "title": "t", "steps": [STEP]}), found("微软资本开支 444.77 亿美元", "https://sec.gov/msft"),
+        answer(("微软 444.77 亿美元", ["b1"]), ("微软明年 900 亿美元", ["b1"])), receipts(True, True),
+        ok({"fixes": [{"index": 1, "text": "微软明年 900 亿美元", "sources": ["b1"]}]}), receipts(True, True),
+    ])
+    assert "900" not in result["answer"].split("## 未能核实")[0] and result["removed"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("name", "params"), [
+    ("team", {"goal": "比较两家公司", "steps": [STEP, {**OTHER, "needs": ["msft"], "deliverable": "claims"}]}),
+    ("research-challenge", {"research": "206ca09e-3473-464c-b4c9-1926eb0b5026"}),
+])
+async def test_shipped_open_workflows_pass_their_rehearsal(name, params) -> None:
+    entry = CATALOG.shipped(name)
+    report = await rehearse(entry.script, params, card=entry.card, source="builtin", roles=ROLES, catalog=CATALOG)
+    assert report["ok"], report
+    assert not any(v.startswith("整个流程失败") for v in report["when_a_step_fails"].values()), report

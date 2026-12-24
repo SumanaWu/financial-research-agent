@@ -1,10 +1,12 @@
 """The ``research()`` workflow host function: fixed company-research program steps.
 
-A shipped company-research workflow calls ``research('collect')`` and friends
-instead of asking a model to type shell commands. The host owns every argument:
-the research folder comes from the thread, the SEC identity from the thread's
-server-side metadata, and only the actions below can run. A user-saved or
-inline script, or any thread without a research scope, gets a usage error.
+A workflow calls ``research('collect')`` and friends instead of asking a model
+to type shell commands. The host owns every argument: the research folder comes
+from the thread (or from a delivered research of the same workspace, resolved
+by the server), the SEC identity from the thread's server-side metadata, and
+only the actions below can run, each only for a workflow whose card holds the
+permission it needs. Producing a research (collect, prepare, finalize) is the
+shipped pipeline's alone.
 """
 
 from __future__ import annotations
@@ -21,8 +23,15 @@ from ptc_agent.agent.middleware.background_subagent.workflow.engine import (
     WorkflowHostError,
     WorkflowUsageError,
 )
+from ptc_agent.agent.capabilities import (
+    EVIDENCE_READ,
+    OUTPUT_WRITE,
+    PERMISSIONS,
+    RESEARCH_PRODUCE,
+)
 from src.company_research.core import ANALYSIS_SECTIONS as _BASE
 from src.company_research.core import OPTIONAL_SECTIONS as _OPTIONAL
+from src.company_research.briefs import needs_path
 
 # Action -> sandbox timeout in seconds.
 RESEARCH_ACTIONS: dict[str, int] = {
@@ -43,6 +52,13 @@ RESEARCH_ACTIONS: dict[str, int] = {
 # Host-only actions, no sandbox command: read a brief the program wrote, and
 # save or read back a stage of the workflow's own work (for resuming a run).
 READ_ACTIONS = ("brief", "save", "stage", "answer_brief", "memo_text", "scope")
+#: The permission each action needs. Reading includes the program's own checks
+#: and lookups, which write only drafts; what a reader sees needs the other.
+ACTION_PERMISSION: dict[str, str] = {
+    **dict.fromkeys(("collect", "collect_peer", "prepare", "check", "finalize", "save", "stage", "scope"), RESEARCH_PRODUCE),
+    **dict.fromkeys(("brief", "ask", "answer_brief", "supplement", "check_answer", "memo_brief", "memo_text", "check_memo"), EVIDENCE_READ),
+    **dict.fromkeys(("answer", "memo", "convert_memo"), OUTPUT_WRITE),
+}
 # Steps shown on the result card; check and brief run inside "analysis".
 TRACKED_ACTIONS = ("collect", "collect_peer", "prepare", "finalize")
 ANALYSIS_SECTIONS = _BASE + _OPTIONAL
@@ -199,15 +215,25 @@ async def run_research_action(
     action: str,
     opts: dict[str, Any],
     run_id: str | None = None,
+    permissions: Any = None,
 ) -> dict[str, Any]:
-    if scope is None or source != "builtin":
-        raise WorkflowUsageError(
-            "research() is only available to shipped workflows in a company-research thread"
-        )
     if action not in RESEARCH_ACTIONS and action not in READ_ACTIONS:
         raise WorkflowUsageError(
             f"research(action): unknown action '{action}'. "
             f"Available: {', '.join([*RESEARCH_ACTIONS, *READ_ACTIONS])}"
+        )
+    held = permissions if permissions is not None else (PERMISSIONS if source == "builtin" else ())
+    needed = ACTION_PERMISSION[action]
+    # A memo keeps its handoff note among the stages; nothing else there is its own.
+    note = action == "save" and str(opts.get("key") or "").startswith("memo-") and OUTPUT_WRITE in held
+    if needed not in held and not note:
+        raise WorkflowUsageError(f"research('{action}') needs the permission {needed}, which this workflow's card does not hold")
+    if needed == RESEARCH_PRODUCE and not note and source != "builtin":
+        raise WorkflowUsageError(f"research('{action}') is only for the workflows shipped with the product")
+    if scope is None:
+        raise WorkflowUsageError(
+            "research() needs a company research: run it in a company-research thread, or name a "
+            "delivered one of this workspace with the param 'research'"
         )
     root = research_root(thread_id)
     base_thread = scope.get("base_thread_id")
@@ -283,6 +309,7 @@ async def run_research_action(
             await _write(backend, f"{root}/answers/{qid}/notes.json", {
                 "checked": bool(notes.get("checked")),
                 "unverified": [str(u)[:MAX_CLAIM_CHARS] for u in (notes.get("unverified") or [])[:MAX_ANSWER_CLAIMS]],
+                "open": [str(u)[:MAX_NEED_CHARS] for u in (notes.get("open") or [])[:MAX_NEEDS]],
             })
 
     if action == "prepare":
@@ -357,12 +384,12 @@ async def run_research_action(
     if action == "supplement":
         task = str(opts.get("task") or "")
         needs = opts.get("needs")
-        if not _BRIEF_NAME.match(task) or task == "common":
+        if not (_BRIEF_NAME.match(task) or _QID.match(task)) or task == "common":
             raise WorkflowUsageError("research('supplement', {task, needs}) needs a task brief name such as 'trends'")
         if not isinstance(needs, list) or not needs or not all(isinstance(n, str) for n in needs):
             raise WorkflowUsageError("research('supplement', {task, needs}) needs a non-empty list of strings")
         ok = await backend.awrite_text(
-            f"{root}/analysis/needs-{task}.json",
+            f"{root}/{needs_path(task)}",
             json.dumps([n[:MAX_NEED_CHARS] for n in needs[:MAX_NEEDS]], ensure_ascii=False),
         )
         if ok is False:

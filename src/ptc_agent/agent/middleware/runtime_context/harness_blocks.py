@@ -52,6 +52,18 @@ HARNESS_BLOCKS: dict[str, HarnessBlock] = {
         label="<activity>",
         subject="user's activity",
     ),
+    # Workflows the user saved or a plugin brought: a new one is known on the
+    # next turn, without touching the static prompt every thread shares.
+    "workflows": HarnessBlock(
+        template="envelope/baseline_workflows.md.j2",
+        label="<workflows>",
+        subject="list of saved and plugin workflows",
+    ),
+    "researches": HarnessBlock(
+        template="envelope/baseline_researches.md.j2",
+        label="<researches>",
+        subject="list of delivered company researches",
+    ),
 }
 
 

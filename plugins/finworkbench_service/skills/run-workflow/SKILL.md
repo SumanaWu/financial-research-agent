@@ -76,10 +76,57 @@ return Object.fromEntries(args.tickers.map((t, i) => [t, reviewed[i]]))
 
 Set `phase` per dispatch rather than calling `phase()` inside a stage: items run concurrently, so a global marker set mid-pipeline reflects whichever item reached it last. Guard each stage on its input, and test against `null` rather than truthiness — `0`, `false` and `""` are answers a child succeeded with, and `summary && agent(...)` would drop them as failures.
 
-## Saved workflows
+## A team for a task no workflow covers
 
-- Workflows live at `.agents/workflows/<name>.js` — the file is the whole script, `meta` included, and `meta.name` must equal `<name>`. List what is already there with `ls .agents/workflows/`; run one with `RunWorkflow(workflow="<name>", params={...})`.
-- Write `.agents/workflows/<name>.js` to save a workflow you expect to run again; it stays available across threads.
+`RunWorkflow(workflow="team", params={"goal": "..."})` plans the steps itself, runs them on the shared board, plans again only when a step fails or sources conflict, and delivers sentences the program and a verifier checked. Use it when later steps depend on earlier ones or the figures must be checked; not for something one or two `Task` calls answer.
+
+`goal` must be complete in itself (entities, period, purpose, language). Optional: `"inputs"` (files, board ids), `"constraints"`, `"deliverable"`, `"budget"` (`small`, `standard`, `large`), and `"steps"` when you already know them. Report its `answer` as given with `gaps` and `conflicts`; do not add figures of your own.
+
+## Declared workflows
+
+Most fixed procedures need no JavaScript: a list of steps, run in dependency order by the same engine, board and quality gate.
+
+```json
+{
+  "purpose": "Compare the capital expenditure of several companies.",
+  "use_when": "The user wants capex compared across companies.",
+  "params": {"type": "object", "properties": {"tickers": {"type": "array", "items": {"type": "string"}}, "years": {"type": "string"}}, "required": ["tickers"]},
+  "permissions": ["output.write"],
+  "steps": [
+    {"id": "data", "by": "data-prep", "goal": "Collect capital expenditure of {params.tickers} for {params.years}, from their filings, into capex/capex.csv"},
+    {"id": "plans", "by": "research", "goal": "What each of {params.tickers} said it will spend next and why", "optional": true},
+    {"id": "write", "by": "equity-analyst", "goal": "Compare level, growth and stated plans", "needs": ["data", "plans"], "deliverable": "claims", "gate": "verified"},
+    {"id": "file", "by": "action:render_claims", "needs": ["write"], "goal": "Capital expenditure compared"}
+  ]
+}
+```
+
+- `by`: a sub-agent type, `action:<name>` (`evidence`, `lookup`, `check_claims`, `render_claims`, `board_read`, `board_post`) or `workflow:<name>` with its params in `with`.
+- `deliverable`: `findings` (default; facts with sources, posted to the board), `claims` (sentences that cite board ids), `text`, or a JSON Schema. `gate: "verified"` has the claims checked by the program and an independent verifier; give it to the step the user will read.
+- A step gets the results of its `needs` and nothing else. A failed step becomes a named gap for those after it.
+- `permissions`: `evidence.read` (read a delivered company research named by the param `research`), `output.write` (write result files).
+
+## Saving
+
+`SaveWorkflow(name=..., plan={...})` checks and rehearses a workflow, then keeps it for every conversation, from the next turn on. Do it when the user asks to keep a procedure. After a `team` run, take the `plan` of its result, put `{params.<name>}` where this request's own names and dates were, declare them in `params`, and save that. `script=` saves JavaScript instead and `from_run=` a script that already ran here. Saved ones also live at `.agents/workflows/<name>.js`.
+
+`RunWorkflow(..., dry_run=true)` rehearses without calling a model: dispatches, layers, permissions, and what happens when each step fails.
+
+## Going on with a run
+
+- **It failed or was stopped:** `RunWorkflow(resume_from="<run id>")`, with a corrected `script` if that was the cause. Steps whose inputs did not change are reused, not paid for again.
+- **It ended with `status: "needs_input"`:** ask the user its `question`, then `RunWorkflow(resume_from="<run id>", answers={"<key>": "<their answer>"})`.
+- **The user adds something while it runs:** `Task(action="update", task_id="<run id>", prompt=...)`. It is read at the workflow's next checkpoint; a workflow that reads none refuses, and you say so.
+
+## More for scripts
+
+- `await agentResult(prompt, opts)`: like `agent()`, but resolves to `{ok, value, reason, detail}`; `reason` is `timeout`, `invalid_schema`, `rate_limited`, `provider_error`, `suspended`, `cancelled`, `cap_reached`, `refused` or `error`.
+- `await workflow(name, params)`: run another workflow as a step (one level deep; same caps and board).
+- `await act(name, opts)`: a program action, as in declared steps.
+- `await inbox()`: messages sent to the run since the last call, as `[{text, from}]`.
+- `await askUser(question, {key, options})`: ends the run as `needs_input` unless the answer is already known.
+- `gate.verified(unit)` and `plan.run(PLAN, args)`: the shared quality gate and step runner.
+- `opts` also takes `closed: true` (no tools, only the prompt: cheaper and cacheable for writing and checking), `timeout` (seconds) and `fallback` (stand-in agent types). Put what several prompts share first and what differs last.
 
 ## Running
 

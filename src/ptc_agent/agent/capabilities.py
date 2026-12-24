@@ -16,6 +16,18 @@ from typing import Any, Iterable
 
 CARD_FIELDS = ("purpose", "use_when", "avoid_when", "returns", "side_effects")
 
+#: What a workflow may ask the host to do beyond dispatching subagents. The
+#: host enforces it: an action outside the card's list is refused.
+EVIDENCE_READ = "evidence.read"  # read and check against a delivered research
+OUTPUT_WRITE = "output.write"  # write its own results (answers, memos, rendered files)
+RESEARCH_PRODUCE = "research.produce"  # collect, prepare and seal a research: shipped workflows only
+PERMISSIONS = (EVIDENCE_READ, OUTPUT_WRITE, RESEARCH_PRODUCE)
+
+#: Free text a card may carry, and its cap. The whole card is copied into
+#: prompts and records, so it answers to a bound of its own.
+MAX_CARD_TEXT = 1200
+MAX_CARD_PARAMS_BYTES = 8 * 1024
+
 
 @dataclass(frozen=True)
 class CapabilityCard:
@@ -27,6 +39,16 @@ class CapabilityCard:
     returns: str = ""
     side_effects: str = ""
     params: dict[str, Any] = field(default_factory=dict)
+    permissions: tuple[str, ...] = ()
+    #: Whether a workflow of another origin may take this name over.
+    protected: bool = False
+    #: Where it can run: "" anywhere, "research" only in a company-research thread.
+    where: str = ""
+    #: Whether it reads instructions sent while it runs (``inbox()``).
+    takes_messages: bool = False
+
+    def allows(self, permission: str) -> bool:
+        return permission in self.permissions
 
 
 SUBAGENT_CARDS: dict[str, CapabilityCard] = {
@@ -119,19 +141,54 @@ SUBAGENT_CARDS: dict[str, CapabilityCard] = {
 
 def card_from_file(name: str, path: Path) -> CapabilityCard:
     """A shipped workflow's ``capability.json``; raises when a field is missing."""
-    data = json.loads(path.read_text(encoding="utf-8"))
+    return card_from_data(name, json.loads(path.read_text(encoding="utf-8")), shipped=True)
+
+
+def card_from_data(name: str, data: dict[str, Any], *, description: str = "", shipped: bool = False) -> CapabilityCard:
+    """A workflow's card from its declared fields.
+
+    A shipped card must say what it is for, when to use it and what it returns.
+    One a user or a plugin declares falls back to ``description``, and can
+    never carry ``research.produce``, ``protected`` or ``where``: producing a
+    sealed research is the shipped pipeline's alone.
+    """
     missing = [f for f in ("purpose", "use_when", "returns") if not str(data.get(f) or "").strip()]
-    if missing:
-        raise ValueError(f"capability.json of '{name}' lacks {', '.join(missing)}")
+    if shipped and missing:
+        raise ValueError(f"the card of '{name}' lacks {', '.join(missing)}")
+    for key in CARD_FIELDS:
+        value = data.get(key)
+        if value is not None and (not isinstance(value, str) or len(value) > MAX_CARD_TEXT):
+            raise ValueError(f"the card of '{name}': {key} must be text of at most {MAX_CARD_TEXT} characters")
+    params = data.get("params") or {}
+    if not isinstance(params, dict) or len(json.dumps(params, ensure_ascii=False).encode()) > MAX_CARD_PARAMS_BYTES:
+        raise ValueError(f"the card of '{name}': params must be a JSON Schema object under {MAX_CARD_PARAMS_BYTES // 1024} KB")
+    if params:
+        from jsonschema import Draft202012Validator
+        from jsonschema.exceptions import SchemaError
+
+        try:
+            Draft202012Validator.check_schema(params)
+        except SchemaError as error:
+            raise ValueError(f"the card of '{name}': params is not a valid JSON Schema ({error.message})") from error
+    permissions = data.get("permissions") or []
+    if not isinstance(permissions, list) or any(p not in PERMISSIONS for p in permissions):
+        raise ValueError(f"the card of '{name}': permissions must be a list drawn from {', '.join(PERMISSIONS)}")
+    if not shipped and RESEARCH_PRODUCE in permissions:
+        raise ValueError(f"the card of '{name}': {RESEARCH_PRODUCE} is only for the workflows shipped with the product")
+    fallback = description or name
     return CapabilityCard(
         name=name,
         kind="workflow",
-        purpose=data["purpose"],
-        use_when=data["use_when"],
-        avoid_when=data.get("avoid_when", ""),
-        returns=data["returns"],
-        side_effects=data.get("side_effects", ""),
-        params=data.get("params") or {},
+        purpose=data.get("purpose") or fallback,
+        use_when=data.get("use_when") or data.get("purpose") or fallback,
+        avoid_when=data.get("avoid_when") or "",
+        returns=data.get("returns") or "",
+        side_effects=data.get("side_effects") or "",
+        params=params,
+        permissions=tuple(dict.fromkeys(permissions)),
+        protected=shipped and (bool(data.get("protected")) or RESEARCH_PRODUCE in permissions),
+        where=str(data.get("where") or "") if shipped else "",
+        takes_messages=bool(data.get("takes_messages")),
     )
 
 

@@ -775,3 +775,16 @@ async def test_a_focus_answer_borrows_its_basis_sources_before_it_is_removed():
     # Still answers the question only if the verifier says so: one merged check.
     assert host.labels.count("Verify Summary and corrections") == 1
     assert result["quality"]["editor"]["widened"] == 1 and result["quality"]["removed"] == []
+
+
+@pytest.mark.asyncio
+async def test_every_dispatch_opens_with_the_shared_brief() -> None:
+    """What differs by task goes last, so all children share a cached prefix (Phase 7)."""
+    host = Host(
+        new(focus="毛利率"),
+        verifier_issues={"Risks": [{"claim": 0, "problem": "x"}]},
+        editor={"summary": [{"text": "Summary.", "sources": ["a#business-p1"], "basis": ["business:0"]}], "focus": [{"text": "F.", "sources": ["x"]}], "drop": [], "judgment_conflicts": []},
+    )
+    await _run(host)
+    assert {"Revise Risks", "Verify Risks (revised)", "Editor"} <= set(host.prompts)
+    assert [label for label, prompt in host.prompts.items() if not prompt.startswith("<brief common>\n")] == []

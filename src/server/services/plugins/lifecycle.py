@@ -96,6 +96,7 @@ from src.server.services.plugins.supplied_secrets import (
 )
 from src.server.services.user_skills.materialize import drop_archive_if_unused
 from src.server.services.vault_invalidation import after_secrets_changed
+from src.server.services.plugins.workflows import store_workflows
 
 logger = logging.getLogger(__name__)
 
@@ -429,6 +430,7 @@ async def install_plugin_package(
         await install_subagents(
             user_id, plugin_id, package.name, package.agent_plans, report
         )
+        await store_workflows(user_id, plugin_id, package.workflow_plans, report)
 
         # Under the lock for the reason update writes its row there: an update
         # landing in between would otherwise have its tree stamped as this one.
@@ -450,7 +452,7 @@ async def install_plugin_package(
     logger.info(
         f"[plugins] install user_id={user_id} name={package.name} "
         f"servers={report.servers_created} skills={report.skills_created} "
-        f"subagents={report.subagents_created} complete={report.landed_whole}"
+        f"subagents={report.subagents_created} workflows={report.workflows_created} complete={report.landed_whole}"
     )
     return plugin_row, report
 

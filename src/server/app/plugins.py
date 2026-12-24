@@ -63,6 +63,7 @@ from src.server.database.account_disables import (
 )
 from src.server.database.mcp_servers import list_catalog_servers
 from src.server.database.plugin_subagents import list_user_plugin_subagent_names
+from src.server.database.plugin_workflows import list_plugin_workflows
 from src.server.database.plugins import (
     MAX_PLUGINS_PER_USER,
     get_plugin,
@@ -171,10 +172,11 @@ async def _components_by_plugin(
     user_id: str,
 ) -> dict[str, list[PluginComponentRef]]:
     """plugin_id → still-owned component refs, one query per kind."""
-    servers, skills, subagents = await asyncio.gather(
+    servers, skills, subagents, workflows = await asyncio.gather(
         list_catalog_servers(user_id),
         list_all_user_skills(user_id),
         list_user_plugin_subagent_names(user_id),
+        list_plugin_workflows(user_id),
     )
     out: dict[str, list[PluginComponentRef]] = {}
     for row in servers:
@@ -202,6 +204,10 @@ async def _components_by_plugin(
             PluginComponentRef(
                 kind="subagent", name=row["name"], key=row["name"], edited=row["edited"]
             )
+        )
+    for row in workflows:
+        out.setdefault(row["plugin_id"], []).append(
+            PluginComponentRef(kind="workflow", name=row["name"], key=row["name"])
         )
     return out
 

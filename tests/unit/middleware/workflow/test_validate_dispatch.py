@@ -40,6 +40,7 @@ def test_defaults_and_unknown_options_are_ignored() -> None:
         "schema": None,
         "timeout": None,
         "closed": False,
+        "delay": 0.0,
     }
 
 

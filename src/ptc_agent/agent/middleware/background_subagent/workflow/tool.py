@@ -12,11 +12,8 @@ from langchain_core.messages import ToolMessage
 from langchain_core.tools import BaseTool, InjectedToolCallId, tool
 from langgraph.config import get_config
 
-from ptc_agent.agent.backends.workflows import (
-    workflow_key,
-    workflow_namespace,
-    workflow_script_from_value,
-)
+from ptc_agent.agent.capabilities import card_from_data
+from ptc_agent.agent.middleware.background_subagent.board import Board
 from ptc_agent.agent.middleware.background_subagent.dispatch import (
     SubagentDispatcher,
 )
@@ -45,6 +42,11 @@ from ptc_agent.agent.middleware.background_subagent.workflow.engine import (
 from ptc_agent.agent.middleware.background_subagent.workflow.prebuilt import (
     PrebuiltWorkflowRegistry,
 )
+from ptc_agent.agent.middleware.background_subagent.workflow.registry import (
+    WorkflowCatalog,
+    WorkflowEntry,
+    params_problem,
+)
 from ptc_agent.core.paths import (
     HIDDEN_DIR_NAMES,
     MEMO_USER_DIR,
@@ -56,9 +58,6 @@ from src.observability import mark_tool_failed
 
 logger = structlog.get_logger(__name__)
 
-# Shipped research pipelines: always the shipped script, never a saved one.
-RESEARCH_WORKFLOWS = frozenset({"company-research", "research-question", "research-memo"})
-
 # Derived from the canonical path vocabulary rather than re-spelled here: a
 # script under one of these lives in the store or in agent infrastructure, not
 # on the workspace filesystem the backend reads from.
@@ -67,12 +66,6 @@ _UNREADABLE_SCRIPT_PREFIXES: tuple[str, ...] = (
     f"{WorkspaceLayout.MEMORY_DIR}/",
     f"{MEMO_USER_DIR}/",
 )
-
-
-# The budget every other store reader on the agent side carries. Resolution
-# runs inline in the tool body, before the run exists, so `run_timeout` is not
-# standing behind this read — nothing is.
-_STORE_OP_TIMEOUT_S = 2.0
 
 
 class _Refused(Exception):
@@ -230,10 +223,15 @@ def create_run_workflow_tool(
     user_id: str | None = None,
     prebuilt_workflows: PrebuiltWorkflowRegistry | None = None,
     research_scope: dict[str, Any] | None = None,
+    research_access: Any | None = None,
+    research_seal: Any | None = None,
+    catalog: WorkflowCatalog | None = None,
+    board: Board | None = None,
 ) -> BaseTool:
     mw = dispatcher.middleware
     registry = dispatcher.registry
     bound_user_id = user_id
+    catalog = catalog or WorkflowCatalog(prebuilt=prebuilt_workflows, store=store, user_id=user_id)
     # Counting open runs and landing this one's ledger row have to be one
     # critical section: ToolNode gathers a message's tool calls, so sibling
     # RunWorkflow calls run concurrently here, both the count and the insert
@@ -245,53 +243,6 @@ def create_run_workflow_tool(
     # or the admit ceases to be namespace-fenced; either would need an advisory
     # lock spanning count and insert.
     admission_lock = asyncio.Lock()
-
-    async def _load_named_workflow(name: str) -> tuple[str, str] | None:
-        """Resolve a workflow name to ``(script, source)`` — user-saved shadows builtin.
-
-        A failing, slow, or unreadable store read propagates: swallowing any of
-        them would resolve the user's saved workflow to the shipped builtin of
-        the same name and run a different script under that name.
-        """
-        # The research pipeline is the shipped one, always: a saved script of
-        # the same name must not take over a research thread's workflow.
-        if (
-            prebuilt_workflows is not None
-            and (name.startswith("company-research") or name in RESEARCH_WORKFLOWS)
-            and prebuilt_workflows.get(name) is not None
-        ):
-            return prebuilt_workflows.get(name), "builtin"
-        if store is not None and bound_user_id:
-            item = await asyncio.wait_for(
-                store.aget(workflow_namespace(bound_user_id), workflow_key(name)),
-                timeout=_STORE_OP_TIMEOUT_S,
-            )
-            if item is not None:
-                return workflow_script_from_value(item.value), "saved"
-        if prebuilt_workflows is not None:
-            content = prebuilt_workflows.get(name)
-            if content is not None:
-                return content, "builtin"
-        return None
-
-    def _check_params(name: str, params: Any) -> None:
-        """Refuse params a shipped workflow's card does not accept, saying why in plain words."""
-        lookup = getattr(prebuilt_workflows, "card", None)
-        card = lookup(name) if lookup is not None else None
-        schema = getattr(card, "params", None)
-        if not schema or not schema.get("type"):
-            return
-        from jsonschema import Draft202012Validator
-
-        value = {} if params is None else params
-        errors = sorted(Draft202012Validator(schema).iter_errors(value), key=lambda e: list(e.path))
-        if errors:
-            first = errors[0]
-            where = ".".join(str(p) for p in first.path) or "params"
-            raise _Refused(
-                f"工作流 '{name}' 的参数不对（{where}：{first.message}）。"
-                f"它接受的参数是：{json.dumps(schema, ensure_ascii=False)}"
-            )
 
     def _unknown_workflow_error(name: str) -> str:
         names = prebuilt_workflows.names() if prebuilt_workflows is not None else []
@@ -305,9 +256,10 @@ def create_run_workflow_tool(
 
     async def _resolve_script(
         script: str | None, script_path: str | None, workflow: str | None
-    ) -> tuple[str, str]:
+    ) -> tuple[str, str, WorkflowEntry | None]:
         """Resolve whichever of the three source modes was given to
-        ``(script, source)``, refusing rather than returning on failure."""
+        ``(script, source, entry)``, refusing rather than returning on
+        failure; ``entry`` is the catalog's, for a workflow run by name."""
         if script_path is not None:
             if any(
                 _script_path_is_unreadable(form)
@@ -342,11 +294,11 @@ def create_run_workflow_tool(
                 raise _Refused(
                     f"script_path '{script_path}' is missing or empty."
                 )
-            return from_file, "file"
+            return from_file, "file", None
 
         if workflow is not None:
             try:
-                resolved = await _load_named_workflow(workflow)
+                resolved = await catalog.resolve(workflow)
             except Exception as error:
                 logger.warning(
                     "Workflow store read failed",
@@ -361,9 +313,22 @@ def create_run_workflow_tool(
                 ) from error
             if resolved is None:
                 raise _Refused(_unknown_workflow_error(workflow))
-            return resolved
+            return resolved.script, resolved.source, resolved
 
-        return script or "", "inline"
+        return script or "", "inline", None
+
+    async def _earlier_run(run_id: str) -> dict[str, Any]:
+        """The snapshot of a run to go on with: how it was started."""
+        folder = run_dir(short_thread_id, run_id)
+        try:
+            record = json.loads(await backend.aread_text(f"{folder}/run.json") or "null")
+        except Exception:
+            record = None
+        if not isinstance(record, dict):
+            raise _Refused(f"there is no earlier workflow run '{run_id}' in this conversation to go on with")
+        if not record.get("workflow"):
+            record["script"] = await backend.aread_text(f"{folder}/workflow.js")
+        return record
 
     async def _admit_run(
         run_task: Any, caps: Any, *, description: str, launch_tool_call_id: str
@@ -445,11 +410,24 @@ def create_run_workflow_tool(
         params: Any,
         description: str | None,
         tool_call_id: str,
+        resume_from: str | None = None,
+        answers: dict[str, Any] | None = None,
+        dry_run: bool = False,
     ) -> str | ToolMessage:
         """Every path that starts a run, raising ``_Refused`` for those that
         do not — so the caller turns a refusal into a reply exactly once. A
         stop that lands mid-setup is a cancellation, not a refusal, and
         replies stopped instead."""
+        if resume_from is not None:
+            resume_from = str(resume_from).removeprefix("Task-").strip()
+            earlier = await _earlier_run(resume_from)
+            if script is None and script_path is None and workflow is None:
+                # Started again as it was: a named workflow by its name, so a
+                # snapshot file can never stand in for a shipped script.
+                workflow, script = earlier.get("workflow"), earlier.get("script")
+            if params is None:
+                params = earlier.get("params")
+            answers = {**(earlier.get("answers") or {}), **(answers or {})}
         sources = (script, script_path, workflow)
         if sum(source is not None for source in sources) != 1:
             raise _Refused(
@@ -466,11 +444,19 @@ def create_run_workflow_tool(
                 "configured for this thread."
             )
 
-        script, script_source = await _resolve_script(
+        script, script_source, entry = await _resolve_script(
             script, script_path, workflow
         )
-        if workflow is not None and script_source == "builtin":
-            _check_params(workflow, params)
+        if entry is not None:
+            problem = params_problem(entry.card, params)
+            if problem:
+                raise _Refused(f"工作流 '{workflow}' 的{problem}")
+            if entry.card.where == "research" and research_scope is None:
+                raise _Refused(
+                    f"'{workflow}' runs only in a company-research thread of its own. "
+                    "Use StartCompanyResearch to start one; to use a research already delivered, "
+                    "pass its thread id as the param 'research' of research-question or research-memo."
+                )
 
         from src.config.settings import get_workflow_orchestration_config
 
@@ -484,6 +470,10 @@ def create_run_workflow_tool(
             meta = await acompile_check(script)
         except WorkflowScriptError as error:
             raise _Refused(f"Invalid workflow script — {error}") from error
+        try:
+            card = entry.card if entry is not None else card_from_data(meta.name, meta.card, description=meta.description)
+        except ValueError as error:
+            raise _Refused(f"Invalid workflow script — {error}") from error
         # A name-resolved run is announced, framed and carded under meta.name,
         # so a script saved as one name and declaring another runs as the
         # other everywhere — while the REST surface lists it invalid.
@@ -491,6 +481,16 @@ def create_run_workflow_tool(
             raise _Refused(
                 f"workflow '{workflow}' declares meta.name "
                 f"'{meta.name}'. Rename one so they agree, then run it again."
+            )
+
+        if dry_run:
+            from ptc_agent.agent.middleware.background_subagent.workflow.dry_run import (
+                rehearse,
+            )
+
+            return json.dumps(
+                await rehearse(script, params, card=card, source=script_source, roles=dispatcher.subagent_types, catalog=catalog, caps=caps),
+                ensure_ascii=False, indent=1,
             )
 
         # One bounded launch description for every sink. `meta.description`
@@ -550,8 +550,16 @@ def create_run_workflow_tool(
             await registry.discard_unstarted(launch_tool_call_id)
             raise
 
+        # A message sent to a workflow that never looks for one would be lost
+        # without a word: ``Task(action="update")`` refuses instead.
+        run_task.takes_messages = card.takes_messages or "inbox(" in script
+
         base_rel = run_dir(short_thread_id, run_task.task_id)
         artifacts = {
+            "run.json": json.dumps({
+                "workflow": workflow, "name": meta.name, "source": script_source, "params": params,
+                "answers": answers or {}, "resume_from": resume_from,
+            }, ensure_ascii=False, default=str),
             "workflow.js": script,
             "args.json": json.dumps(params, ensure_ascii=False, default=str),
         }
@@ -581,6 +589,13 @@ def create_run_workflow_tool(
             caps=caps,
             project=current_project(),
             research_scope=research_scope,
+            card=card,
+            research_access=research_access,
+            research_seal=research_seal,
+            catalog=catalog,
+            board=board,
+            resume_from=resume_from,
+            answers=answers or {},
         )
         driver = WorkflowDriver(spec)
         try:
@@ -622,6 +637,9 @@ def create_run_workflow_tool(
         workflow: str | None = None,
         params: Any = None,
         description: str | None = None,
+        resume_from: str | None = None,
+        answers: dict[str, Any] | None = None,
+        dry_run: bool = False,
         tool_call_id: Annotated[str, InjectedToolCallId] = "",
     ) -> str | ToolMessage:
         """Run a JavaScript workflow script server-side to orchestrate subagents.
@@ -631,6 +649,13 @@ def create_run_workflow_tool(
         ``parallel()``, ``pipeline()``, ``phase()`` and ``log()``; or run a
         saved or pre-built workflow by name. ``params`` is exposed to the
         script as its ``args`` global.
+
+        ``resume_from`` (an earlier run's id, on its own or with a corrected
+        script) goes on with a run that failed, was stopped or asked the user
+        something: steps whose inputs did not change are reused, not run
+        again. ``answers`` maps a question key to the user's answer.
+        ``dry_run`` rehearses the workflow without calling a model and reports
+        its dispatches, layers, permissions and what happens when a step fails.
         """
         # The one place a refusal becomes a reply. A launch that is turned away
         # never starts a run, so nothing binds its card and no channel closes —
@@ -638,7 +663,8 @@ def create_run_workflow_tool(
         # refusal through `_Refused` is what keeps that text one shape.
         try:
             return await _launch(
-                script, script_path, workflow, params, description, tool_call_id
+                script, script_path, workflow, params, description, tool_call_id,
+                resume_from=resume_from, answers=answers, dry_run=dry_run,
             )
         except _Refused as refused:
             if refused.failure:
