@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 from pathlib import Path
 from typing import Any
@@ -35,47 +34,37 @@ def receipt(prompt: str, issues) -> dict:
     }
 
 
-PART_SECTIONS = {"business": ["business", "financials"], "valuation": ["valuation"], "risks": ["risks", "watch"], "thesis": ["thesis"]}
-
-
-def part_of(label: str) -> str:
-    return next(p for p in PART_SECTIONS if p in label)
-
-
 class Host:
-    """``verifier``, ``first_issues`` and ``second_issues`` concern one part (``at``)."""
-
-    def __init__(self, *, at="business", first_issues=(), verifier=(), second_issues=(), delivered=True, program_fixes=(), unwritten=()):
-        self.at, self.unwritten = at, set(unwritten)
+    def __init__(self, *, first_issues=(), verifier=(), second_issues=(), delivered=True, program_fixes=()):
         self.program_fixes = list(program_fixes)
         self.first_issues, self.verifier, self.second_issues = list(first_issues), list(verifier), list(second_issues)
         self.delivered = delivered
         self.calls: list[tuple[str, dict]] = []
         self.labels: list[str] = []
-        self.prompts: dict[str, str] = {}
-        self.checks: dict[str, int] = {}
-        self.writing = self.most_at_once = 0
+        self.prompts: list[str] = []
+        self.checks = 0
 
     async def agent(self, prompt: str, opts: dict[str, Any]) -> Any:
-        label = opts["label"]
-        self.labels.append(label)
-        self.prompts[label] = prompt
-        part = part_of(label)
+        self.labels.append(opts["label"])
+        self.prompts.append(prompt)
         if opts["agentType"] == "verifier":
-            return receipt(prompt, self.verifier if part == self.at and "revised" not in label else [])
+            issues = self.verifier if "revised" not in opts["label"] else []
+            return receipt(prompt, issues)
         assert opts["agentType"] == "equity-analyst"
-        if label.startswith("Revise"):
-            return {"fixes": [{"index": 1, "text": "修改后二", "sources": ["b"]}]}
-        self.writing += 1
-        self.most_at_once = max(self.most_at_once, self.writing)
-        await asyncio.sleep(0.02)
-        self.writing -= 1
-        if part in self.unwritten:
-            return None
+        if opts["label"] == "Revise memo":
+            return {"fixes": [{"index": 0, "section": "thesis", "text": "修改后一", "sources": ["a"]},
+                              {"index": 1, "section": "risks", "text": "修改后二", "sources": ["b"]}]}
+        text = "初稿"
         return {
-            "status": "done", "title": "苹果投资备忘录",
-            "claims": [{"section": key, "text": f"{key}一句", "sources": ["a"]} for key in PART_SECTIONS[part]],
-            "stance": f"{part}看法", "key_points": ["服务增长"], "uncertain": [f"{part}没把握"],
+            "status": "done",
+            "title": "苹果投资备忘录",
+            "claims": [
+                {"section": "thesis", "text": f"{text}一", "sources": ["a"]},
+                {"section": "risks", "text": f"{text}二", "sources": ["b"]},
+            ],
+            "stance": "中性偏多",
+            "key_points": ["服务增长"],
+            "uncertain": ["估值"],
         }
 
     def phase(self, title: str) -> None:
@@ -93,11 +82,9 @@ class Host:
         if action == "save":
             return {"key": opts["key"], "saved": True}
         if action == "check_memo":
-            part = opts["part"]
-            n = self.checks[part] = self.checks.get(part, 0) + 1
-            mine = part == self.at
-            return {"issues": (self.first_issues if n == 1 else self.second_issues) if mine else [],
-                    "fixes": self.program_fixes if n == 1 and mine else []}
+            self.checks += 1
+            return {"issues": self.first_issues if self.checks == 1 else self.second_issues,
+                    "fixes": self.program_fixes if self.checks == 1 else []}
         if action == "memo":
             return {"file": f"memo/memo.{opts['format']}", "title": opts["title"], "sections": ["投资要点"], "claims": len(opts["claims"]), "numbers": {"matched": 3, "checked": 3}, "sealed": 4}
         raise AssertionError(action)
@@ -108,20 +95,17 @@ async def _run(host, args):
 
 
 @pytest.mark.asyncio
-async def test_the_parts_are_written_at_once_and_the_thesis_from_what_passed():
+async def test_a_clean_memo_is_written_checked_laid_out_and_sealed():
     host = Host()
     outcome = await _run(host, {"format": "pdf"})
     assert outcome.status == "completed", outcome.error
-    assert host.most_at_once == 3 and host.labels.index("Memo: thesis") > max(host.labels.index(f"Verify memo {p}") for p in ("business", "valuation", "risks"))
-    # Same opening for every writer and checker: one cached prefix.
-    assert all(p.startswith("<brief>") for p in host.prompts.values())
-    assert "business一句" in host.prompts["Memo: thesis"] and "watch一句" in host.prompts["Memo: thesis"]
+    assert [c[0] for c in host.calls] == ["memo_brief", "memo_text", "save", "check_memo", "memo"]
+    assert host.labels == ["Memo draft", "Verify memo"]
     # The verifier reads the analyst's handoff note.
-    assert "valuation看法" in host.prompts["Verify memo valuation"]
+    assert "中性偏多" in host.prompts[1]
     final = host.calls[-1][1]
-    assert [c["section"] for c in final["claims"]] == ["thesis", "business", "financials", "valuation", "risks", "watch"]
-    assert final["format"] == "pdf" and final["notes"] == {"checked": True, "unverified": [], "first_issues": 0, "missing": []}
-    assert outcome.result["file"] == "memo/memo.pdf" and outcome.result["handoff"]["stance"] == "thesis看法"
+    assert final["format"] == "pdf" and final["notes"] == {"checked": True, "unverified": [], "first_issues": 0}
+    assert outcome.result["file"] == "memo/memo.pdf" and outcome.result["handoff"]["stance"] == "中性偏多"
 
 
 @pytest.mark.asyncio
@@ -130,22 +114,10 @@ async def test_problems_are_revised_once_and_what_still_fails_is_removed():
     outcome = await _run(host, {"format": "docx"})
     assert outcome.status == "completed", outcome.error
     # The revised sentence still fails the program check, so nothing is left to verify.
-    assert "Revise memo business" in host.labels and "Verify memo business (revised)" not in host.labels
-    assert "修改后二" not in host.prompts["Memo: thesis"]
+    assert host.labels == ["Memo draft", "Verify memo", "Revise memo"]
     final = host.calls[-1][1]
-    assert "financials" not in [c["section"] for c in final["claims"]]
-    assert final["notes"]["unverified"] == ["修改后二"] and final["notes"]["first_issues"] == 2 and final["notes"]["missing"] == ["财务与现金流"]
-
-
-@pytest.mark.asyncio
-async def test_a_part_that_is_not_written_is_missing_and_the_rest_is_delivered():
-    host = Host(unwritten=["risks"])
-    outcome = await _run(host, {"format": "docx"})
-    assert outcome.status == "completed", outcome.error
-    final = host.calls[-1][1]
-    assert final["notes"]["missing"] == ["主要风险"] and len(final["claims"]) == 4 and outcome.result["missing"] == ["主要风险"]
-    everything = Host(unwritten=["business", "valuation", "risks"])
-    assert (await _run(everything, {"format": "docx"})).status != "completed"
+    assert [c["text"] for c in final["claims"]] == ["初稿一"]
+    assert final["notes"]["unverified"] == ["修改后二"] and final["notes"]["first_issues"] == 2
 
 
 @pytest.mark.asyncio
@@ -181,7 +153,7 @@ async def test_the_schemas_sent_fit_the_dispatch_caps():
 
     await _run(recording(Host), {"format": "pdf"})
     await question._run(recording(question.Host), {"question": "q?"})
-    assert {"Memo: business", "Verify memo business", "Revise memo business", "Answer", "Verify answer", "Revise answer"} <= {label for label, _ in seen}
+    assert {"Memo draft", "Verify memo", "Revise memo", "Answer", "Verify answer", "Revise answer"} <= {label for label, _ in seen}
     for _, schema in seen:
         _validate_schema(schema, WorkflowOrchestrationConfig())
 
@@ -196,7 +168,7 @@ async def test_invalid_verifier_cannot_export_memo():
     host = Broken()
     outcome = await _run(host, {"format": "pdf"})
     assert outcome.status != "completed"
-    assert host.labels.count("Verify memo business") == 2
+    assert host.labels.count("Verify memo") == 2
     assert all(action != "memo" for action, _ in host.calls)
 
 
@@ -207,8 +179,8 @@ async def test_a_whole_memo_issue_goes_to_the_analyst_instead_of_failing_the_mem
     host = Host(verifier=[{"claim": None, "problem": "缺少估值一节"}, {"claim": 99, "problem": "篇幅过长"}])
     outcome = await _run(host, {"format": "pdf"})
     assert outcome.status == "completed", outcome.error
-    assert host.labels.count("Verify memo business") == 1
-    revise = host.prompts["Revise memo business"]
+    assert host.labels.count("Verify memo") == 1
+    revise = host.prompts[host.labels.index("Revise memo")]
     assert "缺少估值一节" in revise and "篇幅过长" in revise and "只交回改动" in revise
 
 
@@ -216,16 +188,21 @@ async def test_a_whole_memo_issue_goes_to_the_analyst_instead_of_failing_the_mem
 async def test_a_failed_second_check_keeps_the_verified_sentences():
     class SecondFails(Host):
         async def agent(self, prompt, opts):
-            if opts["label"] == "Verify memo business (revised)":
+            if opts["label"] == "Verify memo (revised)":
                 self.labels.append(opts["label"])
                 return None
+            if opts["label"] == "Revise memo":
+                self.labels.append(opts["label"])
+                return {"fixes": [{"index": 1, "text": "改后二", "sources": ["c"]}]}
             return await super().agent(prompt, opts)
 
     host = SecondFails(verifier=[{"claim": 1, "problem": "推断过度"}])
     outcome = await _run(host, {"format": "docx"})
     assert outcome.status == "completed", outcome.error
     final = host.calls[-1][1]
-    assert "business一句" in [c["text"] for c in final["claims"]] and final["notes"]["unverified"] == ["修改后二"]
+    assert [c["text"] for c in final["claims"]] == ["初稿一"]
+    assert final["claims"][0]["section"] == "thesis"
+    assert final["notes"]["unverified"] == ["改后二"]
 
 
 @pytest.mark.asyncio
@@ -233,7 +210,7 @@ async def test_a_figure_the_program_filled_in_reaches_the_memo():
     host = Host(program_fixes=[{"claim": 0, "text": "营收 8,942.38 亿新台币", "sources": ["tsm#fact-1"], "expanded": ["fact:revenue:FY2024"]}])
     outcome = await _run(host, {"format": "docx"})
     assert outcome.status == "completed", outcome.error
-    assert host.calls[-1][1]["claims"][1] == {"section": "business", "text": "营收 8,942.38 亿新台币", "sources": ["tsm#fact-1"]}
+    assert host.calls[-1][1]["claims"][0] == {"section": "thesis", "text": "营收 8,942.38 亿新台币", "sources": ["tsm#fact-1"]}
 
 
 @pytest.mark.parametrize("folder", ["research-memo", "research-question", "company-research"])

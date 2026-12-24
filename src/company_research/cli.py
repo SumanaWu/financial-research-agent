@@ -45,7 +45,7 @@ from .core import (
 )
 from .briefs import build_briefs, needs_path, supplement
 from .check import run_check
-from .memo import working_file
+from .memo import MEMO_WORK
 from .evidence import build_evidence, evidence_ids, paragraph_lookup
 
 # A filing document larger than this is not read (its XBRL figures still are):
@@ -1139,7 +1139,7 @@ def seal(root):
     for folder in SEALED_DIRS:
         if (root / folder).is_dir():
             for p in sorted((root / folder).iterdir()):
-                if p.is_file() and not (folder == "memo" and working_file(p.name)):
+                if p.is_file() and not (folder == "memo" and p.name in MEMO_WORK):
                     entries[f"{folder}/{p.name}"] = file_sha256(p)
     write(root / "manifest.json", entries)
 
@@ -1555,10 +1555,8 @@ def main():
 
         if args.action == "memo":
             print(json.dumps(render_memo(root, args.format or ""), ensure_ascii=False))
-        elif args.action == "check_memo":
-            print(json.dumps(check_memo(root, args.task), ensure_ascii=False))
         else:
-            print(json.dumps(memo_brief(root), ensure_ascii=False))
+            print(json.dumps((memo_brief if args.action == "memo_brief" else check_memo)(root), ensure_ascii=False))
     elif args.action == "finalize":
         print(json.dumps(finalize(root), ensure_ascii=False))
     elif args.action == "render":

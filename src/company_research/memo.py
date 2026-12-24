@@ -22,14 +22,6 @@ from .check import References, check_and_repair, check_claims, text_numbers
 # Working files of the memo workflow; only the delivered memo is sealed.
 MEMO_WORK = {"draft.json", "notes.json", "brief.md", "needs.json"}
 
-# The parts of a memo written at the same time, each checked on its own.
-PARTS = {"business": ("business", "financials"), "valuation": ("valuation",), "risks": ("risks", "watch"), "thesis": ("thesis",)}
-
-
-def working_file(name: str) -> bool:
-    return name in MEMO_WORK or name.startswith(("draft-", "needs-"))
-
-
 FORMATS = ("docx", "pdf")
 # The memo's sections, in order, and what each must do.
 SECTIONS = (
@@ -130,32 +122,26 @@ def convert_memo(root, fmt):
     return {"file": f"memo/memo.{fmt}", "title": meta["title"], "checked": True, "converted": True}
 
 
-def _draft(root: Path, part: str | None = None) -> dict:
-    draft = _load(root / "memo" / (f"draft-{part}.json" if part else "draft.json"), {}) or {}
+def _draft(root: Path) -> dict:
+    draft = _load(root / "memo" / "draft.json", {}) or {}
     claims = [c for c in draft.get("claims") or [] if isinstance(c, dict)][:MAX_CLAIMS]
     return {"title": str(draft.get("title") or "").strip()[:120], "claims": claims}
 
 
-def check_memo(root: Path, part: str | None = None) -> dict:
-    """The program check of memo/draft.json: citations and numbers, plus shape.
-    With ``part``, of that part alone: its own sections, and no length."""
-    if part and part not in PARTS:
-        raise ValueError(f"Unknown memo part: {part}")
-    draft = _draft(root, part)
-    own = PARTS[part] if part else SECTION_KEYS
+def check_memo(root: Path) -> dict:
+    """The program check of memo/draft.json: citations and numbers, plus shape."""
+    draft = _draft(root)
     refs = References(root)
     issues, fixes, claims = check_and_repair(refs, "memo", draft["claims"])
     for i, claim in enumerate(claims):
-        if claim.get("section") not in own:
-            issues.append({"claim": i, "problem": f"章节 {claim.get('section')!r} 不在{'这一部分' if part else '备忘录'}的章节里（{', '.join(own)}）"})
+        if claim.get("section") not in SECTION_KEYS:
+            issues.append({"claim": i, "problem": f"章节 {claim.get('section')!r} 不在备忘录的章节里（{', '.join(SECTION_KEYS)}）"})
     present = {c.get("section") for c in claims}
     for key, title, _ in SECTIONS:
-        if key in REQUIRED and key in own and key not in present:
+        if key in REQUIRED and key not in present:
             issues.append({"claim": None, "problem": f"缺少「{title}」一节"})
     chars = sum(len(str(c.get("text") or "")) for c in claims)
-    if part:
-        pass
-    elif chars < MIN_CHARS:
+    if chars < MIN_CHARS:
         issues.append({"claim": None, "problem": f"正文只有 {chars} 字，备忘录要 2–3 页（约 {MIN_CHARS}–{MAX_CHARS} 字）"})
     elif chars > MAX_CHARS:
         issues.append({"claim": None, "problem": f"正文有 {chars} 字，超过 3 页（最多约 {MAX_CHARS} 字），请精简"})
@@ -203,8 +189,6 @@ def render_memo(root: Path, fmt: str) -> dict:
     pending = (_load(root / "quality.json") or {}).get("pending")
     if pending:
         check_note.insert(0, "部分交付，待核实：" + "、".join(pending))
-    if notes.get("missing"):
-        check_note.insert(0, "以下部分没有写成，本备忘录不完整：" + "、".join(str(m) for m in notes["missing"]))
     if notes.get("first_issues"):
         check_note.append(f"初稿发现 {notes['first_issues']} 处问题，修改后复核。")
     if unverified:
@@ -390,7 +374,7 @@ def seal_memo(root: Path) -> int:
     entries = {k: v for k, v in entries.items() if not k.startswith("memo/")}
     folder = root / "memo"
     for p in sorted(folder.iterdir()):
-        if p.is_file() and not working_file(p.name):
+        if p.is_file() and p.name not in MEMO_WORK:
             entries[f"memo/{p.name}"] = hashlib.sha256(p.read_bytes()).hexdigest()
     manifest_path.write_text(json.dumps(entries, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return sum(1 for k in entries if k.startswith("memo/"))

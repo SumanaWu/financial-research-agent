@@ -62,10 +62,9 @@ def test_the_memo_outline_is_the_same_in_the_program_and_the_workflow():
     script = _script("research-memo")
     js = re.findall(r"\['(\w+)', '([^']+)', '([^']+)'\]", script[script.index("const SECTIONS"):])
     assert tuple(js) == memo.SECTIONS
-    optional = re.search(r"const missing = .*?\[([^\]]*)\]\.includes", script)[1]
-    assert set(re.findall(r"\w+", optional)) == set(memo.SECTION_KEYS) - set(memo.REQUIRED)
-    parts = {key: tuple(re.findall(r"'(\w+)'", sections)) for key, sections in re.findall(r"\{ key: '(\w+)', name: '[^']+', sections: \[([^\]]+)\]", script)}
-    assert parts == memo.PARTS
+    acceptance = next(line for line in script.splitlines() if "acceptance:" in line and "四节必须有" in line)
+    for key in memo.REQUIRED:
+        assert key in acceptance
 
 
 @pytest.mark.parametrize("name", NAMES)

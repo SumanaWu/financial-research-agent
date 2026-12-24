@@ -55,17 +55,6 @@ def test_the_program_check_finds_bad_numbers_missing_sections_and_length(tmp_pat
     assert check_memo(tmp_path)["issues"] == []
 
 
-def test_a_part_is_checked_for_its_own_sections_only(tmp_path):
-    _delivered(tmp_path)
-    write(tmp_path / "memo" / "draft-business.json", {"claims": [c for c in _claims() if c["section"] == "business"]})
-    problems = [i["problem"] for i in check_memo(tmp_path, "business")["issues"]]
-    assert problems == ["缺少「财务与现金流」一节"]
-    write(tmp_path / "memo" / "draft-valuation.json", {"claims": [{"section": "risks", "text": "随便一句。", "sources": [f"{ACC}#mdna-p1"]}]})
-    assert "这一部分" in check_memo(tmp_path, "valuation")["issues"][-1]["problem"]
-    with pytest.raises(ValueError):
-        check_memo(tmp_path, "nothing")
-
-
 @pytest.mark.parametrize("fmt", ["docx", "pdf"])
 def test_the_memo_is_laid_out_with_sources_and_a_check_note_and_sealed(tmp_path, fmt):
     pytest.importorskip("docx" if fmt == "docx" else "reportlab")

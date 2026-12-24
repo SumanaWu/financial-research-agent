@@ -369,7 +369,7 @@ async def test_memo_saves_draft_with_sections_and_notes_then_renders_in_the_form
     await _run(backend, "memo", opts={"title": "T", "claims": claims, "format": "pdf", "notes": {"checked": True, "first_issues": 2, "unverified": ["v"]}})
     draft = json.loads(backend.writes["research/t-1/memo/draft.json"])
     assert draft["title"] == "T" and [c["section"] for c in draft["claims"]] == ["thesis", "../x"]
-    assert json.loads(backend.writes["research/t-1/memo/notes.json"]) == {"checked": True, "first_issues": 2, "unverified": ["v"], "missing": []}
+    assert json.loads(backend.writes["research/t-1/memo/notes.json"]) == {"checked": True, "first_issues": 2, "unverified": ["v"]}
     assert "company_research.cli memo --root research/t-1 --format pdf" in backend.commands[0][0]
 
 

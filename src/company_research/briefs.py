@@ -844,17 +844,14 @@ def brief_path(task: str) -> str:
     a part of the report, a follow-up question (its qid) or the memo."""
     if re.match(r"^q\d+$", task):
         return f"answers/{task}/brief.md"
-    # "memobusiness": one part of the memo, all written from the one brief.
-    return "memo/brief.md" if task.startswith("memo") else f"briefs/{task}.md"
+    return "memo/brief.md" if task == "memo" else f"briefs/{task}.md"
 
 
 def needs_path(task: str) -> str:
     """Where the host writes what that subagent lacks, beside its other drafts."""
     if re.match(r"^q\d+$", task):
         return f"answers/{task}/needs.json"
-    if task.startswith("memo"):
-        return f"memo/needs-{task[4:]}.json" if task[4:] else "memo/needs.json"
-    return f"analysis/needs-{task}.json"
+    return "memo/needs.json" if task == "memo" else f"analysis/needs-{task}.json"
 
 
 def supplement(root: Path, task: str, needs) -> dict:
