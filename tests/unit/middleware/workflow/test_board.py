@@ -143,3 +143,31 @@ async def test_a_table_cell_shows_only_what_its_sentence_says() -> None:
     cells = [{"row": "资本开支", "col": "微软", "value": v} for v in ("444.77 亿美元", "544.77 亿美元", "")]
     report = await b.check_claims([{**claim, "cell": c} for c in cells])
     assert [i["claim"] for i in report["issues"]] == [1, 2]
+
+
+@pytest.mark.asyncio
+async def test_figures_are_read_the_way_entries_are_really_written() -> None:
+    """From real runs: a scale named once for a row of numbers, amounts in
+    parentheses beside another unit. Half of the right sentences failed here."""
+    b = board()
+    await _post(
+        b,
+        {"text": "QCOM FY2026 合并利润表原文：Research and development 10,207（美元百万），Total revenues 43,120（美元百万），财年 2025-09-29 至 2026-09-27", "sources": ["https://a"], "value": "R&D 10207; revenue 43120", "unit": "USD million"},
+        {"text": "QCOM FY2025 合并利润表原文：Research and development 9,042（美元百万），Total revenues 44,284（美元百万）", "sources": ["https://b"], "value": "R&D 9042; revenue 44284", "unit": "USD million"},
+        {"text": "JNJ dividends paid in FY2023: $11.77 billion ($11,770 million)", "sources": ["https://c"]},
+    )
+    right = [
+        {"text": "高通 FY2026 研发 10,207 百万美元，占收入 23.7%", "sources": ["b1"]},
+        {"text": "研发占比提高 3.3 个百分点", "sources": ["b1", "b2"]},
+        {"text": "占比由 20.4% 升至 23.7%，研发增长 12.9%，收入下降 2.6%", "sources": ["b1", "b2"]},
+        {"text": "高通 FY2026 收入 43.120 十亿美元，约 431.2 亿美元", "sources": ["b1"]},
+        {"text": "强生分红 117.7 亿美元，9M 2025 未计入", "sources": ["b3"]},
+    ]
+    assert (await b.check_claims(right))["issues"] == []
+    wrong = [
+        {"text": "高通 FY2026 研发 10,807 百万美元", "sources": ["b1"]},
+        {"text": "研发占收入 28.7%", "sources": ["b1"]},
+        {"text": "占比提高 5.3 个百分点", "sources": ["b1", "b2"]},
+        {"text": "高通 FY2026 收入 48.120 十亿美元", "sources": ["b1"]},
+    ]
+    assert [i["claim"] for i in (await b.check_claims(wrong))["issues"]] == [0, 1, 2, 3]

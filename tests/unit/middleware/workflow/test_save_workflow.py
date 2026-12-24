@@ -25,7 +25,7 @@ def _tool(files=None):
 async def test_a_plan_is_rehearsed_saved_and_known_on_the_next_turn() -> None:
     save, catalog = _tool()
     said = await save.ainvoke({"name": "compare-capex", "plan": {**PLAN, "use_when": "比较几家公司的资本开支"}})
-    assert said.startswith("Saved workflow 'compare-capex'") and '"dispatches": 4' in said
+    assert said.startswith("Saved workflow 'compare-capex'") and '"dispatches": 4' in said and "quality gate" not in said
     entries = await catalog.own_entries()
     assert "compare-capex (your saved workflow): 比较几家公司的资本开支 Params: tickers." in own_workflows_text(entries)
     assert "already has" in await save.ainvoke({"name": "compare-capex", "plan": PLAN})
@@ -56,3 +56,11 @@ async def test_a_run_of_this_conversation_can_be_kept_as_it_was() -> None:
     save, catalog = _tool({".agents/threads/short-1/workflows/abc123/workflow.js": script})
     assert "Saved" in await save.ainvoke({"name": "kept", "from_run": "Task-abc123"})
     assert (await catalog.resolve("kept")).script == script
+
+
+@pytest.mark.asyncio
+async def test_a_workflow_nobody_checks_is_saved_with_a_warning() -> None:
+    save, _ = _tool()
+    steps = [{"id": "data", "by": "data-prep", "goal": "g"}, {"id": "own", "by": "verifier", "goal": "核对", "needs": ["data"]}]
+    said = await save.ainvoke({"name": "loose", "plan": {**PLAN, "name": "loose", "params": {}, "permissions": [], "steps": steps}})
+    assert said.startswith("Saved") and "quality gate" in said

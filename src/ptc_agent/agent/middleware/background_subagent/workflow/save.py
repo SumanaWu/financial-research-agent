@@ -146,9 +146,14 @@ def create_save_workflow_tool(
             logger.warning("SaveWorkflow could not write", workflow=name, exc_info=True)
             return "Error: the workflow store did not answer. Try again shortly."
         summary = {k: report[k] for k in ("dispatches", "layers", "permissions_used", "when_a_step_fails", "asks_user")}
+        ungated = "" if report["quality_gate"] else (
+            "\nNo step of it passes the quality gate, so nothing in its result is checked against its sources by the program: "
+            'give the step the user reads "deliverable": "claims" and "gate": "verified", or tell the user that its results are unchecked. '
+            "A verifier step of your own is not a substitute: it does not remove what fails."
+        )
         return (
             f"{'Replaced' if replaced else 'Saved'} workflow '{name}'. Run it with RunWorkflow(workflow=\"{name}\", params=...).\n"
-            f"Rehearsal: {json.dumps(summary, ensure_ascii=False)}"
+            f"Rehearsal: {json.dumps(summary, ensure_ascii=False)}{ungated}"
         )
 
     return save_workflow

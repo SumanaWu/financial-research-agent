@@ -102,7 +102,7 @@ Most fixed procedures need no JavaScript: a list of steps, run in dependency ord
 ```
 
 - `by`: a sub-agent type, `action:<name>` (`evidence`, `lookup`, `check_claims`, `render_claims`, `board_read`, `board_post`) or `workflow:<name>` with its params in `with`.
-- `deliverable`: `findings` (default; facts with sources, posted to the board), `claims` (sentences that cite board ids), `text`, or a JSON Schema. `gate: "verified"` has the claims checked by the program and an independent verifier; give it to the step the user will read.
+- `deliverable`: `findings` (default; facts with sources, posted to the board), `claims` (sentences that cite board ids), `text`, or a JSON Schema. `gate: "verified"` has the claims checked by the program and an independent verifier; give it to the step the user will read, and do not swap it for a verifier step of your own. Figures calculated from the cited ones (ratios, changes, percentage points) pass it; comparisons are written as table cells.
 - A step gets the results of its `needs` and nothing else. A failed step becomes a named gap for those after it.
 - `permissions`: `evidence.read` (read a delivered company research named by the param `research`), `output.write` (write result files).
 

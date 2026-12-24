@@ -206,6 +206,9 @@ async def rehearse(
         "permissions_used": sorted(host.used),
         "calls_workflows": host.called,
         "asks_user": host.questions,
+        # The gate dispatches its verifier under this label. Without it the
+        # result reaches the user with figures no program has compared.
+        "quality_gate": any(d["role"] == "verifier" and str(d["label"]).startswith("Verify ") for d in host.dispatches),
     }
     if not report["ok"]:
         return report

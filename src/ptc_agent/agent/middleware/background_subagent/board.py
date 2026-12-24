@@ -27,11 +27,12 @@ import json
 import re
 import time
 from collections.abc import Awaitable, Callable, Iterable
+from itertools import permutations
 from typing import Any
 
 import structlog
 
-from src.company_research.check import SUM_WORDS, candidates, matches, text_numbers
+from src.company_research.check import SUM_WORDS, matches, text_numbers
 
 logger = structlog.get_logger(__name__)
 
@@ -66,8 +67,8 @@ def figures(text: str) -> list[dict[str, Any]]:
     """The amounts, ratios and multiples ``text`` states, Chinese or English."""
     found = list(text_numbers(text))
     for match in _EN_AMOUNT.finditer(text or ""):
-        if not (match.group("cur") or match.group("unit")):
-            continue
+        if not match.group("cur") and len(match.group("unit") or "") < 2:
+            continue  # no unit, or "9M 2025": nine months, not nine million
         raw = match.group("num").replace(",", "")
         scale = _EN_SCALE.get(match.group("unit") or "", 1.0)
         decimals = len(raw.split(".")[1]) if "." in raw else 0
@@ -387,15 +388,8 @@ class Board:
             disputed = [e["id"] for e in cited if e.get("status") == "disputed"]
             if disputed and not re.search(r"争议|不一致|分歧|出入|disagree|conflict|differ|whereas|而.*(则|为)", text, re.I):
                 problem(f"{'、'.join(disputed)} 与其他来源的数字冲突，句子没有说明", "写明两种说法和各自来源，或改用没有争议的条目")
-            values: list[float] = []
-            for entry in cited:
-                values += [f["value"] for f in figures(entry["text"] + " " + str(entry.get("answer") or ""))]
-                if isinstance(entry.get("value"), (int, float)):
-                    values += _scaled(float(entry["value"]), str(entry.get("unit") or ""))
-            allowed = candidates(values, sums=bool(SUM_WORDS.search(text)))
-            for number in figures(text):
-                if not matches(number, allowed):
-                    problem(f"数字「{number['text']}」与所引用的内容对不上", "按引用条目里的数值改正，或改引真正给出这个数字的条目")
+            for number in unsupported(text, cited):
+                problem(f"数字「{number['text']}」与所引用的内容对不上", "按引用条目里的数值改正，或改引真正给出这个数字的条目；分两步算出来的，把中间那个数也写进句子")
         return {"ok": True, "issues": issues, "fixes": fixes}
 
     async def sources_of(self, ids: Iterable[str]) -> dict[str, list[str]]:
@@ -431,10 +425,107 @@ def _in_file(number: dict[str, Any], values: list[float]) -> bool:
     return any(matches(number, [v * s for v in values]) for s in scales)
 
 
-def _scaled(value: float, unit: str) -> list[float]:
-    """``value`` as its unit says; a unit nobody can read keeps it as it is."""
-    got = figures(f"{value} {unit}") or figures(f"{value}{unit}")
-    return [value, *(f["value"] for f in got)]
+#: The scale an entry's bare numbers are in, as its text or its unit says it:
+#: "10,207（美元百万）", "43,120 / 44,284 / 38,962 百万美元", "USD million".
+_SCALE_WORDS = (
+    (re.compile(r"十亿|billion|\bbn\b", re.I), 1e9), (re.compile(r"(?<![十百])亿"), 1e8), (re.compile(r"百万|million|\bmn\b", re.I), 1e6),
+    (re.compile(r"(?<!百)万(?!亿)"), 1e4), (re.compile(r"千(?!万)|thousand", re.I), 1e3),
+)
+#: Part of a date, a form or an accession number, not a figure.
+_NOT_A_FIGURE = re.compile(r"\d{4}-\d{2}(?:-\d{2})?|\d{10}-\d{2}-\d{6}|\b10-[KQ]\b|\b(?:FY|CY)\s?\d{2,4}|\d{4}\s?(?:年|财年)|CIK\s?\d+|\bb\d+\b", re.I)
+_MAX_AMOUNTS = 60
+
+
+def evidence_figures(entry: dict[str, Any]) -> tuple[list[float], list[float], list[float]]:
+    """``(amounts, ratios, main)`` an entry states; ``main`` are the amounts it
+    is about: its ``value`` and the first three it names. Entries are quoted from tables as
+    often as from prose, so a bare number is read in the scales the entry
+    names, and an amount in parentheses with either sign."""
+    text, unit = f"{entry['text']} {entry.get('answer') or ''}", str(entry.get("unit") or "")
+    amounts: list[float] = []
+    ratios: list[float] = []
+    for f in figures(text):
+        if f["kind"] == "ratio":
+            ratios.append(f["value"])
+        elif f["kind"] == "multiple":
+            ratios.append(f["value"])
+        else:
+            amounts.append(abs(f["value"]))
+    scales = [scale for words, scale in _SCALE_WORDS if words.search(text + " " + unit)]
+    rest = _NOT_A_FIGURE.sub(" ", text)
+    for f in figures(rest):
+        rest = rest.replace(f["text"], " ", 1)
+    plain = plain_numbers(rest)
+    value = entry.get("value")
+    own = [float(value)] if isinstance(value, (int, float)) else plain_numbers(str(value or ""))
+    main = [abs(n) * scale for n in own for scale in (scales or [1.0])]
+    for n in plain + own:
+        amounts += [abs(n) * scale for scale in (scales or [1.0])]
+        if "%" in unit or "percent" in unit.lower() or "百分" in unit:
+            ratios.append(n / 100)
+        elif abs(n) < 100 and not scales:
+            ratios.append(n)
+    amounts = list(dict.fromkeys(amounts))
+    return amounts, list(dict.fromkeys(ratios)), list(dict.fromkeys([*main, *amounts[:3]]))
+
+
+def unsupported(text: str, cited: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The figures of a sentence that its cited entries neither state nor lead
+    to by one step: a sum, a difference, a ratio or a change of two amounts
+    one entry gives together or that entries are about. Any two numbers of a
+    long citation would do for almost any percentage. A step further is followed only through figures the sentence itself shows:
+    "由 20.4% 升至 23.7%，提高 3.3 个百分点"."""
+    amounts: list[float] = []
+    ratios: list[float] = []
+    shares: list[float] = []  # of the two amounts one entry is about
+    heads: list[float] = []
+    pairs: list[tuple[float, float]] = []
+    for entry in cited:
+        a, r, main = evidence_figures(entry)
+        amounts += a
+        ratios += r
+        heads += main
+        pairs += permutations(a[:12], 2)
+        shares += [x / y for x, y in permutations(main[:3], 2) if 0 < x < y]
+    pairs = list(dict.fromkeys([*pairs, *permutations(heads[:_MAX_AMOUNTS], 2)]))
+    of_amounts = {
+        "amount": [*amounts, *(a - b for a, b in pairs), *((a + b for a, b in pairs) if SUM_WORDS.search(text) or "+" in text else ())],
+        "ratio": [*(a / b for a, b in pairs if b), *(a / b - 1 for a, b in pairs if b)],
+    }
+    allowed = {
+        "amount": of_amounts["amount"],
+        "ratio": [*ratios, *of_amounts["ratio"]],
+    }
+    allowed["multiple"] = allowed["ratio"]
+    points = [x - y for x, y in [*permutations(ratios, 2), *permutations(shares, 2)]]
+    open_, held = figures(text), []
+
+    def holds(number: dict[str, Any], values: list[float]) -> bool:
+        if number["points"] and matches({**number, "kind": "amount"}, points):
+            return True
+        # An outflow is written with or without its sign, and the minus of
+        # "11.1% − 17.2%" is not one.
+        either = number["kind"] == "amount" or re.match(r"[-−]\s", number["text"])
+        return matches(number, values) or bool(either and matches({**number, "value": -number["value"]}, values))
+
+    while True:
+        shown = [n["value"] for n in held if n["kind"] == "ratio"], [abs(n["value"]) for n in held if n["kind"] == "amount"]
+        slack = max((n["precision"] for n in held if n["kind"] == "ratio"), default=0.0)
+        steps = {
+            "amount": [x - y for x, y in permutations(shown[1], 2)] + [x + y for x, y in permutations(shown[1], 2)],
+            "points": [x - y for x, y in permutations(shown[0], 2)],
+            "ratio": [x / y - k for x, y in permutations(shown[1], 2) if y for k in (0, 1)],
+        }
+        steps["multiple"] = steps["ratio"]
+        passed = [
+            n for n in open_
+            if holds(n, allowed[n["kind"]]) or holds(n, steps[n["kind"]])
+            or (n["points"] and holds({**n, "kind": "amount", "precision": n["precision"] + 2 * slack}, steps["points"]))
+        ]
+        if not passed:
+            return open_
+        held += passed
+        open_ = [n for n in open_ if n not in passed]
 
 
 def _clash(entry: dict[str, Any], entries: list[dict[str, Any]]) -> dict[str, Any] | None:

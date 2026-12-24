@@ -31,7 +31,7 @@ MAX_VALUES = 24  # cited values per claim considered for ratios and changes
 # research can report in.
 _CURRENCY = "(?:" + "|".join(sorted(map(re.escape, set(CURRENCY_NAMES.values()) | {"元"}), key=len, reverse=True)) + ")"
 _CN_NUMBER = re.compile(
-    r"(?P<sign>[-−负])?\s*(?P<num>\d[\d,，]*(?:\.\d+)?)\s*(?P<unit>(?P<scale>万亿|亿)" + _CURRENCY + r"?|(?P<scale2>百万|万)?" + _CURRENCY
+    r"(?P<sign>[-−负])?\s*(?P<num>\d[\d,，]*(?:\.\d+)?)\s*(?P<unit>(?P<scale>万亿|亿)" + _CURRENCY + r"?|(?P<scale2>十亿|百万|千|万)?" + _CURRENCY
     + r"|%|％|个百分点|倍|x|X)"
 )
 # English amounts inside evidence paragraphs: "$94.9 billion", "12%".
@@ -43,7 +43,7 @@ _EN_NUMBER = re.compile(
 _EN_WORD_RATIO = re.compile(r"\b(one|two|three|four|five|six|seven|eight|nine|ten)[ -](?:percent(?:age)?)\b", re.IGNORECASE)
 _EN_WORDS = {w: i for i, w in enumerate("one two three four five six seven eight nine ten".split(), 1)}
 _EN_FALL = re.compile(r"decreas|declin|down\b|fell\b|lower|reduc|drop", re.IGNORECASE)
-_CN_SCALE = {"万亿": 1e12, "亿": 1e8, "百万": 1e6, "万": 1e4, None: 1.0}
+_CN_SCALE = {"万亿": 1e12, "十亿": 1e9, "亿": 1e8, "百万": 1e6, "万": 1e4, "千": 1e3, None: 1.0}
 _EN_SCALE = {"trillion": 1e12, "billion": 1e9, "million": 1e6}
 
 
