@@ -688,7 +688,9 @@ async def _handle_init(
         subagent_type = "general-purpose"
 
     # Dispatch budget: one turn's new subagents are capped, so a plan that
-    # keeps fanning out is told to wrap up with what it has.
+    # keeps fanning out is told to wrap up with what it has. A workflow's own
+    # steps are capped by its run: counted here, a team of 16 left the main
+    # agent unable to send its report to a verifier.
     budget = getattr(mw, "max_dispatches_per_run", DEFAULT_MAX_DISPATCHES_PER_RUN)
     run_id = current_run_id or getattr(mw.registry, "current_run_id", None)
     if budget and run_id:
@@ -698,6 +700,7 @@ async def _handle_init(
             if t.spawned_run_id == run_id
             and t.tool_call_id != tool_call_id
             and t.subagent_type != WORKFLOW_SUBAGENT_TYPE
+            and not t.owner_task_id
         ]
         if len(spawned) >= budget:
             logger.info("Task dispatch budget reached", budget=budget, run_id=run_id)

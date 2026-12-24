@@ -1,7 +1,7 @@
 {
   "purpose": "Solves a task no workflow covers with a team planned for it: a model writes the steps, the program checks and runs them in dependency order on a shared board, plans again only when something fails or conflicts, and delivers sentences that passed the program's and a verifier's check.",
-  "use_when": "The work needs several roles or sources, later steps depend on earlier ones, or the figures must be checked before the user sees them, and no other workflow fits: comparing several companies on a topic, tracing a change through a sector, a sourced thematic brief.",
-  "avoid_when": "A question you can answer in one or two steps; one or two independent small tasks (Task); a whole-company point-in-time research (StartCompanyResearch); anything another workflow's 'use when' covers.",
+  "use_when": "The user asks for a team, wants every sentence of the result checked against its source by the program and a verifier, or will want to repeat the method on other companies (its plan can be saved as a workflow); and no other workflow fits.",
+  "avoid_when": "A question you can answer in one or two steps; a comparison or brief where a few Task calls and a verifier will do, which takes about half the time; a whole-company point-in-time research (StartCompanyResearch); anything another workflow's 'use when' covers.",
   "returns": "The checked answer as markdown with numbered sources and its file, what is missing or disputed, what was removed as unverified, the data files, and the plan that ran, which SaveWorkflow can keep for next time.",
   "side_effects": "Writes reports/<title>-<run>.md and the data files its members make; posts to the thread's board.",
   "params": {

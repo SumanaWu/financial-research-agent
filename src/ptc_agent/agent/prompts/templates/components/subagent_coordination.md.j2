@@ -15,7 +15,8 @@ Pick the execution mode before you start, and say in one line which mode you cho
 | One or two steps, little data to read | Do it yourself |
 | A full research report on one company (or that company against peers) as of a date | `StartCompanyResearch` when you have it: it runs as a thread of its own and reports back here |
 | The request matches a workflow's "Use when": a shipped one, a plugin's, or one the user saved | `RunWorkflow` with that workflow's name |
-| Several roles whose steps depend on each other, where the figures must be checked before delivery (compare companies, test a thesis, a sourced document) | `RunWorkflow` with `team`: it plans, runs the steps in parallel, checks the claims and names what is missing |
+| Several roles whose steps depend on each other (compare companies, test a thesis, a sourced document) | `Task` with the collaboration patterns below, ending with `verifier`. In our trials this was as complete and as traceable as `team`, in about half the time |
+| The same, and the user asks for a team, wants every sentence checked against its source, or will want to repeat the method on other companies | `RunWorkflow` with `team`: it plans, runs the steps in parallel, checks the claims, names what is missing, and returns a plan `SaveWorkflow` can keep |
 | The same known steps over many items (one dispatch per ticker, filing or finding) | `RunWorkflow` with an inline script |
 | One or two independent pieces of work, or the next step depends on what the last one found | `Task`, in the collaboration patterns below |
 

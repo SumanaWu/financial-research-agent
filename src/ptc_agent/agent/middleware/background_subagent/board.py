@@ -16,7 +16,10 @@ The program, not a model, decides an entry's status:
 - ``checked``   its figures were found in the file it cites
 - ``sourced``   it cites a page, a filing or another entry
 - ``unsourced`` it cites nothing that can be followed
-- ``disputed``  another entry gives a different figure for the same thing
+- ``disputed``  another entry gives a different figure for the same thing; the
+  program prints both versions under any result that cites one
+- ``rejected``  a later finding with a source of its own settled the dispute
+  against it (``rejects``); it can no longer be cited
 """
 
 from __future__ import annotations
@@ -207,6 +210,7 @@ class Board:
                 "kind": "finding", "text": _clean(f["text"], MAX_TEXT), "sources": list(dict.fromkeys(sources))[:MAX_SOURCES],
                 **{k: _clean(f[k], 120) for k in ("topic", "as_of", "entity", "metric", "period", "unit") if f.get(k)},
                 **({"value": f["value"]} if isinstance(f.get("value"), (int, float, str)) and not isinstance(f.get("value"), bool) else {}),
+                "rejects": [str(r) for r in f.get("rejects") or [] if _ID.match(str(r))][:6],
             })
         for f in files:
             path = f.get("path") if isinstance(f, dict) else f
@@ -225,6 +229,7 @@ class Board:
         requests: list[str] = []
         async with self._editing() as state:
             for draft in drafts:
+                rejects = draft.pop("rejects", [])
                 same = next((e for e in state["entries"] if e["kind"] == draft["kind"] and _key(e["text"]) == _key(draft["text"])
                              and (e["kind"] != "artifact" or e["sources"] == draft["sources"])), None)
                 if same is not None:
@@ -242,10 +247,12 @@ class Board:
                     entry = {"id": f"b{state['seq']}", **draft, "author": author, "steps": [step] if step else [],
                              **({"run": run} if run else {}), "at": round(time.time())}
                     clash = _clash(entry, state["entries"])
-                    if clash is not None:
-                        entry["status"] = clash["status"] = "disputed"
+                    if clash is not None and clash["id"] not in rejects:
+                        _dispute(entry, clash)
                         clashes.append(f"{clash['id']} 与 {entry['id']}：{clash['text']} ／ {entry['text']}")
                     state["entries"].append(entry)
+                if entry.get("status") != "unsourced":
+                    _settle(entry, rejects, state["entries"])
                 (requests if draft["kind"] == "request" else ids).append(entry["id"])
             for text in conflicts:
                 if str(text or "").strip():
@@ -385,9 +392,9 @@ class Board:
                 problem("表格位置不完整", '"cell" 要写 {"row", "col", "value"}，value 照抄句子里的数值')
             if cited and all(e.get("status") == "unsourced" for e in cited):
                 problem("引用的内容没有任何可追溯的来源", "换成有文件或网页来源的条目，或删除这句")
-            disputed = [e["id"] for e in cited if e.get("status") == "disputed"]
-            if disputed and not re.search(r"争议|不一致|分歧|出入|disagree|conflict|differ|whereas|而.*(则|为)", text, re.I):
-                problem(f"{'、'.join(disputed)} 与其他来源的数字冲突，句子没有说明", "写明两种说法和各自来源，或改用没有争议的条目")
+            for e in cited:
+                if e.get("status") == "rejected":
+                    problem(f"{e['id']} 已被 {e.get('settled_by')} 否定", f"改用 {e.get('settled_by')} 认定的数字")
             for number in unsupported(text, cited):
                 problem(f"数字「{number['text']}」与所引用的内容对不上", "按引用条目里的数值改正，或改引真正给出这个数字的条目；分两步算出来的，把中间那个数也写进句子")
         return {"ok": True, "issues": issues, "fixes": fixes}
@@ -405,6 +412,19 @@ class Board:
             return out
 
         return {i: list(dict.fromkeys(follow(i, frozenset()))) for i in ids}
+
+    async def disputes(self, ids: Iterable[str]) -> list[str]:
+        """Both versions of every open dispute the cited entries are part of.
+        Printed by the program, so a disputed figure is neither dropped nor
+        passed off as the only one."""
+        known = {e["id"]: e for e in await self.entries()}
+        pairs = {tuple(sorted((i, other), key=lambda x: int(x[1:]))) for i in ids if i in known and known[i].get("status") == "disputed"
+                 for other in known[i].get("against") or [] if other in known}
+
+        def version(entry: dict[str, Any]) -> str:
+            return entry["text"] + (f"（{'；'.join(entry['sources'][:2])}）" if entry["sources"] else "")
+
+        return [f"{version(known[a])} ／ {version(known[b])}" for a, b in sorted(pairs, key=lambda p: int(p[0][1:]))]
 
     async def open_requests(self) -> list[dict[str, Any]]:
         return [e for e in await self.entries() if e["kind"] == "request" and e.get("status") == "open"]
@@ -537,6 +557,7 @@ def _clash(entry: dict[str, Any], entries: list[dict[str, Any]]) -> dict[str, An
     for other in entries:
         if (
             other["kind"] == "finding"
+            and other.get("status") != "rejected"
             and isinstance(other.get("value"), (int, float))
             and tuple(_key(other.get(k)) for k in ("entity", "metric", "period")) == identity
             and _key(other.get("unit")) == unit
@@ -546,7 +567,28 @@ def _clash(entry: dict[str, Any], entries: list[dict[str, Any]]) -> dict[str, An
     return None
 
 
-_STATUS_ZH = {"checked": "已对上文件", "sourced": "有来源", "unsourced": "无来源", "disputed": "有争议", "open": "待解决", "answered": "已答复"}
+def _dispute(entry: dict[str, Any], other: dict[str, Any]) -> None:
+    for one, two in ((entry, other), (other, entry)):
+        if one.get("status") != "disputed":
+            one.update(was=one.get("status"), status="disputed")
+        one["against"] = list(dict.fromkeys([*one.get("against", []), two["id"]]))
+
+
+def _settle(entry: dict[str, Any], rejects: list[str], entries: list[dict[str, Any]]) -> None:
+    """``entry`` found these wrong: they cannot be cited any more, and what
+    stood against them alone is no longer in dispute."""
+    for wrong in entries:
+        if wrong["id"] not in rejects or wrong["kind"] != "finding" or wrong is entry:
+            continue
+        wrong.update(status="rejected", settled_by=entry["id"])
+        for other in entries:
+            if wrong["id"] in (other.get("against") or []):
+                other["against"] = [i for i in other["against"] if i != wrong["id"]]
+                if not other["against"] and other.get("status") == "disputed":
+                    other["status"] = other.pop("was", None) or "sourced"
+
+
+_STATUS_ZH = {"checked": "已对上文件", "sourced": "有来源", "unsourced": "无来源", "disputed": "有争议", "rejected": "已否定", "open": "待解决", "answered": "已答复"}
 
 
 def _in_turns(rows: list[dict[str, Any]], steps: set[str]) -> list[tuple[int, dict[str, Any]]]:
@@ -576,7 +618,12 @@ def cell_of(claim: Any) -> dict[str, str] | None:
 def line(entry: dict[str, Any]) -> str:
     """One entry as it is quoted to an agent."""
     head = f"[{entry['id']}] {'请求' if entry['kind'] == 'request' else {'finding': '发现', 'artifact': '文件', 'decision': '决定'}[entry['kind']]}"
-    tags = [_STATUS_ZH.get(entry.get("status") or "", ""), entry.get("as_of") and f"时点 {entry['as_of']}", entry.get("author")]
+    status = _STATUS_ZH.get(entry.get("status") or "", "")
+    if entry.get("status") == "disputed" and entry.get("against"):
+        status += f"：与 {'、'.join(entry['against'])} 不同"
+    elif entry.get("status") == "rejected":
+        status += f"：见 {entry.get('settled_by')}"
+    tags = [status, entry.get("as_of") and f"时点 {entry['as_of']}", entry.get("author")]
     out = f"{head}（{'，'.join(t for t in tags if t)}）{entry['text']}"
     if entry.get("answer"):
         out += f" ⇒ 答复（{entry.get('answered_by')}）：{entry['answer']}"

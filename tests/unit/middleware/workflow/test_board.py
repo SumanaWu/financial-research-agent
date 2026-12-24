@@ -43,9 +43,28 @@ async def test_two_figures_for_one_thing_are_a_dispute_not_rounding() -> None:
     bad = await _post(b, {"text": "FCF 1,080", "sources": ["https://c"], "value": 1080, **same})
     assert ok["conflicts"] == [] and "b1 与 b3" in bad["conflicts"][0]
     assert [e["status"] for e in await b.entries()] == ["disputed", "sourced", "disputed"]
-    silent = await b.check_claims([{"text": "FCF 为 1,080 亿美元", "sources": ["b3"]}])
-    said = await b.check_claims([{"text": "两个来源不一致：987.7 亿美元与 1,080 亿美元", "sources": ["b1", "b3"]}])
-    assert "冲突" in silent["issues"][0]["problem"] and said["issues"] == []
+    # A cell has no room to explain: it stays, and the program prints both versions.
+    assert (await b.check_claims([{"text": "FCF 为 987.7 亿美元", "sources": ["b1"]}]))["issues"] == []
+    assert await b.disputes(["b1"]) == ["FCF 987.7（https://a） ／ FCF 1,080（https://c）"] == await b.disputes(["b3", "b1"])
+    assert await b.disputes(["b2"]) == []
+
+
+@pytest.mark.asyncio
+async def test_a_settled_dispute_frees_the_right_figure_and_bars_the_wrong_one() -> None:
+    b = board()
+    same = {"entity": "Meta", "metric": "Revenue", "period": "FY2025", "unit": "百万美元"}
+    await _post(b, {"text": "10-K 收入 200,966 百万美元", "sources": ["https://sec"], "value": 200966, **same})
+    await _post(b, {"text": "Yahoo 收入 198,382 百万美元", "sources": ["https://yahoo"], "value": 198382, **same})
+    await _post(b, {"text": "没有来源的裁定", "sources": [], "rejects": ["b1"]})
+    assert [e["status"] for e in await b.entries()][:2] == ["disputed", "disputed"]
+
+    ruled = await _post(b, {"text": "以 10-K 的 200,966 百万美元为准", "sources": ["https://sec"], "value": 200966, "rejects": ["b2"], **same})
+    assert ruled["conflicts"] == []
+    assert [e["status"] for e in await b.entries()] == ["sourced", "rejected", "unsourced", "sourced"]
+    assert await b.disputes(["b1", "b2"]) == []
+    [issue] = (await b.check_claims([{"text": "收入 200,966 百万美元", "sources": ["b1"]}, {"text": "收入 198,382 百万美元", "sources": ["b2"]}]))["issues"]
+    assert issue["claim"] == 1 and "b4" in issue["problem"]
+    assert "已否定：见 b4" in (await b.read(ids=["b2"]))["text"]
 
 
 @pytest.mark.asyncio

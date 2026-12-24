@@ -19,8 +19,8 @@ class Registry:
         raise AssertionError("over budget: must not register")
 
 
-def task(run_id, kind="research", call="c"):
-    return SimpleNamespace(spawned_run_id=run_id, subagent_type=kind, tool_call_id=call)
+def task(run_id, kind="research", call="c", owner=None):
+    return SimpleNamespace(spawned_run_id=run_id, subagent_type=kind, tool_call_id=call, owner_task_id=owner)
 
 
 @pytest.mark.asyncio
@@ -33,6 +33,18 @@ async def test_a_turn_over_budget_is_refused_and_told_to_wrap_up() -> None:
     )
     assert reply.status == "error"
     assert "Wrap up" in reply.content
+
+
+@pytest.mark.asyncio
+async def test_a_workflows_own_steps_leave_the_agent_its_budget() -> None:
+    """A team of 16 left the agent unable to send its report to a verifier."""
+    tasks = [task("run-1", call=f"c{i}", owner="wf1") for i in range(16)]
+    mw = SimpleNamespace(registry=Registry(tasks), max_dispatches_per_run=3)
+    with pytest.raises(AssertionError, match="must not register"):
+        await task_actions._handle_init(
+            mw, None, None, subagent_type="verifier", description="d", prompt="p",
+            tool_call_id="new", current_run_id="run-1",
+        )
 
 
 def test_the_default_budget_leaves_room_for_wide_fan_outs() -> None:

@@ -108,6 +108,9 @@ async def render_claims(run: "WorkflowDriver", frame: "RunFrame", opts: dict[str
         tables[cell["table"]]["cells"].setdefault((cell["row"], cell["col"]), cell["value"] + refs)
     body = [part if isinstance(part, str) else _table(part["title"], part["cells"]) for part in body]
     parts = [f"# {title}", *body]
+    disputes = await run.board.disputes({s for c in claims for s in c.get("sources") or [] if isinstance(s, str)})
+    if disputes:
+        parts.append("## 来源之间有出入\n" + "\n".join(f"- {x}" for x in disputes[:20]))
     if removed:
         parts.append("## 未能核实、已去掉的内容\n" + "\n".join(f"- {x}" for x in removed))
     if gaps:
