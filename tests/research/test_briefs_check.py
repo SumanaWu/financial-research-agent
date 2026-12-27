@@ -4,7 +4,7 @@ import json
 
 from test_pipeline import ACC, bundle
 from src.company_research.briefs import fit, focus_terms, select_paragraphs
-from src.company_research.check import References, candidates, check_claims, matches, run_check, text_numbers
+from src.company_research.check import References, check_claims, matches, run_check, text_numbers
 from src.company_research.cli import finalize, prepare, write
 
 REV = f"{ACC}:Tag:revenue"
@@ -79,15 +79,54 @@ def test_text_numbers_read_chinese_amounts_ratios_and_multiples():
 
 def test_matches_allows_the_rounding_the_text_shows():
     number = text_numbers("增长 2%")[0]
-    assert matches(number, candidates([102.4, 100.0]))  # 2.4% rounds to 2%
-    assert not matches(number, candidates([104.0, 100.0]))
+    assert matches(number, [0.024])  # rounds to 2%
+    assert not matches(number, [0.04])
+    # One digit wrong in the last place is wrong, however large the figure.
+    assert not matches(text_numbers("净利率 -474.54%")[0], [-4.7434])
 
 
-def test_a_sum_of_two_cited_values_matches():
-    number = text_numbers("两项合计 288 亿美元")[0]
-    assert matches(number, candidates([25_000_000_000, 3_800_000_000], sums=True))
-    assert not matches(number, candidates([25_000_000_000, 3_000_000_000], sums=True))
-    assert not matches(number, candidates([25_000_000_000, 3_800_000_000]))  # no word says it adds up
+def figures_of(tmp_path, observations, table=None):
+    """A folder of plain figures, for what may be worked out of which."""
+    write(tmp_path / "observations.json", [
+        {"source_id": f"a:{m}:{end}", "metric": m, "end": end, "value": v, "unit": "USD"} for m, end, v in observations
+    ])
+    if table:
+        (tmp_path / "evidence").mkdir()
+        rows = "\n".join(" | ".join(r) for r in table)
+        write(tmp_path / "evidence" / "a.json", {"report_date": "2024-12-31", "sections": {"table": [
+            {"id": "a#table-p1", "heading": "Net sales (in millions)", "text": rows, "rows": table},
+        ]}})
+    return References(tmp_path)
+
+
+def wrong(refs, text, *sources):
+    return [i["problem"] for i in check_claims(refs, "trends", [{"text": text, "sources": list(sources)}])]
+
+
+YEARS = [("revenue", "2024-12-31", 50.0e9), ("revenue", "2023-12-31", 40.0e9), ("net_income", "2024-12-31", 9.0e9),
+         ("net_income", "2023-12-31", -3.0e9), ("capex", "2023-12-31", 3.8e9)]
+
+
+def test_a_figure_is_worked_out_only_of_two_that_belong_together(tmp_path):
+    refs = figures_of(tmp_path, YEARS)
+    r24, r23, n24, n23, c23 = (f"a:{m}:{end}" for m, end, _ in YEARS)
+    assert wrong(refs, "收入同比增长 25%，净利率 18%", r24, r23, n24) == []
+    # 9.0 / 40.0: this year's profit over last year's revenue is nobody's margin.
+    assert "22.5%" in wrong(refs, "净利率 22.5%", r24, r23, n24)[0]
+    assert wrong(refs, "净利率 18.1%", r24, n24)  # one digit off
+    # A loss is written as a size and filed as a minus.
+    assert wrong(refs, "净亏损 30 亿美元", n23) == []
+    # A sum needs the word that says so.
+    assert wrong(refs, "收入与资本开支合计 438 亿美元", r23, c23) == []
+    assert wrong(refs, "收入为 438 亿美元", r23, c23)
+
+
+def test_a_table_s_figure_brings_its_row_and_column(tmp_path):
+    refs = figures_of(tmp_path, [], [["", "2024", "2023", "% change"], ["Alpha", "7,822", "6,035", "30"], ["Beta", "3,033", "2,080", "46"], ["Total", "50,317", "45,440", "11"]])
+    said = "Alpha 销售额 78.22 亿美元（同比 +30%），占总额的 15.5%"
+    assert wrong(refs, said, "a#table-p1") == []
+    assert wrong(refs, said.replace("30%", "46%"), "a#table-p1")  # Beta's
+    assert wrong(refs, said.replace("15.5%", "15.7%"), "a#table-p1")
 
 
 def test_check_flags_unknown_ids_with_a_fix_and_wrong_numbers(tmp_path):

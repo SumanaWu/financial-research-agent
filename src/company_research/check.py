@@ -24,8 +24,10 @@ from pathlib import Path
 
 from .core import ANALYSIS_SECTIONS, CURRENCY_NAMES, DURATION_METRICS, OPTIONAL_SECTIONS, money_unit
 
-REL_TOLERANCE = 0.005
-MAX_VALUES = 24  # cited values per claim considered for ratios and changes
+# How far a percentage or multiple may sit from what it is checked against
+# beyond its own rounding: the inputs were rounded too.
+REL_TOLERANCE = 0.0005
+MAX_SHOWN = 6  # amounts of one sentence paired with each other
 
 # Chinese amounts and ratios as the analysts write them, in any currency a
 # research can report in.
@@ -85,7 +87,7 @@ def text_numbers(text: str) -> list[dict]:
                 "kind": kind,
                 "value": (-value if negative else value) * scale,
                 # Half a unit of the last digit written, in the value's scale.
-                "precision": 0.5 * 10 ** (-decimals) * scale,
+                "precision": 0.5 * 10 ** (-decimals) * scale * (1 + 1e-6),
                 "points": unit == "个百分点",
             }
         )
@@ -445,14 +447,19 @@ class References:
         self.reported_flows = {}
         self.values: dict[str, list[float]] = {}
         self.metric_of: dict[str, str] = {}
+        # What each value is a figure of: (measure, period or company, value,
+        # whether it is the ID's own rather than worked out from its year).
+        self.facts: dict[str, list[tuple[str, str, float, bool]]] = {}
         self.kind_of: dict[str, str] = {}
         self.paragraphs: dict[str, str] = {}
         self.paragraph_dates: dict[str, str] = {}
         self.table_scale: dict[str, tuple[float, float]] = {}  # amounts, share counts
+        self.tables: dict[str, list] = {}
         self.aliases = fact_aliases(self.observations, self.metrics, self.quarters)
 
         for o in self.observations:
             self._add(o["source_id"], o["value"], o["metric"], "annual")
+            self._fact(o["source_id"], o["metric"], o["end"], o["value"])
             self.kind_of[o["source_id"]] = "annual"
             self.period_of[o["source_id"]] = o["end"]
         by_period = {row["period"]: row for row in self.metrics}
@@ -462,16 +469,19 @@ class References:
                 for key in DERIVED_KEYS:
                     if row.get(key) is not None:
                         self.values.setdefault(o["source_id"], []).append(row[key])
+                        self._fact(o["source_id"], key, o["end"], row[key], own=False)
         for quarter in self.quarters:
             for metric, value in (quarter.get("values") or {}).items():
                 for source in value.get("sources") or []:
                     self._add(source, value.get("value"), metric, "quarter")
+                    self._fact(source, metric, f"{quarter.get('start')}/{quarter.get('end')}", value.get("value"))
                     self.kind_of.setdefault(source, "quarter")
                 # A derived quarter cites year-to-date facts: each also stands
                 # for its own reported value (a six-month cash flow, say).
                 for part in value.get("parts") or []:
                     if isinstance(part, dict) and part.get("source_id"):
                         self._add(part["source_id"], part.get("value"), metric, "quarter")
+                        self._fact(part["source_id"], metric, f"{part.get('start')}/{part.get('end')}", part.get("value"))
                         if part.get("start") and part.get("end") and part.get("value") is not None:
                             key = metric, part["start"], part["end"], part["source_id"]
                             self.reported_flows[key] = part["value"]
@@ -480,17 +490,21 @@ class References:
             for key in ("price", "market_cap", "pe", "ps", "fcf_yield", "shares", "ev", "ev_ebitda"):
                 if row.get(key) is not None:
                     self.values.setdefault(row["id"], []).append(row[key])
+                    self._fact(row["id"], key, row["id"], row[key])
             self.kind_of[row["id"]] = "valuation"
         for price in self.valuation.get("prices") or []:
             self._add(price["id"], price.get("close"), "price", "price")
+            self._fact(price["id"], "price", price["id"], price.get("close"))
             self.kind_of[price["id"]] = "price"
         for company in self.peers.get("companies") or []:
-            values = [v for v in (company.get("values") or {}).values() if isinstance(v, (int, float))]
             market = company.get("valuation") or {}
-            values += [market[k] for k in ("market_cap", "pe", "ps", "fcf_yield") if isinstance(market.get(k), (int, float))]
-            for ids in (company.get("sources") or {}).values():
+            named = {**(company.get("values") or {}), **{k: market.get(k) for k in ("market_cap", "pe", "ps", "fcf_yield")}}
+            named = {k: v for k, v in named.items() if isinstance(v, (int, float))}
+            for metric, ids in (company.get("sources") or {}).items():
                 for source in ids:
-                    self.values.setdefault(source, []).extend(values)
+                    self.values.setdefault(source, []).extend(named.values())
+                    for key, value in named.items():
+                        self._fact(source, key, f"peer:{company.get('cik') or company.get('ticker')}", value, own=key == metric)
                     self.kind_of.setdefault(source, "peer")
             for accession in (company.get("filings") or {}):
                 self.kind_of.setdefault(accession, "filing")
@@ -509,6 +523,7 @@ class References:
                             caption = p.get("heading", "") + " " + p["text"][:300]
                             scale = table_scale(caption)
                             self.table_scale[p["id"]] = (scale, share_scale(caption, scale))
+                            self.tables[p["id"]] = p.get("rows") or []
                             self._add_cells(p, data.get("report_date") or "")
                         self.paragraph_dates[p["id"]] = data.get("report_date") or ""
                         self.kind_of[p["id"]] = "paragraph:" + section
@@ -530,6 +545,7 @@ class References:
                     values += [v for v in table_numbers(text.strip("$ "), 1.0) if v in prices]
                 for v in with_magnitude(str(row[0]), values):
                     self.values.setdefault(ref, []).append(v)
+                    self._fact(ref, str(row[0]).strip().casefold(), f"{paragraph['id']}:c{c}", v)
                 self.kind_of[ref] = "cell"
                 self.paragraph_dates[ref] = report_date
 
@@ -537,6 +553,10 @@ class References:
         if isinstance(value, (int, float)):
             self.values.setdefault(ref, []).append(float(value))
         self.metric_of.setdefault(ref, metric)
+
+    def _fact(self, ref, measure, point, value, own=True):
+        if isinstance(value, (int, float)):
+            self.facts.setdefault(ref, []).append((measure, point, float(value), own))
 
     def exists(self, ref: str) -> bool:
         return ref in self.kind_of
@@ -561,9 +581,7 @@ class References:
         """Every distinct value the cited IDs carry, each ID's own value first.
 
         A fact's own value leads, then the year's derived ratios and the
-        numbers a paragraph states, so the pairs ``candidates`` forms from the
-        first values are the cited facts themselves. Nothing is cut here: a
-        claim citing many facts still matches each one directly.
+        numbers a paragraph states.
         """
         primary, rest = [], []
         for ref in refs:
@@ -582,6 +600,76 @@ class References:
                 seen.add(value)
                 values.append(value)
         return values
+
+
+def _calendar(point: str) -> str:
+    """What a fact's point is told in: a year end, a quarter, a table's
+    columns. Two points of one calendar that differ are two times; a year end
+    and a table's column may be the same one."""
+    return point.rsplit(":", 1)[0] if ":" in point else "quarter" if "/" in point else "year"
+
+
+def table_neighbours(refs: "References", ref: str, amounts: list[dict]) -> list[float]:
+    """What one step makes of a table's figure that the text states: its
+    change from the next cells of its row, and its share of the others of its
+    column. The table's other pairs are nothing the text spoke of."""
+    rows = [[f[2] for f in refs.facts.get(f"{ref}:r{r}c{c}", [])][:1] for r, row in enumerate(refs.tables[ref], 1) for c in range(1, len(row) + 1)]
+    width = max((len(row) for row in refs.tables[ref]), default=0)
+    grid, at = [], 0
+    for row in refs.tables[ref]:
+        grid.append([cell[0] if cell else None for cell in rows[at:at + len(row)]] + [None] * (width - len(row)))
+        at += len(row)
+    percent = any("%" in str(cell) for row in refs.tables[ref][:3] for cell in row if not _NUMERIC_CELL.match(str(cell).strip()))
+    out = []
+    for r, row in enumerate(grid):
+        for c, value in enumerate(row):
+            if not value or not matches_any(amounts, value):
+                continue
+            beside = [v for v in row[:c][::-1] if v][:1] + [v for v in row[c + 1:] if v][:1]
+            out += [x for v in beside for x in (value / v - 1, v / value - 1, value - v, v - value)]
+            out += [value / other[c] for other in grid if other[c] and other is not row]
+            # A "% change" column prints its figures bare.
+            if percent:
+                cells = [str(cell).strip() for cell in refs.tables[ref][r]]
+                out += [n / 100 for cell in cells if _BARE_PERCENT.match(cell) for n in table_numbers(cell, 1.0)]
+    return out
+
+
+_BARE_PERCENT = re.compile(r"^[(\-−]?\d{1,3}(?:\.\d+)?\)?$")
+
+
+def matches_any(numbers: list[dict], value: float) -> bool:
+    return any(abs(abs(value) - abs(n["value"])) <= n["precision"] for n in numbers)
+
+
+def worked_values(refs: "References", known: list[str], text: str) -> list[float]:
+    """What one step makes of two cited values that belong together. Two belong together when they are
+    one measure at two times or of two companies (its change, ratio and
+    difference), or two cited figures of one time (a share, a difference; a sum
+    where the sentence says it adds up). Pairs of any two cited values gave
+    almost every percentage there is, so a wrong digit passed."""
+    out: list[float] = []
+    facts = list(dict.fromkeys(f for ref in known for f in refs.facts.get(ref, [])))
+    sums = bool(SUM_WORDS.search(text))
+    for (m1, p1, a, own1), (m2, p2, b, own2) in combinations(facts, 2):
+        one_measure = m1 == m2 and p1 != p2
+        if not (one_measure or (own1 and own2 and (p1 == p2 or _calendar(p1) != _calendar(p2)))):
+            continue
+        out += [a - b, b - a]
+        for x, y in ((a, b), (b, a)):
+            if y:
+                out.append(x / y)
+                if one_measure:
+                    out.append((x - y) / abs(y))
+        if sums and own1 and own2:
+            out.append(a + b)
+    amounts = [n for n in text_numbers(text) if n["kind"] == "amount"]
+    for ref in known:
+        if ref in refs.tables:
+            out += table_neighbours(refs, ref, amounts)
+    stated = [n["value"] for n in amounts][:MAX_SHOWN]
+    out += [a / b for a in stated for _m, _p, b, own in facts if own and b]
+    return out
 
 
 def _days(a: str, b: str) -> int:
@@ -633,10 +721,16 @@ def quarter_totals(refs, sources, text=""):
                        "value": sum(p[2] for p in parts)}
 
 
-def _match_number(refs, known, number, values):
+_LOSS = re.compile(r"亏|负|赤字|逆差|缺口|流出")
+
+
+def _match_number(refs, known, number, values, worked):
     """A duration fact and a single-quarter fact can share an accession/tag/end ID."""
     context = number["context"]
-    direct = matches(number, values)
+    direct = matches(number, values) or matches(number, worked, REL_TOLERANCE)
+    if not direct and _LOSS.search(context[-40:]):
+        # A loss or an outflow is written as a size, and filed as a minus.
+        direct = matches({**number, "value": abs(number["value"])}, [abs(v) for v in values + worked])
     if number["kind"] != "amount":
         return direct, None
     summed = bool(re.search(r"按季相加|单季相加|逐季求和|各季合计|季度加总", context))
@@ -664,29 +758,14 @@ def _match_number(refs, known, number, values):
 SUM_WORDS = re.compile(r"合计|共计|总计|之和|加总|加起来|合起来|两者相加|combined|in total", re.I)
 
 
-def candidates(values: list[float], *, sums: bool = False) -> list[float]:
-    """Values a sentence may state from its citations: each value, and the
-    ratio, change and difference of any two of the first ``MAX_VALUES``; with
-    ``sums``, also the sum of any two (two segments added together)."""
-    every = [v for v in values if isinstance(v, (int, float))]
-    base = every[:MAX_VALUES]
-    out = list(every)
-    for a, b in permutations(base, 2):
-        if b:
-            out.append(a / b)
-            out.append(a / b - 1)
-        out.append(a - b)
-    if sums:
-        out.extend(a + b for a, b in combinations(base, 2))
-    return out
-
-
-def matches(number: dict, values: list[float]) -> bool:
+def matches(number: dict, values: list[float], slack: float = 0.0) -> bool:
+    """Whether the number is one of ``values`` as rounded in the text;
+    ``slack`` allows for values worked out of inputs that were rounded too."""
     target = number["value"]
     for value in values:
         tolerance = number["precision"]
         if number["kind"] != "amount":
-            tolerance = max(tolerance, REL_TOLERANCE * abs(value))
+            tolerance = max(tolerance, slack * abs(value))
         if abs(value - target) <= tolerance:
             return True
     return False
@@ -700,9 +779,22 @@ _BELOW = re.compile(r"(?:低于|不足|小于|不到|跌破)\s*$")
 def _follows(number: dict, matched: list[dict]) -> bool:
     """Whether a figure follows from others of the same text that match their
     sources: the difference of two of them ("由 15.39 亿增至 28.08 亿，增加
-    12.69 亿"), or a round bound they all keep ("三年都高于 130%")."""
+    12.69 亿"), their ratio, change or share ("78 亿，占 503 亿的 15.5%"), the rest
+    of a whole ("59% 和 41%"), or a round bound they all keep ("三年都高于 130%")."""
     same = [m for m in matched if m["kind"] == number["kind"]]
     target = abs(number["value"])
+    if number["kind"] != "amount":
+        amounts = [abs(m["value"]) for m in matched if m["kind"] == "amount" and m["value"]][:MAX_SHOWN]
+        slack = max(number["precision"], REL_TOLERANCE * target)
+        made = [x for a, b in permutations(amounts, 2) for x in (a / b, abs(a / b - 1))]
+        if re.search(r"占|比重|份额", number["context"]):
+            made += [a / (a + b) for a, b in permutations(amounts, 2)]
+        if SUM_WORDS.search(number["context"]):
+            made += [(a + b) / c for a, b, c in permutations(amounts, 3)]
+        if any(abs(x - target) <= slack for x in made):
+            return True
+        if number["kind"] == "ratio" and any(abs(1 - m["value"] - target) <= 1e-9 for m in same):
+            return True
     if _CHANGE_WORDS.search(number["context"][-12:]):
         for a, b in combinations(same, 2):
             if abs(abs(a["value"] - b["value"]) - target) <= number["precision"] + a["precision"] + b["precision"]:
@@ -716,10 +808,11 @@ def _follows(number: dict, matched: list[dict]) -> bool:
     return bool(near) and all(v >= target if above else v <= target for v in near)
 
 
-def match_text(refs, known, text, values) -> list[tuple[dict, bool, dict | None]]:
+def match_text(refs, known, text) -> list[tuple[dict, bool, dict | None]]:
     """Each number of ``text`` with whether its sources carry it, and the
     quarterly sum it was read as, if any."""
-    rows = [(number, *_match_number(refs, known, number, values)) for number in text_numbers(str(text))]
+    values, worked = refs.cited_values(known), worked_values(refs, known, str(text))
+    rows = [(number, *_match_number(refs, known, number, values, worked)) for number in text_numbers(str(text))]
     held = [number for number, ok, _ in rows if ok]
     return [(number, ok or _follows(number, held), calculation) for number, ok, calculation in rows]
 
@@ -1067,9 +1160,9 @@ def _check_text(refs: References, index, text, sources):
             }
         )
     known = [s for s in sources if refs.exists(s)]
-    values = candidates(refs.cited_values(known), sums=bool(SUM_WORDS.search(str(text))))
+    values = refs.cited_values(known)
     numeric = any(refs.values.get(s) for s in known)
-    for number, matched, _ in match_text(refs, known, text, values):
+    for number, matched, _ in match_text(refs, known, text):
         if not values:
             if not numeric:
                 issues.append(
@@ -1144,8 +1237,7 @@ def _count_numbers(report, refs, claims):
         text = claim.get("text") or ""
         known = [s for s in claim.get("sources") or [] if isinstance(s, str) and refs.exists(s)]
         for field, text in _fields(claim):
-            values = candidates(refs.cited_values(known), sums=bool(SUM_WORDS.search(str(text))))
-            for _number, matched, calculation in match_text(refs, known, text, values):
+            for _number, matched, calculation in match_text(refs, known, text):
                 report["numbers"]["checked"] += 1
                 if matched:
                     report["numbers"]["matched"] += 1

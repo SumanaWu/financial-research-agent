@@ -45,6 +45,10 @@ def test_points_words_and_declines_in_a_filing_s_paragraph() -> None:
 
 class _Refs:
     reported_flows: dict = {}
+    facts: dict = {}
+
+    def __init__(self, values):
+        self.cited_values = lambda known: list(values)
 
 
 @pytest.mark.parametrize(("text", "values", "held"), [
@@ -54,12 +58,15 @@ class _Refs:
     ("现金转换率为 133.78%、129.35% 和 138.52%，都高于 130%", [1.3378, 1.2935, 1.3852], [True, True, True, False]),
     ("现金转换率高于 130%", [9.0], [False]),
     ("净利率 23.97%，另有 1.64% 未说明", [0.2397], [True, False]),
+    ("浓缩液占 59%、成品占 41%", [0.59], [True, True]),
+    ("美国 211.46 亿美元、美国以外 291.71 亿美元，美国占 42%", [211.46e8, 291.71e8], [True, True, True]),
+    ("甲 147.69 亿美元、乙 100.51 亿美元，两者合计占全年 289.43 亿美元的 86%", [147.69e8, 100.51e8, 289.43e8], [True] * 4),
 ])
 def test_a_figure_that_follows_from_the_sentence_s_own_figures(monkeypatch, text, values, held) -> None:
     from src.company_research import check
 
     monkeypatch.setattr(check, "quarter_totals", lambda *a, **k: [])
-    assert [ok for _, ok, _ in check.match_text(_Refs(), [], text, values)] == held
+    assert [ok for _, ok, _ in check.match_text(_Refs(values), [], text)] == held
 
 
 def test_a_price_in_a_per_share_column_is_a_price() -> None:
