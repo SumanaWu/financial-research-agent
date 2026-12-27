@@ -5,9 +5,10 @@ export const meta = {
 
 // The steps are data and run through the same plan.run as a declared workflow
 // (workflows/_lib/plan.js), so a plan that worked here can be saved as one.
-// A model is asked for a plan, and again only when a step failed, a request
-// stayed open or sources disagree; everything between is the program's.
-const BUDGETS = { small: { steps: 4, replans: 0 }, standard: { steps: 8, replans: 1 }, large: { steps: 12, replans: 2 } }
+// The team starts small: the caller's own steps, or a plan of a few, and
+// plan.run adds whoever a reported gap calls for. A model plans again only
+// when a step failed or the user added something.
+const BUDGETS = { small: { steps: 3, replans: 0 }, standard: { steps: 4, replans: 1 }, large: { steps: 8, replans: 2 } }
 const budget = BUDGETS[args.budget || 'standard']
 const MAX_LEFT = 12
 
@@ -42,7 +43,7 @@ const RULES = `你负责把任务分成一组步骤，交给程序执行。规�
 - id 用小写英文；by 只能用下面列出的角色或流程；goal 要让一个看不到其他内容的人也能独立完成：写清公司、期间、单位、口径和要写出的文件。
 - 能并行的步骤不要写 needs；needs 只写真正要用到结果的前置步骤。
 - 取数、检索的步骤 deliverable 用 "findings"；只根据前面结果做分析的步骤用 "claims"。
-- 步骤越少越好，最多 ${budget.steps} 步；同一件事不要派两次；一家公司或一个来源能一步拿全就不要拆。
+- 步骤越少越好，最多 ${budget.steps} 步；同一件事不要派两次；一家公司或一个来源能一步拿全就不要拆。缺什么由程序当场加人补，不必预先安排备用步骤。
 - 不要安排汇总、撰写成稿或核验的步骤：程序会在最后自动安排撰写，并逐句核对数字和来源。
 - writer 填最后撰写的角色，默认 equity-analyst；acceptance 写成稿必须满足的条件。
 - title 用任务的语言，不超过 30 字。`
@@ -82,9 +83,10 @@ let steps = []
 await listen()
 let made = null
 if (args.steps && args.steps.length) {
-  const checked = await act('check_plan', { plan: { steps: args.steps } })
+  const given = args.steps.map(tidy)
+  const checked = await act('check_plan', { plan: { steps: given } })
   if (!checked.ok) throw new Error(`steps cannot run: ${checked.problems.join('; ')}`)
-  made = { title: '', steps: args.steps, approach: '' }
+  made = { title: '', steps: given, approach: '' }
 } else {
   made = await ask('Plan', '')
   if (made.problems) return { status: 'blocked', summary: `没能得到可执行的计划：${made.problems.join('；')}`, gaps: made.problems }
@@ -98,10 +100,12 @@ const round = async () => plan.run({ steps }, args, { results, topic, keep: true
 let state = await round()
 
 // What a new plan would have to fix, as one text; '' when there is nothing.
+// Needs and conflicts somebody was already sent after are not planned again.
+const untried = (list) => list.filter((x) => !state.tried.includes(x)).slice(0, MAX_LEFT)
 const trouble = () => [
   ...state.gaps.map((g) => `- 缺口：${g}`),
-  ...state.needs.slice(0, MAX_LEFT).map((n) => `- 还缺：${n}`),
-  ...state.conflicts.slice(0, MAX_LEFT).map((c) => `- 来源冲突：${c}`),
+  ...untried(state.needs).map((n) => `- 还缺：${n}`),
+  ...untried(state.conflicts).map((c) => `- 来源冲突：${c}`),
 ].join('\n')
 const found = () => new Set(Object.values(results).flatMap((r) => r.entries || [])).size
 
@@ -134,7 +138,7 @@ const usable = steps.filter((s) => ['done', 'partial'].includes(results[s.id].st
 if (!usable.length) return { status: 'blocked', summary: '所有步骤都没有得到结果', gaps: state.gaps, needs: state.needs, plan: { steps } }
 const left = [...state.needs, ...state.conflicts.map((c) => `来源不一致：${c}`)].slice(0, MAX_LEFT)
 const final = {
-  id: FINAL, by: writer, title: '撰写与核对', deliverable: 'claims', gate: 'verified', max: budget.steps > 4 ? 60 : 30,
+  id: FINAL, by: writer, title: '撰写与核对', deliverable: 'claims', gate: 'verified', max: budget.steps > 3 ? 60 : 30,
   needs: steps.map((s) => s.id),
   goal: `${request()}\n\n根据上面协作板的内容写出最终答案。先直接回答问题，再给依据；需要对比时按同一口径做成表格，正文只写结论和原因。${left.length ? `\n没有解决的问题要如实说明，不要掩盖：\n${left.map((x) => `- ${x}`).join('\n')}` : ''}`,
   acceptance: ['每个数字和判断都引用协作板编号', '有争议的数字并列说明各自来源', '没有材料支持的部分写进 open_questions', ...(made.acceptance || [])],
@@ -156,6 +160,7 @@ return {
   conflicts: state.conflicts,
   removed: end.removed,
   replans,
+  ...(state.filled ? { filled: state.filled } : {}),
   steps: end.steps,
   // As a declared workflow holds them: replace what was specific to this
   // request with {params.<name>} and pass it to SaveWorkflow.

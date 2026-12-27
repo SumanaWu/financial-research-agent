@@ -84,17 +84,44 @@ async def test_one_sentence_where_a_list_belongs_does_not_cost_another_plan() ->
 
 
 @pytest.mark.asyncio
-async def test_a_missing_part_is_planned_again_and_finished_steps_are_kept() -> None:
+async def test_a_gap_is_filled_by_another_role_before_the_answer_without_a_new_plan() -> None:
     result, calls, _ = await _run([
         ok({"approach": "a", "title": "t", "steps": [STEP]}),
-        found("微软资本开支 444.77 亿美元", "https://sec.gov/msft", needs=["苹果同期资本开支"]),
-        ok({"approach": "b", "title": "t", "steps": [OTHER]}),
-        found("苹果资本开支 94.47 亿美元", "https://sec.gov/aapl"),
-        answer(("微软 444.77 亿美元，苹果 94.47 亿美元", ["b1", "b3"])), receipts(True),
+        found("微软资本开支 444.77 亿美元", "https://sec.gov/msft", needs=[{"what": "微软管理层对 2025 财年投入的说法", "by": "data-prep"}, "苹果同期资本开支"]),
+        found("微软预计继续增加", "https://msft.com/call", needs=["苹果同期资本开支"]),
+        answer(("微软 444.77 亿美元", ["b1"])), receipts(True),
     ])
-    assert result["replans"] == 1 and "苹果同期资本开支" in calls[2]["prompt"]
-    assert sum(c["prompt"].count("取微软 2024 财年资本开支") > 0 and c["subagent_type"] == "data-prep" for c in calls) == 1
-    assert result["status"] == "done", result
+    assert [c["subagent_type"] for c in calls] == ["general-purpose", "data-prep", "research", "equity-analyst", "verifier"]
+    fill = calls[2]["prompt"]
+    # Whoever reported the gap has already looked; it is told what is missing and what was done.
+    assert "微软管理层对 2025 财年投入的说法" in fill and "苹果同期资本开支" in fill and "444.77 亿美元" in fill
+    assert "微软预计继续增加" in calls[3]["prompt"]
+    # What the second one could not find either is reported, not planned for again.
+    assert result["replans"] == 0 and result["needs"] == ["苹果同期资本开支"]
+    assert result["filled"] == [{"id": "msft-fill1", "for": "msft", "by": "research", "status": "done"}]
+    assert [s["id"] for s in result["plan"]["steps"]] == ["msft", "answer", "file"]
+
+
+@pytest.mark.asyncio
+async def test_sources_that_disagree_go_back_to_the_filing_and_what_waits_gets_the_outcome() -> None:
+    later = {"id": "read", "by": "research", "goal": "说明差异原因", "needs": ["msft"], "deliverable": "findings"}
+    result, calls, _ = await _run([
+        found("微软资本开支 444.77 亿美元", "https://x.com/a", conflicts=["数据商 A 写 444.77 亿美元，B 写 557 亿美元"]),
+        found("申报写 444.77 亿美元", "https://sec.gov/msft"), found("口径不同", "https://sec.gov/msft2"),
+        answer(("微软 444.77 亿美元", ["b1"])), receipts(True),
+    ], steps=[STEP, later])
+    # The caller's steps need no planner, and the step that waits starts after the fill.
+    assert [c["subagent_type"] for c in calls] == ["data-prep", "data-prep", "research", "equity-analyst", "verifier"]
+    assert "557 亿美元" in calls[1]["prompt"] and "申报写 444.77 亿美元" in calls[2]["prompt"]
+    assert result["conflicts"] == [] and result["status"] == "done"
+
+
+@pytest.mark.asyncio
+async def test_fills_stop_at_the_run_s_cap() -> None:
+    steps = [{**STEP, "id": f"s{i}"} for i in range(8)]
+    lacking = [found(f"数字 {i}", f"https://x.com/{i}", needs=[{"what": f"缺 {i}", "by": "research"}]) for i in range(8)]
+    result, calls, _ = await _run([*lacking, *[found("补到了", "https://y.com/z")] * 6, answer(("数字 1", ["b1"])), receipts(True)], steps=steps, budget="small")
+    assert len(result["filled"]) == 6 and len(result["needs"]) == 2
 
 
 @pytest.mark.asyncio
@@ -111,10 +138,11 @@ async def test_it_stops_planning_at_its_budget_and_delivers_with_the_gap_named()
     assert result["replans"] == 1 and result["status"] == "partial" and any("aapl" in g for g in result["gaps"])
     assert "没有完成" in result["answer"]
     small, calls, _ = await _run([
-        ok({"approach": "a", "title": "t", "steps": [STEP]}), found("微软资本开支 444.77 亿美元", "https://x.com/a", needs=["别的"]),
+        ok({"approach": "a", "title": "t", "steps": [STEP, OTHER]}),
+        found("微软资本开支 444.77 亿美元", "https://x.com/a"), failed(), failed(),
         answer(("微软 444.77 亿美元", ["b1"])), receipts(True),
     ], budget="small")
-    assert small["replans"] == 0 and len(calls) == 4
+    assert small["replans"] == 0 and [c["subagent_type"] for c in calls].count("general-purpose") == 1
 
 
 @pytest.mark.asyncio
