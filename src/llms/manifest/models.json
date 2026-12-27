@@ -451,6 +451,37 @@
       }
     }
   },
+  "deepseek-v4-pro": {
+    "model_id": "deepseek-v4-pro",
+    "provider": "deepseek",
+    "display_name": "DeepSeek-V4-Pro",
+    "visible": true,
+    "speed": 3,
+    "intelligence": 4,
+    "context": 1000000,
+    "input_modalities": [
+      "text"
+    ],
+    "parameters": {
+      "max_tokens": 384000
+    },
+    "reasoning": {
+      "efforts": [
+        "none",
+        "low",
+        "high",
+        "max"
+      ],
+      "default": "high",
+      "write": "parameters.reasoning_effort",
+      "on": {
+        "parameters.thinking.type": "enabled"
+      },
+      "off": {
+        "parameters.thinking.type": "disabled"
+      }
+    }
+  },
   "glm-5.2": {
     "prompt_guidance": "lean",
     "model_id": "glm-5.2",

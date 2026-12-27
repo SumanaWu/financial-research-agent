@@ -20,7 +20,9 @@ llm:
   background: "deepseek-flash"
   compaction: ""
   fetch: ""
-  fallback: []
+  # The same key's other model: it takes over when the main one does not answer.
+  fallback:
+    - "deepseek-v4-pro"
 
 sandbox:
   # Provider selection: "daytona" or "e2b" (cloud), or "docker" (local).
@@ -223,7 +225,7 @@ agent:
 
 # Subagent configuration
 subagents:
-  # List of enabled subagents (available: research, general-purpose, data-prep, equity-analyst, report-builder, sec-analyst, verifier, valuation-analyst, research-editor, plus user-defined)
+  # List of enabled subagents (available: research, general-purpose, data-prep, equity-analyst, report-builder, sec-analyst, verifier, valuation-analyst, research-editor, arbiter, plus user-defined)
   enabled:
     - general-purpose
     - research
@@ -234,6 +236,7 @@ subagents:
     - verifier
     - valuation-analyst
     - research-editor
+    - arbiter # rules on what a check could not settle; leave out to do without
 
   # The research editor runs on low reasoning. Its summary is
   # accepted by the program only when it restates checked claims; in the real
@@ -248,6 +251,10 @@ subagents:
       reasoning_effort: low
     verifier:
       reasoning_effort: low
+    # Only the program sends it, for what one round of checking left open, so
+    # its price (3 to 7 times the main model's) is paid a few times a run at most.
+    arbiter:
+      model: "deepseek-v4-pro"
 
   # User-defined subagents (optional). Each key becomes a subagent name.
   # definitions:

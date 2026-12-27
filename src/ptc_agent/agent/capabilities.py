@@ -127,6 +127,15 @@ SUBAGENT_CARDS: dict[str, CapabilityCard] = {
             side_effects="Reads the research folder only.",
         ),
         CapabilityCard(
+            name="arbiter",
+            kind="subagent",
+            purpose="Rules, on a stronger model, on what a writer and a checker or two sources could not settle.",
+            use_when="Sent by the quality gate and the team workflow after one round has failed to settle a point.",
+            avoid_when="Anything else: no agent can send work to it.",
+            returns="JSON rulings, one per point.",
+            where="workflow",
+        ),
+        CapabilityCard(
             name="general-purpose",
             kind="subagent",
             purpose="Fallback with every tool.",
@@ -220,6 +229,8 @@ def format_capability_summary(
     for subagent in subagents:
         name = subagent.get("name", "unknown")
         card = subagent_card(name, subagent.get("description", ""))
+        if card.where == "workflow":
+            continue  # only the program sends it
         lines.append(f"- **{name}** — {card.purpose}")
         if card.use_when and card.use_when != card.purpose:
             lines.append(f"  Use when: {card.use_when}")

@@ -528,6 +528,43 @@
             "output": 0.6
           }
         }
+      },
+      {
+        "id": "deepseek-v4-pro",
+        "name": "DeepSeek-V4-Pro",
+        "is_reasoning": true,
+        "description": "DeepSeek's V4 Pro model with extended thinking and 1M context, text only",
+        "context_window": 1000000,
+        "max_output": 384000,
+        "pricing": {
+          "input": 1.32,
+          "cached_input": 0.044,
+          "output": 3.96,
+          "unit": "per_1m_tokens",
+          "peak_utc": [
+            [
+              1,
+              4
+            ],
+            [
+              6,
+              10
+            ]
+          ],
+          "peak_days": [
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "peak_days_utc_offset": 8,
+          "off_peak": {
+            "input": 0.66,
+            "cached_input": 0.022,
+            "output": 1.98
+          }
+        }
       }
     ],
     "vllm": [],

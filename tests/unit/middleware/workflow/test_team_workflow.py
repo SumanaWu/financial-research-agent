@@ -182,3 +182,29 @@ async def test_shipped_open_workflows_pass_their_rehearsal(name, params) -> None
     report = await rehearse(entry.script, params, card=entry.card, source="builtin", roles=ROLES, catalog=CATALOG)
     assert report["ok"], report
     assert not any(v.startswith("整个流程失败") for v in report["when_a_step_fails"].values()), report
+
+
+@pytest.mark.asyncio
+async def test_a_dispute_the_original_did_not_settle_gets_one_ruling() -> None:
+    same = {"entity": "MSFT", "metric": "capex", "period": "FY2024", "unit": "亿美元"}
+
+    def figure(value, url, **more):
+        return ok({"status": "done", "summary": "s", "findings": [{"text": f"资本开支 {value} 亿美元", "sources": [url], "value": value, **same}], **more})
+
+    entry = CATALOG.shipped("team")
+    driver, _, dispatcher, backend = await _make_driver(
+        entry.script, source="builtin", card=entry.card, catalog=CATALOG, subagent_types=[*ROLES, "arbiter"],
+        script_args={"goal": "微软资本开支", "steps": [STEP, OTHER], "budget": "small"},
+        behaviors=[
+            figure(444.77, "https://sec.gov/msft"), figure(557, "https://x.com/a"),
+            # The one sent to the original could not get it either.
+            Immediate({"success": False, "error": "KeyError"}), Immediate({"success": False, "error": "KeyError"}),
+            ok({"rulings": [{"conflict": 0, "keep": "b1", "reject": "b2", "why": "b1 是公司申报，b2 是网页转述"}]}),
+            answer(("微软资本开支 444.77 亿美元", ["b1"])), receipts(True),
+        ],
+    )
+    await driver.run()
+    result = json.loads(backend.writes[f"{driver.base_rel}/result.json"])
+    roles = [c["subagent_type"] for c in dispatcher.calls]
+    assert roles.count("arbiter") == 1 and roles.index("arbiter") < roles.index("equity-analyst")
+    assert result["conflicts"] == [] and "来源之间有出入" not in result["answer"] and "444.77" in result["answer"]

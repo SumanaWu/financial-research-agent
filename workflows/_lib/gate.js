@@ -179,6 +179,24 @@
     return { issues, confirmed, missing }
   }
 
+  // --- arbitration ------------------------------------------------------------
+
+  const RULINGS = { type: 'object', properties: { rulings: list(20, ['claim', 'stands', 'why']) }, required: ['rulings'] }
+  // Sentences a verifier refused a second time, after a revision the program
+  // found nothing wrong with: writer and verifier disagree, so a third, on a
+  // stronger model and with neither's stake, rules once. Only a ruling that
+  // one stands keeps it. Without the role nothing is asked and they go.
+  const arbitrate = async (unit, rows, problems) => {
+    const reply = await attempt(`${unit.evidence}${unit.supplementText || ''}\n${taskNote({
+      goal: `下面 ${rows.length} 句话，写的人改过一次后，核验员仍然认为不成立。逐句裁定它是否被所引用的材料支撑`,
+      deliverable: '{"rulings": [{"claim": <index>, "stands": true|false, "why"}]}',
+      acceptance: '每句一个结论；句子的每个部分都有依据才算成立；why 写出决定性的那条材料',
+    })}\n${rows.map(([, item], k) => `${k}. ${JSON.stringify(item)}\n   核验员的理由：${problems[k]}`).join('\n')}\nReturn JSON only.`,
+    { agentType: 'arbiter', label: `Arbitrate ${unit.label}`, schema: RULINGS, timeout: 240, ...((unit.verifier || {}).phase ? { phase: unit.verifier.phase } : {}) })
+    if (!reply.ok) return new Set()
+    return new Set((reply.value.rulings || []).filter((r) => r && r.stands === true && rows[Number(r.claim)]).map((r) => rows[Number(r.claim)][0]))
+  }
+
   // --- revisions ----------------------------------------------------------------
 
   const REVISE = (fields) => `## 修改任务（以此为准：只交回改动，不要重交整稿）\nFix exactly what the problems above name, under the same rules. Only the claims listed under 待修改 may change; the others passed the checks and stay as they are. Return {"fixes": [...]}, one entry per change:\n- {"index": n, ${fields}} replaces claim n with its corrected version;\n- {"index": n, "drop": true} deletes claim n when the evidence cannot support it;\n- {"index": null, ${fields}} adds what a problem without a claim number says is missing, or what the supplementary evidence now lets you write.\nWork only from the material in this message. When the evidence for a fix is not there, drop the claim or leave the missing item out.`
@@ -314,10 +332,14 @@
       const receipt2 = rows2.length && second.ok ? await verify(unit, rows2, [], 2, {}, context) : rows2.length ? null : { issues: [], confirmed: new Set(), missing: [] }
       q.rounds.push({ round: 2, sources: unit.items.map((r) => (r.sources || []).length), program: second.issues.length,
         verifier: receipt2 ? receipt2.issues.length : null, checked_indexes: rows2.map(([i]) => i) })
+      const refused = receipt2 ? rows2.map(([i, item]) => [i, item, receipt2.issues.filter((x) => x.claim === i).map((x) => x.problem)]).filter((r) => r[2].length) : []
+      const upheld = refused.length ? await arbitrate(unit, refused, refused.map((r) => r[2].join('；'))) : new Set()
+      if (refused.length) q.arbitrated = { asked: refused.length, upheld: upheld.size }
       for (const [i] of rows2) {
         if (!receipt2) { bad.set(i, ['核验员未返回有效回执']); continue }
-        const problems = receipt2.issues.filter((x) => x.claim === i).map((x) => x.problem)
+        const problems = upheld.has(i) ? [] : receipt2.issues.filter((x) => x.claim === i).map((x) => x.problem)
         if (problems.length) bad.set(i, problems)
+        else if (upheld.has(i)) continue
         else if (!receipt2.confirmed.has(i)) bad.set(i, ['核验员没有给出结论'])
       }
       if (!receipt2 && rows2.length) q.unchecked.push(unit.key)
