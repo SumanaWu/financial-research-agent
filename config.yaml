@@ -219,6 +219,9 @@ market_data:
       intraday_markets: [non-us]  # native session anchors incl. lunch gaps
     - name: fmp
       markets: [all]         # FMP — global coverage, catch-all fallback
+    - name: alpaca
+      markets: []            # US quotes only: one request for a whole batch
+      snapshot_markets: [us]
     - name: yfinance
       markets: [all]         # Free fallback — no API key required
 

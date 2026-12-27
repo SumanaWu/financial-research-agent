@@ -51,6 +51,10 @@ def _yfinance_available() -> bool:
         return False
 
 
+def _alpaca_available() -> bool:
+    return bool(os.getenv("ALPACA_API_KEY_ID") and os.getenv("ALPACA_API_SECRET_KEY"))
+
+
 def _tickertick_available() -> bool:
     return True  # free, keyless API
 
@@ -97,6 +101,12 @@ async def _build_fmp_news_source() -> NewsDataSource:
     return FMPNewsSource()
 
 
+async def _build_alpaca_source() -> MarketDataSource:
+    from .alpaca.data_source import AlpacaDataSource
+
+    return AlpacaDataSource()
+
+
 async def _build_yfinance_source() -> MarketDataSource:
     from .yfinance.data_source import YFinanceDataSource
 
@@ -130,6 +140,7 @@ _SOURCE_REGISTRY: dict[str, tuple[Any, Any]] = {
     "marketbridge-data": (_marketbridge_data_available, _build_marketbridge_data_source),
     "tushare": (_marketbridge_data_available, _build_tushare_source),
     "fmp": (_fmp_available, _build_fmp_source),
+    "alpaca": (_alpaca_available, _build_alpaca_source),
     "yfinance": (_yfinance_available, _build_yfinance_source),
 }
 

@@ -38,6 +38,7 @@ from market_protocol.routing import (
 
 from .base import FetchResult, IntervalNotSupported, MarketDataSource
 from .fallbacks import Fallback, error_label, record, surfaced
+from .health import SourceHealth
 from .normalize import declared_venue, snapshot_tier
 
 # Fills names onto snapshot rows in place (the CN/HK local and English names).
@@ -220,7 +221,18 @@ class MarketDataProvider:
         self.entries = entries
         self.routing = routing
         self._name_rows = name_rows
+        self._health = {entry.name: SourceHealth(entry.name) for entry in entries}
         self._unknown_names: set[str] = set()
+
+    def _awake(self, entries: list[ProviderEntry]) -> list[ProviderEntry]:
+        """Without the sources that rest after repeated failures, unless all
+        do: a chain always asks someone."""
+        return [e for e in entries if not self._health[e.name].resting] or entries
+
+    async def _note_failure(self, name: str, exc: Exception) -> None:
+        # A ValueError is a symbol or width the source cannot be asked for.
+        if not isinstance(exc, ValueError):
+            await self._health[name].failed(error_label(exc))
 
     def _entry_by_name(self, name: str) -> ProviderEntry | None:
         """First entry with *name* — same-name entries share one source instance,
@@ -387,7 +399,7 @@ class MarketDataProvider:
         first_miss: tuple[list[dict[str, Any]], str, bool] | Exception | None = None
         failures: list[tuple[str, Exception]] = []
         refusal: IntervalNotSupported | None = None
-        for entry in candidates:
+        for entry in self._awake(candidates):
             try:
                 result = await getattr(entry.source, method)(symbol=symbol, **kwargs)
             except IntervalNotSupported as exc:
@@ -403,12 +415,14 @@ class MarketDataProvider:
                 )
                 failures.append((entry.name, exc))
                 first_miss = first_miss or exc
+                await self._note_failure(entry.name, exc)
                 continue
             if isinstance(result, FetchResult):
                 bars, truncated = result.bars, result.truncated
             else:
                 bars, truncated = result, False
             if bars:
+                await self._health[entry.name].answered()
                 _record_failures(symbol, _CHAIN_READS[method], failures, served_by=entry.name)
                 return bars, entry.name, truncated
             # Empty is a soft miss — a source may cover the market but not this
@@ -590,6 +604,7 @@ class MarketDataProvider:
                 first_failure = first_failure or (entry.name, exc)
                 for s in batch:
                     failures.setdefault(snapshot_key(s), []).append((entry.name, exc))
+                await self._note_failure(entry.name, exc)
                 return set()
 
             requested = {snapshot_key(s) for s in batch}
@@ -626,6 +641,8 @@ class MarketDataProvider:
                         entry.name,
                         snap,
                     )
+            if resolved:
+                await self._health[entry.name].answered()
             return resolved
 
         # Each symbol walks its own provider order (its routing cell, else the
@@ -637,7 +654,7 @@ class MarketDataProvider:
             if key not in queues:
                 # Routed on the caller's spelling: the key drops the caret, and
                 # ^FTSE on the stocks endpoint is still the London index.
-                queues[key] = self._sources_for(s, "snapshot", is_index=is_index)
+                queues[key] = list(self._awake(self._sources_for(s, "snapshot", is_index=is_index)))
                 venues[key] = declared_venue(_route_ref(s, is_index))
         while pending:
             batches: dict[str, tuple[ProviderEntry, list[Any]]] = {}

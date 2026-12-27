@@ -9,6 +9,7 @@ import type { TFunction } from 'i18next';
 const PROVIDER_LABELS: Record<string, string> = {
   'marketbridge-data': 'MarketBridge Data',
   fmp: 'FMP',
+  alpaca: 'Alpaca',
   yfinance: 'Yahoo Finance',
   tushare: 'Tushare',
 };
