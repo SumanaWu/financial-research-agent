@@ -30,6 +30,8 @@ MAX_PERIODS = 10
 DAY_S = 24 * 3600
 #: Said to be missing when a company does not tag it, so a hole in a table is
 #: known for what it is. Others are left out in silence: a bank has no margin.
+#: Beside what a research reads per quarter.
+_QUARTER_EXTRA = ("cost_of_revenue", "gross_profit", "operating_income")
 _CORE_METRICS = ("revenue", "gross_profit", "operating_income", "net_income", "operating_cashflow", "capex", "assets", "equity")
 _ANNUAL = frozenset(core.ANNUAL_FORMS)
 
@@ -111,17 +113,46 @@ def _count(value: Any, most: int, what: str) -> int:
 # --- statements ---------------------------------------------------------------
 
 
+#: What a company tags when nobody else owns a part of its subsidiaries: the
+#: same figure as the one for its own shareholders.
+_WHOLLY_OWNED = {"NetIncomeLoss": "ProfitLoss", "StockholdersEquity": "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"}
+
+
+def _own_share(facts: dict[str, Any]) -> dict[str, Any]:
+    """The facts, with the shareholders' figure taken from the total for the
+    periods where only the total is tagged and there is no minority interest."""
+    gaap = (facts.get("facts") or {}).get("us-gaap") or {}
+
+    def rows(tag: str) -> list[dict[str, Any]]:
+        return ((gaap.get(tag) or {}).get("units") or {}).get("USD") or []
+
+    minority = {r["end"] for r in rows("MinorityInterest") if r.get("val")}
+    more = {}
+    for own, total in _WHOLLY_OWNED.items():
+        last = max((r["end"] for r in rows(own)), default="")
+        later = [r for r in rows(total) if r["end"] > last and r["end"] not in minority]
+        if later:
+            more[own] = {"units": {"USD": [*rows(own), *later]}}
+    return {**facts, "facts": {**facts["facts"], "us-gaap": {**gaap, **more}}} if more else facts
+
+
 def _statement_rows(facts: dict[str, Any], filings: list[dict[str, Any]], period: str, count: int) -> tuple[list[dict[str, Any]], str]:
     """The last ``count`` periods, oldest first, and the reporting currency."""
     now = datetime.now(UTC)
+    facts = _own_share(facts)
     profile = core.facts_profile(facts)
     years = _fiscal_years(facts, filings)
     if period == "quarter":
         rows = []
-        for q in core.quarterly_series(facts, filings, now, count=count)["quarters"]:
+        for q in core.quarterly_series(facts, filings, now, count=count, extra=_QUARTER_EXTRA)["quarters"]:
             values = {m: v["value"] for m, v in q["values"].items()}
             row = {"period_end": q["end"], "period_start": q["start"], "fiscal_label": q["label"], **{k: v for k, v in values.items() if not k.startswith("_")}}
             revenue, operating = values.get("revenue"), values.get("operating_income")
+            cost = values.pop("cost_of_revenue", None)
+            row.pop("cost_of_revenue", None)
+            if "gross_profit" not in values and revenue is not None and cost is not None:
+                row["gross_profit"] = revenue - cost
+            row["gross_margin"] = core._ratio(row.get("gross_profit"), revenue)
             row["net_margin"] = core._ratio(values.get("net_income"), revenue)
             row["operating_margin"] = core._ratio(operating, revenue)
             cfo, capex = values.get("operating_cashflow"), values.get("capex")
@@ -192,7 +223,7 @@ async def financials(args: dict[str, Any], user_id: str | None) -> dict[str, Any
             rows, currency = await asyncio.to_thread(_statement_rows, facts, listed["filings"], period, count)
             return {"rows": rows, "currency": currency}
 
-        kept = await remembered("sec", f"financials:{cik}:{period}:{count}", 1800, make)
+        kept = await remembered("sec", f"statements:{cik}:{period}:{count}", 1800, make)
         rows = [{"symbol": symbol.strip().upper(), "currency": kept["currency"], **{k: v for k, v in r.items() if v is not None},
                  "source_url": _url(cik, r["accession"]) if r.get("accession") else None} for r in kept["rows"]]
         if not rows:

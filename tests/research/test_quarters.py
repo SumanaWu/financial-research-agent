@@ -124,3 +124,22 @@ def test_workbook_quarters_are_formulas_over_sourced_inputs(tmp_path):
     report = (tmp_path / "report.html").read_text()
     assert "FY2024 Q4" in report and "†" in report and "修订" in report
     assert "Only 4 fiscal quarters available before the cutoff" in result["gaps"]
+
+
+def test_trailing_year_figures_do_not_move_the_fiscal_year():
+    """A company that also reports trailing twelve months every quarter has a
+    cumulative period of a year ending at each; its quarters keep their names."""
+    from datetime import UTC, datetime
+
+    ends = [("2025-01-01", "2025-03-31"), ("2025-04-01", "2025-06-30"), ("2025-07-01", "2025-09-30")]
+    trailing = [("2024-04-01", "2025-03-31"), ("2024-07-01", "2025-06-30"), ("2024-10-01", "2025-09-30")]
+    filings = [{"accessionNumber": "a0", "form": "10-K", "acceptanceDateTime": "2025-02-01T12:00:00Z", "filingDate": "2025-02-01", "reportDate": "2024-12-31"}] + [
+        {"accessionNumber": f"q{i}", "form": "10-Q", "acceptanceDateTime": f"{e}T12:00:00Z".replace("-31T", "-28T"), "filingDate": e, "reportDate": e} for i, (_, e) in enumerate(ends)
+    ]
+    facts = [{"start": "2024-01-01", "end": "2024-12-31", "val": 400, "accn": "a0"}]
+    for i, ((s, e), (ts, te)) in enumerate(zip(ends, trailing)):
+        facts += [{"start": s, "end": e, "val": 100 + i, "accn": f"q{i}"}, {"start": ts, "end": te, "val": 400 + i, "accn": f"q{i}"}]
+    company = {"facts": {"us-gaap": {"Revenues": {"units": {"USD": facts}}, "OperatingIncomeLoss": {"units": {"USD": [{"start": s, "end": e, "val": 9, "accn": f"q{i}"} for i, (s, e) in enumerate(ends)]}}}}}
+    series = quarterly_series(company, filings, datetime(2025, 12, 1, tzinfo=UTC), count=3, extra=("operating_income",))
+    assert [q["label"] for q in series["quarters"]] == ["FY2025 Q1", "FY2025 Q2", "FY2025 Q3"]
+    assert [q["values"]["operating_income"]["value"] for q in series["quarters"]] == [9, 9, 9]

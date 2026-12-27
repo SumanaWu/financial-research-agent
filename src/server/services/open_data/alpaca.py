@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import os
 import re
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from src.server.services.open_data.source import Source, SourceError, remembered
@@ -93,16 +93,19 @@ async def bars(symbols: list[str], *, start: str, end: str | None = None, timefr
 
 
 async def corporate_actions(symbols: list[str], *, start: str, end: str) -> dict[str, list[dict[str, Any]]]:
-    """Splits, dividends and the like with an ex-date in the window, by kind."""
+    """Splits, dividends and the like that take effect in the window, by kind.
+
+    Alpaca selects by the day it processes one, for a dividend its payment
+    day, weeks after the shares trade without it."""
     out: dict[str, list[dict[str, Any]]] = {}
-    token = None
+    token, until = None, (date.fromisoformat(end) + timedelta(days=120)).isoformat()
     while True:
-        page = await _get(f"{_DATA}/v1/corporate-actions", symbols=",".join(spelled(s) for s in symbols), start=start, end=end, limit=1000, page_token=token)
+        page = await _get(f"{_DATA}/v1/corporate-actions", symbols=",".join(spelled(s) for s in symbols), start=start, end=until, limit=1000, page_token=token)
         for kind, rows in (page.get("corporate_actions") or {}).items():
-            out.setdefault(kind, []).extend(rows)
+            out.setdefault(kind, []).extend(r for r in rows if start <= (r.get("ex_date") or r.get("effective_date") or r["process_date"]) <= end)
         token = page.get("next_page_token")
         if not token:
-            return out
+            return {kind: rows for kind, rows in out.items() if rows}
 
 
 async def news(symbols: list[str], *, start: str | None = None, limit: int = 50) -> list[dict[str, Any]]:

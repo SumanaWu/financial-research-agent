@@ -1025,7 +1025,7 @@ def _part(fact, start, end):
     }
 
 
-def quarterly_series(companyfacts, filings, end, count=DEFAULT_QUARTERS, start=None):
+def quarterly_series(companyfacts, filings, end, count=DEFAULT_QUARTERS, start=None, extra=()):
     """The last ``count`` fiscal quarters, each value reported or derived.
 
     With a research ``start`` it is instead every quarter whose end falls
@@ -1039,6 +1039,8 @@ def quarterly_series(companyfacts, filings, end, count=DEFAULT_QUARTERS, start=N
     same fiscal-year start (Q4 = annual minus nine months). Only filings
     accepted before the cutoff are used; when a later eligible filing restates
     a value, the latest is kept and the change is listed under revisions.
+    ``extra`` names more income-statement metrics to carry; one a company does
+    not report is left out rather than listed as a gap.
     """
     range_start = None if start is None else str(start)
     eligible = _eligible_filings(filings, end)
@@ -1093,7 +1095,22 @@ def quarterly_series(companyfacts, filings, end, count=DEFAULT_QUARTERS, start=N
     else:
         ends = [e for e in sorted(by_end) if e >= range_start][-MAX_QUARTERS:]
 
+    # The years the annual reports state. Some companies also report trailing
+    # twelve months every quarter, whose starts are no fiscal year's.
+    years = {
+        period_end: start
+        for (metric, start, period_end), items in versions.items()
+        if start and 340 <= _days(start, period_end) <= 380 and any(v["form"].startswith("10-K") for v in items)
+    }
+
     def fiscal_start_for(period_end, start):
+        if period_end in years:
+            return years[period_end]
+        before = max((e for e in years if e < period_end), default=None)
+        if before and _days(before, period_end) <= 300:
+            opened = date.fromisoformat(before) + timedelta(days=1)
+            near = [s for s, cum_ends in cumulative.items() if period_end in cum_ends and abs((date.fromisoformat(s) - opened).days) <= 7]
+            return min(near) if near else opened.isoformat()
         best = None
         for fy_start, cum_ends in cumulative.items():
             if period_end in cum_ends and fy_start <= start and _days(fy_start, period_end) <= 380:
@@ -1110,7 +1127,7 @@ def quarterly_series(companyfacts, filings, end, count=DEFAULT_QUARTERS, start=N
         number = max(1, min(4, round(_days(fy_start, period_end) / 91.3)))
         fiscal_year = (date.fromisoformat(fy_start) + timedelta(days=364)).year
         values = {}
-        for metric in DURATION_METRICS:
+        for metric in (*DURATION_METRICS, *extra):
             direct = next(
                 (
                     latest[(metric, s, period_end)]
@@ -1142,7 +1159,7 @@ def quarterly_series(companyfacts, filings, end, count=DEFAULT_QUARTERS, start=N
                         _part(prior, fy_start, prior_end),
                     ],
                 }
-            else:
+            elif metric not in extra:
                 gaps.append(f"{period_end}:{metric}")
         for metric in INSTANT_METRICS:
             fact = latest.get((metric, None, period_end))
