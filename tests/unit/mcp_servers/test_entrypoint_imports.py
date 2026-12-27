@@ -35,6 +35,7 @@ _ENTRYPOINT_SERVERS = {
     "macro_mcp_server": "finworkbench_market_data",
     "options_mcp_server": "finworkbench_market_data",
     "sec_data_mcp_server": "finworkbench_market_data",
+    "market_checks_mcp_server": "finworkbench_market_data",
     "yf_price_mcp_server": "yfinance",
     "yf_market_mcp_server": "yfinance",
     "yf_analysis_mcp_server": "yfinance",

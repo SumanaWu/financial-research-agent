@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from src.server.services.open_data import alpaca, fred, sec
+from src.server.services.open_data import alpaca, checks, fred, sec
 from src.server.services.open_data.source import SourceError
 
 #: Call name -> (what serves it, the source named in the answer).
@@ -25,6 +25,9 @@ CALLS: dict[str, tuple[Callable[[dict[str, Any], str | None], Awaitable[dict[str
     "macro_curve": (fred.curve, "fred"),
     "macro_calendar": (fred.calendar, "fred"),
     "quotes": (alpaca.quotes, "alpaca"),
+    "verify_news": (checks.verify_news, "deepseek, alpaca, sec"),
+    "event_study": (checks.event_study, "market data"),
+    "portfolio_risk": (checks.portfolio_risk, "market data"),
 }
 
 

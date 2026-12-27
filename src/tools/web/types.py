@@ -14,6 +14,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Literal, Optional
 
+from ptc_agent.core import source_grade
+
 
 class WebErrorType(str, Enum):
     """Provider-independent failure taxonomy.
@@ -159,6 +161,9 @@ class SearchResult:
             "url": self.url,
             "content": self.content or "\n\n".join(self.excerpts),
         }
+        # What stands behind the page, where that is not simply a publisher.
+        if (stands := source_grade.kind(self.url)) != source_grade.PRESS:
+            d["source"] = stands
         if self.published_date:
             d["date"] = self.published_date
         if self.author:

@@ -60,6 +60,16 @@
         "plugins/finworkbench_market_data/sec_data_mcp_server.py"
       ],
       "env": {}
+    },
+    "market_checks": {
+      "type": "stdio",
+      "command": "uv",
+      "args": [
+        "run",
+        "python",
+        "plugins/finworkbench_market_data/market_checks_mcp_server.py"
+      ],
+      "env": {}
     }
   }
 }

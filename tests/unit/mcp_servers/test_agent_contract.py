@@ -33,6 +33,7 @@ _SERVERS = {
     "fundamentals": "plugins.finworkbench_market_data.fundamentals_mcp_server",
     "macro": "plugins.finworkbench_market_data.macro_mcp_server",
     "sec_data": "plugins.finworkbench_market_data.sec_data_mcp_server",
+    "market_checks": "plugins.finworkbench_market_data.market_checks_mcp_server",
     "yf_price": "plugins.yfinance.yf_price_mcp_server",
     "yf_market": "plugins.yfinance.yf_market_mcp_server",
     "yf_analysis": "plugins.yfinance.yf_analysis_mcp_server",

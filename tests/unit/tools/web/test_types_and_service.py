@@ -310,3 +310,19 @@ class TestWebFetchDeadline:
         # The page answered, so the failure is the tool's, not the target's.
         assert marked == [True]
 
+
+
+def test_a_hit_says_what_stands_behind_it_unless_it_is_a_publisher():
+    from src.tools.web.types import SearchResult
+
+    kinds = [SearchResult(title="t", url=u).as_dict().get("source") for u in (
+        "https://www.sec.gov/x", "https://investors.acme.com/x", "https://finance.yahoo.com/x", "https://www.reuters.com/x",
+    )]
+    assert kinds == ["official", "issuer", "reprint", None]
+
+
+def test_one_page_under_two_addresses_is_one_hit():
+    from src.tools.web.providers.deepseek import _distinct
+
+    urls = ["https://sec.gov/a/b.htm", "https://www.sec.gov/a/b.htm#1", "https://sec.gov/a/c.htm", ""]
+    assert [i["url"] for i in _distinct([{"url": u} for u in urls])] == [urls[0], urls[2], urls[3]]

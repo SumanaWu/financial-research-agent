@@ -45,8 +45,9 @@ _BASE_URL = "https://api.deepseek.com/v1/tools"
 _SEARCH_TIMEOUT = 30.0
 _FETCH_TIMEOUT = 60.0
 
-# The API refuses a query or question longer than this many characters.
-_QUERY_MAX = 128
+# The API takes far longer ones (306 characters answered on 2026-12-27; its
+# guide says 10,000), but a query this long is a task, not a search.
+_QUERY_MAX = 1000
 # The API caps count here.
 _COUNT_MAX = 50
 
@@ -92,6 +93,15 @@ def _with_default_date(query: str, default_time_range: Optional[str]) -> str:
     return with_date if len(with_date) <= _QUERY_MAX else query
 
 
+def _distinct(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Without the pages listed twice under two spellings of one address."""
+    seen: Dict[str, Dict[str, Any]] = {}
+    for item in items:
+        url = re.sub(r"^https?://(?:www\.)?", "", (item.get("url") or "").split("#")[0]).rstrip("/")
+        seen.setdefault(url or str(len(seen)), item)
+    return list(seen.values())
+
+
 class DeepSeekAPI:
     """Raw-httpx DeepSeek tools client. Key is read lazily so a missing
     DEEPSEEK_API_KEY surfaces as a per-call error, not a build crash."""
@@ -123,7 +133,7 @@ class DeepSeekAPI:
         data = await self._post("/search", payload, _SEARCH_TIMEOUT)
         response_time = time.time() - start_time
 
-        items = data.get("results") or []
+        items = _distinct(data.get("results") or [])
         results = [
             SearchResult(
                 title=item.get("title") or "",
@@ -209,8 +219,6 @@ def build_web_search_tool(
         - Find recent news, filings, or facts on a topic
         - Research topics beyond your knowledge cutoff
 
-        query and question are each refused past 128 characters.
-
         Args:
             query: Keywords. Accepts operators, which combine: site:sec.gov
                 (several joined with OR), -site:x.com, "exact phrase", -word,
@@ -219,6 +227,9 @@ def build_web_search_tool(
 
         Returns:
             Ranked results, each with ~700 characters of its page's best text.
+            source: official (a regulator or registry), issuer (the company's
+            own words), reprint or post; absent for an ordinary publisher. Two
+            reprints of one story are one source.
         """
         if not query.strip() or len(query) > _QUERY_MAX or len(question or "") > _QUERY_MAX:
             # The API refuses these, and that is the agent's mistake, not a failed search.

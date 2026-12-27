@@ -40,6 +40,11 @@
           "description": "US-listed companies' statements, segments, filings and insider trades, as filed with the SEC",
           "instruction": "First choice for the figures of companies that file with the SEC (foreign issuers with a 20-F included): one get_financials call covers up to 20 companies with ratios and source URLs, get_segments gives the breakdown by segment, geography and product. Do not download filings or call SEC yourself. Loop, join and calculate in one script.",
           "tool_exposure_mode": "detailed"
+        },
+        "market_checks": {
+          "description": "Live US quotes, who stands behind a piece of news, what followed such events before, and a portfolio's risk",
+          "instruction": "Use verify_news before stating a report as fact, event_study for a base rate instead of a guess, and portfolio_risk instead of writing risk formulas. The figures are worked out by the server.",
+          "tool_exposure_mode": "summary"
         }
       }
     }
