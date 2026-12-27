@@ -327,9 +327,10 @@ SKILL_REGISTRY: dict[str, SkillDefinition] = {
             "Health check of the user's own portfolio against their investing "
             "profile: concentration, exposure by sector, region and asset "
             "class, cash, currency mix, and risk fit (volatility, beta, "
-            "drawdown), ending in a few next steps. Triggers on diagnose my "
-            "portfolio, portfolio review, portfolio health check, am I too "
-            "concentrated, how risky is my portfolio."
+            "drawdown), with a stress test, ending in a few next steps. Triggers "
+            "on diagnose my portfolio, portfolio review, risk review, stress "
+            "test, am I too concentrated, how risky is my portfolio, 组合体检, "
+            "压力测试."
         ),
         skill_md_path="skills/portfolio-diagnosis/SKILL.md",
         # The figures come from one execute_code call. Onboarding reads it by
