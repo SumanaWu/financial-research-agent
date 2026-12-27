@@ -3,7 +3,7 @@
 from typing import Annotated, Optional
 
 
-from fastapi import Header, Path, Query
+from fastapi import Header, HTTPException, Path, Query
 from fastapi.responses import StreamingResponse
 
 from src.server.dependencies.principal import ReadUserId, RunUserId
@@ -11,7 +11,7 @@ from src.server.dependencies.principal import ReadUserId, RunUserId
 # definition-site patch governs every route — a consumer-site patch that stops
 # intercepting after a move would silently bypass auth in tests.
 from src.server.utils import api as auth_api
-from src.server.models.chat import SubagentMessageRequest
+from src.server.models.chat import SubagentMessageRequest, TeamAnswerRequest
 
 
 
@@ -149,3 +149,32 @@ async def send_subagent_message(
         user_id=x_user_id,
         input_id=request.input_id,
     )
+
+
+@router.get("/{thread_id}/team")
+async def get_team_timeline(thread_id: str, x_user_id: ReadUserId):
+    """What the conversation's agents asked and told each other, oldest first,
+    and how many questions wait for the user."""
+    await auth_api.require_thread_owner(thread_id, x_user_id)
+    from src.server.app import setup
+    from src.server.services.team_board import read_timeline
+
+    return await read_timeline(thread_id, x_user_id, setup.store)
+
+
+@router.post("/{thread_id}/team/{entry_id}/answer")
+async def answer_team_question(
+    thread_id: str,
+    entry_id: Annotated[str, Path(pattern=r"^b\d{1,4}$")],
+    request: TeamAnswerRequest,
+    x_user_id: RunUserId,
+):
+    """Answer a question a subagent put to the user."""
+    await auth_api.require_thread_owner(thread_id, x_user_id)
+    from src.server.app import setup
+    from src.server.services.team_board import answer_question
+
+    result = await answer_question(thread_id, x_user_id, setup.store, entry_id, request.answer.strip())
+    if result is None:
+        raise HTTPException(status_code=404, detail="No such question")
+    return result

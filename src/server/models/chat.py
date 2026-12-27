@@ -853,6 +853,12 @@ class GeneratePodcastRequest(BaseModel):
     content: str = Field(..., description="The content of the podcast")
 
 
+class TeamAnswerRequest(BaseModel):
+    """The user's answer to a question one of their subagents asked."""
+
+    answer: str = Field(..., min_length=1, max_length=4000, pattern=r"\S")
+
+
 class SubagentMessageRequest(BaseModel):
     """Request model for sending a message to a running subagent."""
 
