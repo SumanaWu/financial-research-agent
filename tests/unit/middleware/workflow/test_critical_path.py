@@ -1,4 +1,4 @@
-"""Phase 6: the company-research script's serial depth and the parallel editor.
+"""The company-research script's serial depth and the parallel editor.
 
 Each dispatch of the fake host takes the same simulated time; the depth is the
 longest chain of dispatches where each starts after the previous one ended —

@@ -1,4 +1,4 @@
-"""A delivered research stays as delivered while its thread works freely (Phase 7 step 9)."""
+"""A delivered research stays as delivered while its thread works freely."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""A table's numbers are read in the unit its caption states (Phase 7 acceptance:
+"""A table's numbers are read in the unit its caption states (once in a real run
 Apple's press-release tables were read a thousand times too small, and four
 correct sentences were removed)."""
 

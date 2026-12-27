@@ -1,4 +1,4 @@
-"""Subagents asking each other (Phase 7 step 8)."""
+"""Subagents asking each other."""
 
 from __future__ import annotations
 

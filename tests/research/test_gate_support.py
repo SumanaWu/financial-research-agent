@@ -1,4 +1,4 @@
-"""What the shared gate relies on from the research program (Phase 7)."""
+"""What the shared gate relies on from the research program."""
 
 import json
 

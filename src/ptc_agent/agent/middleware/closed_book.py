@@ -16,7 +16,7 @@ missed the brief on every dispatch.
 
 The prefix cache decides the order of the rest. A provider reuses a request
 only up to the first byte that differs, so what every child of a run shares
-goes first and what is one child's goes last (Phase 7): one system prompt for
+goes first and what is one child's goes last: one system prompt for
 every role, then the prompt the workflow wrote (its shared brief first), then
 the role's own instructions at the end of it (``shared_prefix``). The baseline
 block leaves out what only a child with tools can use, its scratchpad path
@@ -54,14 +54,13 @@ CLOSED_BOOK_KEY = "closed_book"
 # two requests that should share a cached prefix first differ.
 TRACE_FLAG = "/tmp/closed_book_trace"
 # The most a closed-book reply may spend, thinking included. The longest seen
-# in the Phase 6 runs was about 33K tokens; a reply that runs away (a model
+# in real runs was about 33K tokens; a reply that runs away (a model
 # streaming filler until the 384K model limit) ends here in seconds instead of
 # flooding the server with chunks for minutes.
 MAX_OUTPUT_TOKENS = 65_536
-# JSON output mode for replies with a schema. Off: in the Phase 6 runs a
-# Microsoft trends prompt hung three times for five minutes each with it on
-# (no output, the whole backend stalled), which JSON mode's known habit of
-# streaming blanks would explain. A malformed reply is sent once more instead.
+# JSON output mode for replies with a schema. Off because nothing needs it: in
+# 274 real dispatches 2 replies (0.7%) had the wrong form, and both came right
+# when sent once more with the error. JSON mode can also stream blanks.
 JSON_OUTPUT = False
 
 # The system prompt of every closed-book child, whatever its role. Constant on

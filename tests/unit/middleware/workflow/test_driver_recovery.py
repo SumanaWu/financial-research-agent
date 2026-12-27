@@ -1,4 +1,4 @@
-"""Why a dispatch gave no value, and what the computer's sleep does to one (Phase 7)."""
+"""Why a dispatch gave no value, and what the computer's sleep does to one."""
 
 from __future__ import annotations
 

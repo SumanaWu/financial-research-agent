@@ -4,7 +4,7 @@ and how many figures of the reply trace back to a tool result.
 
 Run on the Mac that hosts the stack (keep it awake: ``caffeinate -i``):
 
-    .venv/bin/python scripts/collab_e2e.py --out docs/validation/phase7-collab.jsonl \
+    .venv/bin/python scripts/collab_e2e.py \
         --tag baseline [--only quick-fact,capex-compare] [--parallel 3]
 
 A scenario only states the user's request and which modes are acceptable; how
@@ -251,12 +251,12 @@ def run_one(scenario: dict, args, workspaces: dict) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--workspace", default="Phase7 collab")
+    parser.add_argument("--workspace", default="Collaboration")
     parser.add_argument("--research", help="a delivered company-research thread, for the two scenarios that use one")
     parser.add_argument("--company", default="Apple")
     parser.add_argument("--only")
     parser.add_argument("--tag", required=True)
-    parser.add_argument("--out", default=str(ROOT / "docs" / "validation" / "phase7-collab.jsonl"))
+    parser.add_argument("--out", default=str(ROOT / "output" / "collab-e2e.jsonl"))
     parser.add_argument("--parallel", type=int, default=2)
     parser.add_argument("--limit", type=float, default=2400, help="seconds one scenario may take")
     args = parser.parse_args()

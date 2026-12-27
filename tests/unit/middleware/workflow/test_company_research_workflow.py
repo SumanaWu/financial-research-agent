@@ -797,7 +797,7 @@ async def test_a_focus_answer_borrows_its_basis_sources_before_it_is_removed():
 
 @pytest.mark.asyncio
 async def test_every_dispatch_opens_with_the_shared_brief() -> None:
-    """What differs by task goes last, so all children share a cached prefix (Phase 7)."""
+    """What differs by task goes last, so all children share a cached prefix."""
     host = Host(
         new(focus="毛利率"),
         verifier_issues={"Risks": [{"claim": 0, "problem": "x"}]},

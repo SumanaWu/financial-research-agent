@@ -1,4 +1,4 @@
-"""Adding a workflow without touching the host (Phase 7, milestone B)."""
+"""Adding a workflow without touching the host."""
 
 from __future__ import annotations
 

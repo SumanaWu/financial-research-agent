@@ -1,0 +1,212 @@
+{
+  "aapl": {
+    "label": "aapl",
+    "thread_id": "910d0d94-cb65-46cd-9f3a-a060a29776c4",
+    "state": "partial",
+    "errors": 0,
+    "gaps": 0,
+    "claims": 41,
+    "judgments": 5,
+    "dropped": 0,
+    "support_rate": 1.0,
+    "number_rate": 1.0,
+    "coverage_rate": 1.0,
+    "contradictions": 1,
+    "collect_s": 6.6,
+    "prepare_s": 2.3,
+    "analysis_s": 75.9,
+    "finalize_s": 1.1,
+    "total_s": 86.4,
+    "calls": 22,
+    "input_tokens": 904331,
+    "cache_rate": 0.806,
+    "output_tokens": 61723,
+    "cost_usd": 0.0656,
+    "by_kind": {
+      "task": {
+        "calls": 22,
+        "cost_usd": 0.0656
+      }
+    }
+  },
+  "jpm": {
+    "label": "jpm",
+    "thread_id": "540f3e18-dcdb-47c7-932b-83676233919f",
+    "state": "partial",
+    "errors": 0,
+    "gaps": 1,
+    "claims": 45,
+    "judgments": 5,
+    "dropped": 1,
+    "support_rate": 1.0,
+    "number_rate": 1.0,
+    "coverage_rate": 1.0,
+    "contradictions": 0,
+    "collect_s": 37.8,
+    "prepare_s": 10.2,
+    "analysis_s": 116.9,
+    "finalize_s": 1.3,
+    "total_s": 166.9,
+    "calls": 23,
+    "input_tokens": 788573,
+    "cache_rate": 0.664,
+    "output_tokens": 93034,
+    "cost_usd": 0.0972,
+    "by_kind": {
+      "task": {
+        "calls": 23,
+        "cost_usd": 0.0972
+      }
+    }
+  },
+  "tsm": {
+    "label": "tsm",
+    "thread_id": "40b5a2d2-fec1-4aea-a148-f125304ddaec",
+    "state": "partial",
+    "errors": 0,
+    "gaps": 2,
+    "claims": 31,
+    "judgments": 5,
+    "dropped": 0,
+    "support_rate": 1.0,
+    "number_rate": 1.0,
+    "coverage_rate": 1.0,
+    "contradictions": 0,
+    "collect_s": 5.4,
+    "prepare_s": 3.1,
+    "analysis_s": 88.4,
+    "finalize_s": 1.0,
+    "total_s": 98.4,
+    "calls": 16,
+    "input_tokens": 602604,
+    "cache_rate": 0.603,
+    "output_tokens": 54673,
+    "cost_usd": 0.0698,
+    "by_kind": {
+      "task": {
+        "calls": 16,
+        "cost_usd": 0.0698
+      }
+    }
+  },
+  "tgt": {
+    "label": "tgt",
+    "thread_id": "6b3f0c8c-0a1e-44ec-8459-53347376f9d6",
+    "state": "partial",
+    "errors": 0,
+    "gaps": 0,
+    "claims": 45,
+    "judgments": 4,
+    "dropped": 2,
+    "support_rate": 1.0,
+    "number_rate": 1.0,
+    "coverage_rate": 1.0,
+    "contradictions": 0,
+    "collect_s": 7.2,
+    "prepare_s": 2.3,
+    "analysis_s": 124.3,
+    "finalize_s": 1.1,
+    "total_s": 135.4,
+    "calls": 19,
+    "input_tokens": 762045,
+    "cache_rate": 0.489,
+    "output_tokens": 88173,
+    "cost_usd": 0.1125,
+    "by_kind": {
+      "task": {
+        "calls": 19,
+        "cost_usd": 0.1125
+      }
+    }
+  },
+  "beam": {
+    "label": "beam",
+    "thread_id": "0ab98a17-1ff3-45f9-9130-243e461b5d60",
+    "state": "partial",
+    "errors": 0,
+    "gaps": 0,
+    "claims": 45,
+    "judgments": 4,
+    "dropped": 2,
+    "support_rate": 1.0,
+    "number_rate": 1.0,
+    "coverage_rate": 1.0,
+    "contradictions": 0,
+    "collect_s": 9.4,
+    "prepare_s": 3.2,
+    "analysis_s": 80.4,
+    "finalize_s": 1.1,
+    "total_s": 94.7,
+    "calls": 21,
+    "input_tokens": 843809,
+    "cache_rate": 0.474,
+    "output_tokens": 84165,
+    "cost_usd": 0.1183,
+    "by_kind": {
+      "task": {
+        "calls": 21,
+        "cost_usd": 0.1183
+      }
+    }
+  },
+  "nvs": {
+    "label": "nvs",
+    "thread_id": "a313132b-6fea-4153-85e8-2b98097774e6",
+    "state": "partial",
+    "errors": 0,
+    "gaps": 2,
+    "claims": 35,
+    "judgments": 3,
+    "dropped": 4,
+    "support_rate": 1.0,
+    "number_rate": 1.0,
+    "coverage_rate": 1.0,
+    "contradictions": 0,
+    "collect_s": 8.5,
+    "prepare_s": 4.0,
+    "analysis_s": 115.0,
+    "finalize_s": 1.1,
+    "total_s": 129.0,
+    "calls": 17,
+    "input_tokens": 747858,
+    "cache_rate": 0.445,
+    "output_tokens": 75808,
+    "cost_usd": 0.1087,
+    "by_kind": {
+      "task": {
+        "calls": 17,
+        "cost_usd": 0.1087
+      }
+    }
+  },
+  "de": {
+    "label": "de",
+    "thread_id": "1bbbbdd8-10c6-490c-9190-906eeda9eaa7",
+    "state": "partial",
+    "errors": 0,
+    "gaps": 0,
+    "claims": 38,
+    "judgments": 5,
+    "dropped": 1,
+    "support_rate": 1.0,
+    "number_rate": 1.0,
+    "coverage_rate": 1.0,
+    "contradictions": 0,
+    "collect_s": 12.0,
+    "prepare_s": 5.6,
+    "analysis_s": 97.9,
+    "finalize_s": 1.1,
+    "total_s": 117.0,
+    "calls": 20,
+    "input_tokens": 669569,
+    "cache_rate": 0.486,
+    "output_tokens": 69076,
+    "cost_usd": 0.0941,
+    "by_kind": {
+      "task": {
+        "calls": 20,
+        "cost_usd": 0.0941
+      }
+    }
+  }
+}

@@ -965,7 +965,7 @@ class WorkflowDriver:
         progress = self._research_progress() if action in TRACKED_ACTIONS else None
         if action == "finalize" and isinstance(opts.get("quality"), dict):
             # The dispatch timeline so far: what each child waited and took,
-            # and the chain that set the analysis time (Phase 6 step 0).
+            # and the chain that set the analysis time.
             opts = {**opts, "quality": {**opts["quality"], "timeline": self.timeline()}}
         self._emitter.log(f"[research] {action} started")
         if progress is not None:

@@ -1,4 +1,4 @@
-"""Saving a workflow from a conversation (Phase 7 step 7)."""
+"""Saving a workflow from a conversation."""
 
 from __future__ import annotations
 

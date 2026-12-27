@@ -1,4 +1,4 @@
-"""The ``team`` workflow: planned, run, planned again, checked (Phase 7 step 10)."""
+"""The ``team`` workflow: planned, run, planned again, checked."""
 
 from __future__ import annotations
 

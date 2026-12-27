@@ -130,7 +130,6 @@ from ptc_agent.agent.middleware.skills.registry import (
 from ptc_agent.agent.prompts import (
     build_tool_summary_from_registry,
     format_current_time,
-    format_subagent_summary,
     get_loader,
     guidance_template_vars,
     workspace_path_vars,
@@ -1101,7 +1100,7 @@ class PTCAgent:
                 # whatever the wrappers above bound, and without the runtime
                 # rows (its start time), which sat ahead of the shared brief and
                 # broke the prefix cache: outside the carrier, which folds those
-                # rows into the request (Phase 6).
+                # rows into the request.
                 ClosedBookMiddleware(),
                 RowCarrierMiddleware(),
                 SystemPinMiddleware(),

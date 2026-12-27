@@ -160,13 +160,13 @@ async def test_an_unchanged_failing_sentence_is_not_checked_again():
     assert host.calls[-1][1]["notes"]["unverified"] == ["初稿二"]
 
 
-# --- Phase 7: the shared gate.
+# --- the shared gate.
 
 
 @pytest.mark.asyncio
 async def test_a_figure_the_program_filled_in_reaches_the_reader():
     """A placeholder the program expanded was dropped with only the citations
-    kept, and the reader saw the raw {fact:...} (Phase 7, D6)."""
+    kept, and the reader saw the raw {fact:...}."""
     host = Host(program_fixes=[{"claim": 0, "text": "营收 3,910.35 亿美元", "sources": ["aapl#fact-1"], "expanded": ["fact:revenue:FY2024"]}])
     outcome = await _run(host, {"question": "营收多少？"})
     assert outcome.status == "completed", outcome.error

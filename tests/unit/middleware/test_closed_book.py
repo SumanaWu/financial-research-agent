@@ -89,7 +89,7 @@ def test_a_closed_request_leaves_out_runtime_rows_ahead_of_the_brief() -> None:
     assert _run(None, Request(messages=[row, task])).messages == [row, task]
 
 
-# --- the shared prefix (Phase 7): what every child of a run has in common goes first.
+# --- the shared prefix: what every child of a run has in common goes first.
 
 
 def _wire(role_prompt: str, task: str, task_id: str) -> str:

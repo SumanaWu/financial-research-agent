@@ -256,7 +256,7 @@ DERIVED_KEYS = (
 )
 
 
-# --- short IDs and number placeholders (Phase 6 step 5) ----------------------
+# --- short IDs and number placeholders ---------------------------------------
 #
 # Briefs show each table figure under a short ID that names what it is:
 #   fact:revenue:FY2024           the fiscal year's reported value
@@ -1113,7 +1113,6 @@ def run_check(root: Path, draft_payload=None) -> dict:
     refs = References(root)
     comparison = _load(root, "comparison.json") or {}
     new_filings = [f.get("accession") or f.get("id") for f in comparison.get("new_filings") or [] if isinstance(f, dict)]
-    snapshot = _load(root, "snapshot.json", {}) or {}
     from .core import research_industry
 
     kind = research_industry(root)

@@ -1,4 +1,4 @@
-"""Evidence briefs and the program check (phase 4)."""
+"""Evidence briefs and the program check."""
 
 import json
 

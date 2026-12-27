@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-BASELINE = ROOT / "docs" / "validation" / "baseline.json"
+BASELINE = ROOT / "scripts" / "research_baseline.json"
 TOLERANCE = 0.15
 
 # Column -> (label, direction). "up" means bigger is better.

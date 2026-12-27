@@ -1,8 +1,7 @@
 """Evidence briefs: what each analyst needs to read, chosen by the program.
 
-Before phase 4 every analyst got only the research folder's path and opened
-files one by one, so each saw a different slice of the evidence. ``prepare``
-now writes ``briefs/``:
+An analyst given only the research folder's path opens files one by one, and
+each sees a different slice of the evidence. So ``prepare`` writes ``briefs/``:
 
 - ``common.md`` — scope, the annual, quarterly, valuation and peer tables with
   every number's citable ID, and the filing list. Identical for every analyst,
@@ -415,7 +414,6 @@ def common_brief(root: Path, spec: dict, company: str | None) -> tuple[str, set[
     out.append("- 短 ID（如 fact:revenue:FY2024、fact:revenue:FY2025Q3、fact:revenue:FY2025YTD-Q3）可直接作为引用；"
                "也可以在句子里写 {fact:revenue:FY2025Q3}，程序会换成准确的数字和单位。单季、申报累计和单季相加是不同的 ID，不要混用。")
     out += ["", "## 年度数据（metrics.json、observations.json）", ""]
-    snapshot = _load(root, "snapshot.json", {}) or {}
     from .core import INDUSTRY_LABELS, research_industry
 
     kind = research_industry(root)

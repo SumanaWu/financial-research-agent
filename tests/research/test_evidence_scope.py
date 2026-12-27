@@ -1,4 +1,4 @@
-"""Phase 6: evidence ready before writing (industry measures, fiscal calendar,
+"""Evidence ready before writing (industry measures, fiscal calendar,
 a checklist that follows the collected evidence)."""
 
 from datetime import UTC, datetime

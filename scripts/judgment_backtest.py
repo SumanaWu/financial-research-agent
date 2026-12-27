@@ -36,10 +36,10 @@ def adopt_all(thread_id: str) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--workspace", default="Phase6 acceptance")
+    parser.add_argument("--workspace", default="Acceptance")
     parser.add_argument("--company", action="append", required=True, help="label:cik")
     parser.add_argument("--dates", nargs="+", required=True)
-    parser.add_argument("--out", default=str(ROOT / "docs" / "validation" / "phase6-backtest.json"))
+    parser.add_argument("--out", default=str(ROOT / "output" / "judgment-backtest.json"))
     args = parser.parse_args()
     workspace = e2e.workspace_id(args.workspace)
     identity = e2e.identity()
@@ -61,6 +61,7 @@ def main() -> int:
         timeline = e2e.call("GET", f"/threads/{base}/company-research/judgments/timeline", timeout=120) or {}
         results.append({"company": label, "cik": cik, "steps": steps, "stats": timeline.get("stats")})
         print(json.dumps({"company": label, "stats": timeline.get("stats")}, ensure_ascii=False), flush=True)
+    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
     return 0
 

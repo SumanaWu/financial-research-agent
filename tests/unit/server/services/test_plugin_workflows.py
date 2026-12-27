@@ -1,4 +1,4 @@
-"""A plugin that brings workflows (Phase 7 step 6)."""
+"""A plugin that brings workflows."""
 
 from __future__ import annotations
 

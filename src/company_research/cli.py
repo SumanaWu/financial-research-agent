@@ -32,7 +32,6 @@ from .core import (
     peer_reference_ids,
     reader_text,
     filer_kind,
-    industry_kind,
     other_interests,
     research_industry,
     valuation_reference_ids,
@@ -1400,7 +1399,7 @@ def write_quality(root):
     # as it was, and a removed summary or focus answer leaves the reader's
     # question open: those still wait for a check.
     # Only while it is still missing: a summary, focus answer or review the
-    # same run filled in afterwards (Phase 6 fill-in round) is delivered.
+    # same run filled in afterwards (the fill-in round) is delivered.
     reviewed = {j.get("base_id") for j in judgments if j.get("kind") == "review" and j.get("sources")}
     for row in inputs.get("removed") or []:
         key = row.get("base_id") or (row.get("section") if row.get("section") in ("summary", "focus") else None)

@@ -3,7 +3,7 @@ and the result card do, and record what each run cost and delivered.
 
 Run on the Mac that hosts the stack:
 
-    .venv/bin/python scripts/research_e2e.py --workspace "Phase6 acceptance" \
+    .venv/bin/python scripts/research_e2e.py --workspace "Acceptance" \
         --scenario aapl:320193:2024-12-31 --scenario jpm:19617:2025-06-30 ...
 
 A scenario is ``label:cik:as_of[:start][:focus=...][:peers=cik,cik]``. Each
@@ -195,17 +195,18 @@ def run_one(spec: dict, workspace: str, sec_identity: str | None, args) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--workspace", default="Phase6 acceptance")
+    parser.add_argument("--workspace", default="Acceptance")
     parser.add_argument("--scenario", action="append", required=True)
     parser.add_argument("--followup")
     parser.add_argument("--memo", action="store_true")
-    parser.add_argument("--out", default=str(ROOT / "docs" / "validation" / "phase6-e2e.jsonl"))
+    parser.add_argument("--out", default=str(ROOT / "output" / "research-e2e.jsonl"))
     parser.add_argument("--parallel", type=int, default=1, help="runs at once (each in its own thread)")
     args = parser.parse_args()
     workspace = workspace_id(args.workspace)
     sec_identity = identity()
     specs = [parse(s) for s in args.scenario]
     out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
 
     def go(spec):
         try:

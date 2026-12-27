@@ -35,7 +35,7 @@ const EDIT = {
 
 // Timeouts per kind of work (seconds); a child that times out or fails is sent
 // once more. A closed-book child answers in one model call, so these bound a
-// stuck call, not a search through files. Set from the Phase 6 real runs
+// stuck call, not a search through files. Set from real runs
 // (152 writes: p95 60 s, max 160 s; 154 checks: p95 37 s, max 119 s; the
 // editor on low reasoning: under 100 s), with room above the longest seen.
 const TIMEOUT = { write: 240, verify: 150, edit: 240 }

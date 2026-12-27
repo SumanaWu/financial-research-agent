@@ -235,12 +235,11 @@ subagents:
     - valuation-analyst
     - research-editor
 
-  # Phase 6 step 6: the research editor runs on low reasoning. Its summary is
+  # The research editor runs on low reasoning. Its summary is
   # accepted by the program only when it restates checked claims; in the real
   # runs low halved its time (median ~100 s -> ~48 s) with no summary sentence
   # rejected.
-  # The verifier too, since the labelled trial of Phase 7 (scripts/
-  # verifier_trial.py, docs/validation/phase7-verifier.jsonl): on 162 wrong
+  # The verifier too, settled by a labelled trial (2026-12-24): on 162 wrong
   # sentences the program's checks let through, judged twice at each effort, low
   # caught 292 of 324 and high 288, with as few false alarms and a third fewer
   # output tokens. High now and then thinks for minutes over one section.

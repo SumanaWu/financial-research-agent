@@ -116,7 +116,7 @@ def test_every_dispatch_carries_a_task_note(name):
 
 @pytest.mark.parametrize("name", NAMES)
 def test_no_script_copies_the_shared_library(name):
-    """The check, receipt and revision code has one home (Phase 7, F6)."""
+    """The check, receipt and revision code has one home."""
     script = _script(name)
     for helper in ("receiptOf", "applyFixes", "withFixes", "mergeFixes", "roleOf", "twice", "remarkOnly"):
         assert not re.search(rf"^const {helper} = |^function {helper}\b", script, re.M), f"{name} defines its own {helper}"

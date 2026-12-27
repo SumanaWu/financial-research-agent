@@ -1,5 +1,6 @@
 """Pure research contracts, SEC fact selection and report validation."""
 
+import contextvars
 import hashlib
 import json
 import math
@@ -810,9 +811,6 @@ CURRENCY_NAMES = {
     "BRL": "巴西雷亚尔", "DKK": "丹麦克朗", "SEK": "瑞典克朗", "NOK": "挪威克朗", "MXN": "墨西哥比索",
     "ILS": "以色列谢克尔", "SGD": "新加坡元", "ZAR": "南非兰特",
 }
-
-
-import contextvars
 
 #: The reporting currency of the research being rendered (briefs, report,
 #: workbook): set once by the step that renders, read by the formatters.

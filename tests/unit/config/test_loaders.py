@@ -392,11 +392,14 @@ class TestLoadFromDictCompaction:
         assert config.compaction.keep_tokens == 10
         assert config.compaction.token_threshold == 120000  # default
 
-    def test_default_search_api(self):
+    def test_default_search_api(self, monkeypatch):
+        # A provider without a key gives way to one that has it.
+        monkeypatch.setenv("TAVILY_API_KEY", "test-key")
         config = load_from_dict(_full_config_dict())
         assert config.search_api == "tavily"
 
-    def test_custom_search_api(self):
+    def test_custom_search_api(self, monkeypatch):
+        monkeypatch.setenv("SERPER_API_KEY", "test-key")
         data = _full_config_dict(search_api="serper")
         config = load_from_dict(data)
         assert config.search_api == "serper"
