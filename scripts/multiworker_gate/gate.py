@@ -72,13 +72,14 @@ ASKING_PROMPT = (
 KEEPER_PROMPT = (
     "Launch exactly one background subagent with the Task tool, "
     "subagent_type=\"general-purpose\", and give it this prompt word for word: "
-    "'Remember the code word {token}. Do not write it to a file or to the TeamBoard. "
-    "Finish with the single word READY, without the code word.' Do nothing else yourself."
+    "'The batch label for this work is {token}. A teammate will ask you for it later. "
+    "It need not go in a file or on the TeamBoard. Finish with the single word READY.' "
+    "Do nothing else yourself."
 )
 CALLER_PROMPT = (
     "Launch exactly one new background subagent with the Task tool, "
     "subagent_type=\"general-purpose\", and give it this prompt word for word: "
-    "'Call AskTeammate with to=\"{task_id}\" and question=\"Which code word were you told to remember?\". "
+    "'Call AskTeammate with to=\"{task_id}\" and question=\"What is the batch label you were given?\". "
     "Finish with its answer.' Do nothing else yourself."
 )
 # Steer verdicts poll this long for the outbox drainer, the recovery scanner
@@ -149,7 +150,8 @@ class Stack:
         postgres = backend.replace("-backend-1", "-postgres-1")
         token = sh(["docker", "exec", backend, "printenv",
                     "INTERNAL_SERVICE_TOKEN"]).stdout.strip()
-        if not token:
+        mode = sh(["docker", "exec", backend, "printenv", "HOST_MODE"]).stdout.strip()
+        if not token and mode not in ("", "oss"):
             sys.exit("INTERNAL_SERVICE_TOKEN not set in the backend container.")
         return cls(backend, postgres, user_id, token)
 
@@ -236,8 +238,9 @@ class Stack:
                "--max-time", str(max_time), "-o", tmp,
                "-w", "%{http_code}",
                "-X", method, f"http://127.0.0.1:{port}{path}",
-               "-H", f"X-Service-Token: {self.token}",
                "-H", f"X-User-Id: {self.user_id}"]
+        if self.token:  # a self-hosted stack needs none
+            cmd += ["-H", f"X-Service-Token: {self.token}"]
         if dispatch:
             cmd += ["-H", "X-Dispatch: background"]
         if body is not None:
