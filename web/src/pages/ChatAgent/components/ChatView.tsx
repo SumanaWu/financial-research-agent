@@ -79,6 +79,7 @@ import { ShareLinkOpenerContext } from '../contexts/ShareLinkOpenerContext';
 import { RouteLeaveGuardContext } from '../contexts/RouteLeaveGuardContext';
 import SubagentStatusBar from './SubagentStatusBar';
 import TodoDrawer from './TodoDrawer';
+import { TeamDock } from './TeamTimeline';
 import { ComposerTray, ReconnectingChip, TrayDock } from './chatView/ComposerTray';
 import { useTrayContents } from './chatView/useTrayContents';
 import { useHistoryBackfill } from './chatView/useHistoryBackfill';
@@ -1070,6 +1071,8 @@ function ChatView({ workspaceId, threadId, initialTaskId, onBack, workspaceName:
     const row = trayContents?.tasks?.rows.find((task) => task.id === agentId);
     handleOpenSubagentTask({ subagentId: agentId, description: row?.description, status: row?.status });
   });
+  // An answer to a subagent that has ended goes to the main agent instead.
+  const sendLateAnswer = useStableHandler((message: string) => { void stableSendMessage(message); });
   // The server makes the call; the message says in words what was started.
   const startWorkflow = useStableHandler((start: WorkflowStart) => {
     const given = Object.entries(start.params ?? {}).map(([key, value]) => `${key}：${typeof value === 'string' ? value : JSON.stringify(value)}`);
@@ -1852,6 +1855,13 @@ function ChatView({ workspaceId, threadId, initialTaskId, onBack, workspaceName:
                         reportThreadId={currentThreadId && currentThreadId !== '__default__' ? currentThreadId : undefined}
                       />
                     )}
+                    <TeamDock
+                      threadId={panelThreadId ?? null}
+                      working={isLoading || hasActiveSubagents}
+                      active={isActive}
+                      onLate={sendLateAnswer}
+                      onOpen={openTaskFromTray}
+                    />
                     {isHome && <HomePlacementNotice />}
                     {workspaceRecord?.computer_id && (
                       <ChatRestoreOffer

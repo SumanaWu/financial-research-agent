@@ -3307,6 +3307,35 @@
         "needs_bigger_computer_plan": "Claude Code runs on Medium or larger cloud computers, and this workspace's computer is smaller. Change its spec or upgrade your FinWorkbench plan, or choose to run Claude Code on your own computers in Settings under Model access.",
         "needs_bigger_computer_plan_home": "Claude Code runs on Medium or larger cloud computers, and Home's computer is smaller. Change its spec or upgrade your FinWorkbench plan, or choose to run Claude Code on your own computers in Settings under Model access."
       }
+    },
+    "team": {
+      "title": "Team",
+      "summary_one": "{{count}} exchange",
+      "summary_other": "{{count}} exchanges",
+      "asks": "{{from}} asks {{to}}",
+      "asksYou": "asks you",
+      "main": "Main agent",
+      "you": "You",
+      "teammate": "A teammate",
+      "waiting": "Waiting for an answer",
+      "waited": "Waited {{time}}",
+      "assume": "Going on under this assumption: {{assume}}",
+      "assumed": "No answer came, so the result assumes: {{assume}}",
+      "placeholder": "It reads your answer before its next step",
+      "placeholderLate": "It has finished, so your answer goes to the main agent as a message",
+      "send": "Send answer",
+      "failed": "Not sent. Try again.",
+      "already": "Already answered: {{answer}}",
+      "lateMessage": "On “{{question}}”, my answer is: {{answer}}. The result so far assumes: {{assume}}. Correct it if that differs.",
+      "correction": "A figure was corrected",
+      "dispute": "Two sources disagree",
+      "wrong": "Was",
+      "right": "Now",
+      "toldTo": "Told: {{who}}",
+      "open": "Show the team’s exchanges",
+      "seconds": "{{count}} s",
+      "minutes": "{{count}} min",
+      "openMember": "Open {{name}}’s transcript"
     }
   },
   "context": {

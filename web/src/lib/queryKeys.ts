@@ -216,6 +216,8 @@ export const queryKeys = {
     recentAll:   () => [...queryKeys.threads.all, 'recent'],
     recent:      (limit: number) => [...queryKeys.threads.recentAll(), limit],
     status:      (threadId: string) => [...queryKeys.threads.all, 'status', threadId],
+    // What the thread's agents asked and told each other.
+    team:        (threadId: string) => [...queryKeys.threads.all, 'team', threadId],
     // The search across every thread (the command palette). Under the prefix,
     // so a rename, archive or delete rereads the results already on screen.
     searchAll:   () => [...queryKeys.threads.all, 'search'],

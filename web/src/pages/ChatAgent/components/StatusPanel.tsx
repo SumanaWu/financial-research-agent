@@ -6,6 +6,8 @@ import { mediumTime } from '@/lib/format';
 import PulseDot from '@/components/ui/pulse-dot';
 import type { MarketWatchState } from '../hooks/utils/streamEventHandlers';
 import { useThreadWakeups } from '../hooks/useWakeups';
+import { useTeamTimeline } from '../hooks/useTeamTimeline';
+import { TeamTimelineList } from './TeamTimeline';
 import { WakeupListRows } from './wakeups/WakeupList';
 import { isPending } from './wakeupLabels';
 
@@ -88,6 +90,7 @@ export default function StatusPanel({ marketWatch, threadId = null, active = tru
   const { t } = useTranslation();
   const locale = useLocale();
   const wakeups = useThreadWakeups(threadId, active);
+  const team = useTeamTimeline(threadId, { active });
   const symbols = marketWatch?.symbols ?? [];
   const items = wakeups?.items ?? [];
   const content = marketWatch?.content;
@@ -143,6 +146,11 @@ export default function StatusPanel({ marketWatch, threadId = null, active = tru
               )}
             </>
           )}
+        </StatusSection>
+      )}
+      {team && team.items.length > 0 && (
+        <StatusSection title={t('chat.team.title')} live={false}>
+          <TeamTimelineList items={team.items} />
         </StatusSection>
       )}
       {wakeups && (

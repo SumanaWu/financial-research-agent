@@ -3339,6 +3339,34 @@
         "needs_bigger_computer_plan": "Claude Code 只在中型及以上规格的云端计算机上运行，而此工作区所在的计算机规格更小。请更改它的规格或升级 FinWorkbench 套餐，或在设置的“模型接入”中改为在你自己的电脑上运行 Claude Code。",
         "needs_bigger_computer_plan_home": "Claude Code 只在中型及以上规格的云端计算机上运行，而 Home 所在的计算机规格更小。请更改它的规格或升级 FinWorkbench 套餐，或在设置的“模型接入”中改为在你自己的电脑上运行 Claude Code。"
       }
+    },
+    "team": {
+      "title": "团队协作",
+      "summary_other": "{{count}} 条往来",
+      "asks": "{{from}} 问 {{to}}",
+      "asksYou": "问你",
+      "main": "主 Agent",
+      "you": "你",
+      "teammate": "队友",
+      "waiting": "等待答复",
+      "waited": "等了 {{time}}",
+      "assume": "先按这个假设继续：{{assume}}",
+      "assumed": "没有收到答复，结果按这个假设：{{assume}}",
+      "placeholder": "回答后，它会在下一步读到",
+      "placeholderLate": "它已经做完了，回答会作为新消息发给主 Agent",
+      "send": "发送答复",
+      "failed": "没有送出，请再试一次",
+      "already": "已经有人回答了：{{answer}}",
+      "lateMessage": "关于“{{question}}”，我的答复是：{{answer}}。之前的结果假设的是：{{assume}}。如果不一样，请更正。",
+      "correction": "更正了一个数字",
+      "dispute": "两个来源不一致",
+      "wrong": "原来",
+      "right": "现在",
+      "toldTo": "已告诉：{{who}}",
+      "open": "展开协作记录",
+      "seconds": "{{count}} 秒",
+      "minutes": "{{count}} 分钟",
+      "openMember": "打开 {{name}} 的记录"
     }
   },
   "context": {
