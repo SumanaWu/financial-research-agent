@@ -42,6 +42,7 @@ from src.server.services.automation_settlement import (
 from src.server.database.runs.hook_jobs import AUTOMATION_HANDOFF_HOOK, automation_handoff_job
 from src.server.services.runs import restart_drain
 from src.server.services.runs.admission import BUSY_STATES
+from src.server.services.sim_account.spend import MARK
 from src.server.services.thread_lifecycle_feed import publish_automation_wait
 from src.server.services.turn_runtime import TurnRoute, turn_route
 from src.server.services.webhook_client import WebhookClient
@@ -491,7 +492,8 @@ class AutomationExecutor:
                         "type": "automation",
                         "id": str(automation["automation_id"]),
                         "name": name,
-                    }
+                    },
+                    **({MARK: True} if (automation.get("metadata") or {}).get(MARK) else {}),
                 },
             )
         except Exception as e:
@@ -832,6 +834,8 @@ class AutomationExecutor:
                 "automation_execution_id": execution_id,
                 "automation_id": str(automation["automation_id"]),
             }
+            if (automation.get("metadata") or {}).get(MARK):
+                run_metadata[MARK] = True
             if name := (automation.get("name") or "").strip():
                 # What the run's start and settle notices call it
                 # (``services/notices``).

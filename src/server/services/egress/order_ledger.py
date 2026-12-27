@@ -234,6 +234,9 @@ class OrderAttemptLedger:
                 f"(it is {found.get('status')}); a retry needs a new order",
                 receipt_from_attempt(attempt_row_to_response(found)),
             )
+        if row.get("vendor") == "simulated":
+            # Nothing leaves the host: the tool reads which attempt it runs for.
+            return ExecutionGrant(token=str(row["attempt_id"]))
         try:
             token = mint_execution_token(
                 EGRESS_RELAY_SECRET or "",

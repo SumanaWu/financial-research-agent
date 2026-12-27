@@ -20,6 +20,7 @@ from src.config.models import (
     McpDescriptionsConfig,
     NewsPollConfig,
     OrderReconcileConfig,
+    SimAccountConfig,
     ThreadSearchConfig,
     WorkflowOrchestrationConfig,
 )
@@ -217,6 +218,11 @@ def get_mcp_descriptions_config() -> McpDescriptionsConfig:
 def get_order_reconcile_config() -> OrderReconcileConfig:
     """Order reconciliation sweep config (enabled / cadence / windows / batch)."""
     return get_infrastructure_config().order_reconcile
+
+
+def get_sim_account_config() -> SimAccountConfig:
+    """What a new simulated account starts with, its fees and its schedule."""
+    return get_infrastructure_config().sim_account
 
 
 def get_thread_search_config() -> ThreadSearchConfig:

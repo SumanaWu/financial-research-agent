@@ -28,6 +28,7 @@ from src.config.settings import AUTH_SERVICE_URL
 from src.llms.pricing_utils import chunk_multiplier
 from src.server.database.runs import credit_ledger
 from src.server.dependencies import usage_limits
+from src.server.services.sim_account.spend import SimBudgetPort
 
 logger = logging.getLogger(__name__)
 
@@ -400,6 +401,7 @@ def build_run_credit_gate(
     tool_tracker: Any,
     model_name: Optional[str] = None,
     is_byok: bool = False,
+    sim_account: bool = False,
 ) -> Optional[CreditGateState]:
     """The main lane's gate state, or None when platform gating is inactive.
 
@@ -412,14 +414,20 @@ def build_run_credit_gate(
     No gate without a principal: a heartbeat onto a ``user_id IS NULL`` row
     would spend against an aggregate that can never see it.
     """
-    if not user_id or not usage_limits.platform_gating_active():
+    if user_id and sim_account:
+        # A run the simulated account's schedule started: the account's own
+        # daily limit, on any deployment.
+        port: Any = SimBudgetPort(user_id)
+    elif user_id and usage_limits.platform_gating_active():
+        port = _port
+    else:
         return None
     return CreditGateState(
         run_ref=run_id,
         kind="run",
-        port=_port,
+        port=port,
         lease=CreditLease(
-            user_id=user_id, run_ref=run_id, port=_port, is_byok=is_byok
+            user_id=user_id, run_ref=run_id, port=port, is_byok=is_byok
         ),
         tracker=token_callback,
         tool_tracker=tool_tracker,

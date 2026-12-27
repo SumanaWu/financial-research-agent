@@ -260,6 +260,7 @@ def adapter_for(vendor: str) -> OrderAdapter | None:
     from src.server.services.brokerage_orders.ibkr import IbkrOrderAdapter
     from src.server.services.brokerage_orders.moomoo import MoomooOrderAdapter
     from src.server.services.brokerage_orders.robinhood import RobinhoodOrderAdapter
+    from src.server.services.brokerage_orders.simulated import SimulatedOrderAdapter
     from src.server.services.brokerage_orders.webull import WebullOrderAdapter
 
     match (vendor or "").strip().casefold():
@@ -271,6 +272,8 @@ def adapter_for(vendor: str) -> OrderAdapter | None:
             return IbkrOrderAdapter()
         case "webull":
             return WebullOrderAdapter()
+        case "simulated":
+            return SimulatedOrderAdapter()
         case _:
             return None
 

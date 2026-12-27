@@ -109,6 +109,7 @@ from src.server.contracts.turn_kinds import UNWATCHED_RUN_META, announced
 from src.server.services import automation_delivery, automation_settlement
 from src.server.services.credit_gate_port import build_run_credit_gate
 from src.server.services.metered_charges import charge_owed
+from src.server.services.sim_account.spend import is_own_run
 from src.server.services.report_back.handoff import carry
 from src.server.services.report_back.handoff.keys import ORIGIN_THREAD_META
 from src.server.services.runs.admission import (
@@ -791,6 +792,7 @@ async def astream_ptc_workflow(
             tool_tracker,
             effective_model,
             is_byok=own_key,
+            sim_account=await is_own_run(run_metadata, thread_id if from_server else None),
         )
 
         _mark_phase("db_setup")

@@ -267,7 +267,8 @@ async def list_automations(
     Returns:
         Tuple of (list of automation dicts, total count).
     """
-    where_parts = ["user_id = %s"]
+    # The simulated account's own runs are looked after on its page.
+    where_parts = ["user_id = %s", "NOT COALESCE(metadata ? 'sim_account', FALSE)"]
     params: list = [user_id]
 
     if status:
@@ -309,7 +310,7 @@ async def list_all_automations(user_id: str, *, conn=None) -> List[Dict[str, Any
                 SELECT {AUTOMATION_COLUMNS}, le.last_execution, {_OWNS_THREAD}
                 FROM automations
                 {_last_execution_join("automations")}
-                WHERE user_id = %s
+                WHERE user_id = %s AND NOT COALESCE(metadata ? 'sim_account', FALSE)
                 ORDER BY file_name
             """, (user_id,))
             return [dict(row) for row in await cur.fetchall()]

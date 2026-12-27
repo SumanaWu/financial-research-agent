@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from collections.abc import Sequence
 from functools import partial
 from typing import Any, Protocol, runtime_checkable
 
@@ -292,6 +293,7 @@ async def build_ptc_graph_with_session(
     workflow_launch: dict[str, Any] | None = None,
     direct_mcp: Any | None = None,
     order_ledger: Any | None = None,
+    account_tools: Sequence[Any] = (),
     turn_context: TurnContext | None = None,
     project: ProjectContext | None = None,
     tool_view: Any | None = None,
@@ -428,6 +430,7 @@ async def build_ptc_graph_with_session(
         tool_summary=tool_summary,
         direct_mcp=direct_mcp,
         order_ledger=order_ledger,
+        account_tools=account_tools,
         turn_context=turn_context,
         project=project,
         role=role,

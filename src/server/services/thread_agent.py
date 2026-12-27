@@ -104,6 +104,8 @@ class AgentInputs:
     user_profile: dict[str, Any] | None
     #: The directly bound tools, unopened: a run opens them (``drive``).
     direct_mcp: DirectMCPBinding
+    #: The simulated account's tools, () for a user without one.
+    account_tools: tuple[Any, ...]
     #: The computer the session runs on, where a Claude Code turn's CLI may.
     computer_id: str | None
 
@@ -125,6 +127,7 @@ class AgentInputs:
         from dataclasses import replace
 
         from src.server.services.egress.direct_tools import direct_tools_for_turn
+        from src.server.services.sim_account import account_tools
         from src.server.services.trading_rule import with_trading_rule
         from src.server.services.workspace_layout import resolve_project_context
         from src.server.services.workspace_manager import WorkspaceManager
@@ -148,6 +151,7 @@ class AgentInputs:
             direct_mcp=await direct_tools_for_turn(
                 session, user_id=user_id, workspace_id=workspace_id, view=tool_view
             ),
+            account_tools=await account_tools(user_id),
             computer_id=session.computer_id,
         )
 
@@ -163,6 +167,7 @@ class AgentInputs:
             "store": setup.store,
             "on_signed_url": partial(cache_tool_preview, workspace_id=self.workspace_id),
             "direct_mcp": self.direct_mcp,
+            "account_tools": self.account_tools,
             "project": self.project,
             "tool_view": self.tool_view,
             "role": self.role,

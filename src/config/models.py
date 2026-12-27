@@ -347,6 +347,26 @@ class FeatureFlagOverride(BaseModel):
     )
 
 
+class SimAccountConfig(BaseModel):
+    """The simulated account: what a new one starts with. Its owner changes
+    the limits on the account page; the fees and the schedule are the
+    deployment's."""
+
+    opening_cash: float = Field(default=100_000, gt=0, description="USD a new account starts with")
+    max_position: float = Field(default=0.10, gt=0, le=1, description="Largest share of the account in one holding")
+    max_sector: float = Field(default=0.30, gt=0, le=1, description="Largest share in one sector")
+    min_cash: float = Field(default=0.05, ge=0, lt=1, description="Least share kept in cash")
+    max_orders_a_day: int = Field(default=5, ge=1, le=50, description="Orders placed per New York day")
+    max_drawdown: float = Field(default=0.15, gt=0, le=1, description="Fall from the high past which it may only sell")
+    daily_cny: float = Field(default=50, ge=0, description="Most its own scheduled runs may cost per New York day, in yuan")
+    usd_cny: float = Field(default=7.3, gt=0, description="Yuan per dollar when FRED gives no rate; on the high side, so the limit is never passed")
+    event_move: float = Field(default=0.05, gt=0, description="A holding's move beyond the benchmark's that calls for a look")
+    max_events_a_day: int = Field(default=3, ge=0, description="Looks at events per day")
+    sec_per_million: float = Field(default=20.60, ge=0)
+    finra_per_share: float = Field(default=0.000195, ge=0)
+    finra_max: float = Field(default=9.79, ge=0)
+
+
 class MarketWatchConfig(BaseModel):
     """Market watch tuning (the on/off flag lives in the features registry)."""
 
@@ -627,5 +647,6 @@ class InfrastructureConfig(BaseModel):
     order_reconcile: OrderReconcileConfig = Field(
         default_factory=OrderReconcileConfig
     )
+    sim_account: SimAccountConfig = Field(default_factory=SimAccountConfig)
     # Conversation search index sweep
     thread_search: ThreadSearchConfig = Field(default_factory=ThreadSearchConfig)

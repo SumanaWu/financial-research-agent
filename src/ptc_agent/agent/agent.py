@@ -8,7 +8,7 @@ This module creates a PTC agent that:
 - Supports sub-agent delegation for specialized tasks
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from functools import partial
@@ -308,6 +308,7 @@ class PTCAgent:
         workflow_catalog: Any | None = None,
         direct_mcp: DirectToolSet | None = None,
         order_ledger: OrderLedger | None = None,
+        account_tools: Sequence[Any] = (),
         turn_context: TurnContext | None = None,
         project: ProjectContext | None = None,
         role: AgentRole = "analyst",
@@ -774,8 +775,9 @@ class PTCAgent:
             shared_tools = research_tools(shared_tools)
             finance_tools = []
             direct_mcp = None
+            account_tools = ()
         direct_tools = list(direct_mcp.tools) if direct_mcp is not None else []
-        main_only_middleware.extend(direct_tool_middleware(direct_mcp, order_ledger))
+        main_only_middleware.extend(direct_tool_middleware(direct_mcp, order_ledger, account_tools))
 
         # One board per thread, shared by the main agent, its subagents and
         # every workflow run; the desk routes questions between subagents.
@@ -1421,6 +1423,7 @@ class PTCAgent:
             tools = [*tools, *CHIEF_OF_STAFF_TOOLS]
         if direct_tools:
             tools = [*tools, *direct_tools]
+        tools = [*tools, *account_tools]
 
         if research_only:
             tools = research_tools(tools)

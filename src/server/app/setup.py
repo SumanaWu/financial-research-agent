@@ -764,6 +764,14 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning(f"Failed to start FilingWatch: {e}")
 
+    # Start SimAccountClock (fills, daily closes and scheduled looks of simulated accounts)
+    try:
+        from src.server.services.sim_account.autopilot import SimAccountClock
+
+        await SimAccountClock.get_instance().start()
+    except Exception as e:
+        logger.warning(f"Failed to start SimAccountClock: {e}")
+
     # Start NewsRefreshService (delta-poll global news feeds keep-warm)
     try:
         from src.server.services.news_refresh_service import NewsRefreshService
@@ -974,6 +982,14 @@ async def lifespan(app: FastAPI):
         await FilingWatch.get_instance().stop()
     except Exception as e:
         logger.warning(f"Error shutting down FilingWatch: {e}")
+
+    # 0.1c. Shutdown SimAccountClock
+    try:
+        from src.server.services.sim_account.autopilot import SimAccountClock
+
+        await SimAccountClock.get_instance().stop()
+    except Exception as e:
+        logger.warning(f"Error shutting down SimAccountClock: {e}")
 
     # 0.2. Shutdown NewsRefreshService
     try:
@@ -1548,6 +1564,7 @@ from src.server.app.automations import router as automations_router
 from src.server.app.insights import router as insights_router
 from src.server.app.oauth import OAuthRefusal, router as oauth_router
 from src.server.app.orders import router as orders_router
+from src.server.app.sim_account import router as sim_account_router
 from src.server.app.public import router as public_router
 from src.server.app.share_links import (
     owner_router as share_link_owner_router,
@@ -1653,6 +1670,7 @@ app.include_router(news_router)  # /api/v1/news - News feed (general + ticker-fi
 app.include_router(
     calendar_router
 )  # /api/v1/calendar/* - Economic & earnings calendars
+app.include_router(sim_account_router)  # /api/v1/sim-account - the simulated stock account
 app.include_router(open_data_router)  # /api/v1/open-data/* - public data for agents' code
 app.include_router(sec_proxy_router)  # /api/v1/sec-proxy/* - SEC EDGAR document proxy
 app.include_router(

@@ -362,7 +362,8 @@ async def list_stale_attempts(
                     SELECT attempt_id FROM order_attempts
                      -- COALESCE, because a row that recorded no action at all
                      -- is not one of those and is still the sweep's to settle.
-                     WHERE COALESCE(action, '') <> ALL(%s)
+                     -- The simulated account's own matcher settles its orders.
+                     WHERE COALESCE(action, '') <> ALL(%s) AND vendor <> 'simulated'
                        AND (
                              (
                                (

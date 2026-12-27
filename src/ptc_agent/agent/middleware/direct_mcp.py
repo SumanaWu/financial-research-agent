@@ -15,7 +15,7 @@ alone.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any, Protocol
 
 from langchain.agents.middleware import AgentMiddleware
@@ -203,7 +203,7 @@ class DirectMcpPolicyMiddleware(AgentMiddleware):
 
 
 def direct_tool_middleware(
-    toolset: DirectToolSet | None, ledger: Any | None
+    toolset: DirectToolSet | None, ledger: Any | None, own: Sequence[BaseTool] = ()
 ) -> list[AgentMiddleware]:
     """The middleware a turn's directly bound tools need, outermost first.
 
@@ -213,15 +213,21 @@ def direct_tool_middleware(
     still decides before any vendor is reached, because the inner wrapper runs
     before the tool does. Without a ledger no order runs at all, since the
     binder pins every order tool to this path.
+
+    ``own`` are the host's own tools among which some place orders, the
+    simulated account's: the order gate holds for them too, and consent is
+    not asked, since there is no brokerage connection behind them.
     """
     # Local: ``order_governance`` imports this module for the result stamp.
     from ptc_agent.agent.middleware.order_governance import OrderGovernanceMiddleware
 
     tools = list(toolset.tools) if toolset is not None else []
-    if not tools:
+    if not tools and not own:
         return []
     stack: list[AgentMiddleware] = []
     if ledger is not None:
-        stack.append(OrderGovernanceMiddleware(ledger, tools))
+        stack.append(OrderGovernanceMiddleware(ledger, [*tools, *own]))
+    if not tools:
+        return stack
     stack.append(DirectMcpPolicyMiddleware(toolset))
     return stack

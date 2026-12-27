@@ -263,6 +263,25 @@ order_reconcile:
   batch_limit: 50                 # Attempts examined per pass
   match_window_seconds: 900       # How long after the attempt a listed order may be placed
 
+# The simulated stock account (real quotes, no real orders). A new account
+# starts with these limits, and its owner changes them on the account page.
+sim_account:
+  opening_cash: 100000      # USD
+  max_position: 0.10        # Largest share in one holding
+  max_sector: 0.30          # Largest share in one sector
+  min_cash: 0.05            # Least share kept in cash
+  max_orders_a_day: 5
+  max_drawdown: 0.15        # Past this fall from its high the account may only sell
+  daily_cny: 50             # Most its own scheduled runs may cost per New York day; runs you start are not counted
+  usd_cny: 7.3              # Used only when FRED gives no rate
+  event_move: 0.05          # A holding's move beyond SPY's that calls for a look during the session
+  max_events_a_day: 3
+  # What regulators take on a sale: SEC section 31 (sec.gov/files/rules/other/2026/34-104909.pdf)
+  # and FINRA's trading activity fee (SR-FINRA-2024-019, the 2026 rate).
+  sec_per_million: 20.60
+  finra_per_share: 0.000195
+  finra_max: 9.79
+
 # Conversation search: each turn is indexed as it settles; this sweep finds the
 # recent turns that missed it, and a process's first pass backfills the ones
 # from before search existed. One worker sweeps at a time. Off, turns are
