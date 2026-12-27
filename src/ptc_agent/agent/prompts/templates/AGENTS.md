@@ -1,20 +1,11 @@
 <!-- Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md. -->
-# Prompt templates
+# 提示词模板
 
-Jinja2 sources for the PTC and subagent system prompts. Rendered by
-`PromptLoader` (`../loader.py`); defaults live in `../config/prompts.yaml`.
-The PTC prompt renders per role: the analyst's is the base prompt, and the
-Chief of Staff's adds `components/chief_of_staff.md.j2` as a `<role>` section,
-so a change there never touches a workspace's prompt or its cached prefix.
-`workspace_context`, `workspace_paths`, `task_workflow` and `memory` also read
-`role`: Home's `agent.md` is the Chief of Staff's notebook of what the user is
-focused on and where that work lives, laid out in `<role>`, not a workspace's
-index of its own work, and Home's workspace memory is how the user wants it to
-work. A shared section that describes the analyst's
-`agent.md` argues with `<role>`, and the model then keeps both layouts. Subagents
-render these sections without `role`, so they read the analyst's wording.
+主 Agent 和子 Agent 系统提示的 Jinja2 源文件，由 `PromptLoader`（`../loader.py`）渲染，默认值在 `../config/prompts.yaml`。
 
-Preview any surface as it renders at runtime:
+主 Agent 的提示按角色渲染：分析师用基础提示；Chief of Staff 另加 `components/chief_of_staff.md.j2`，作为 `<role>` 一节，所以改它不会影响工作区的提示和缓存前缀。`workspace_context`、`workspace_paths`、`task_workflow`、`memory` 也读取 `role`：Home 的 `agent.md` 是 Chief of Staff 的笔记本，记录用户关注什么、相关工作在哪里（布局写在 `<role>` 里），不是某个工作区的索引；Home 的工作区记忆记录用户希望它怎样工作。共用段落如果描述了分析师的 `agent.md`，就会和 `<role>` 冲突，模型会把两种布局都留下。子 Agent 渲染这些段落时没有 `role`，读到的是分析师的措辞。
+
+预览运行时实际渲染的样子：
 
 ```bash
 uv run python scripts/utils/render_prompt.py --crawl --count-tokens
@@ -22,49 +13,32 @@ uv run python scripts/utils/render_prompt.py --subagent equity-analyst
 uv run python scripts/utils/render_prompt.py --role chief_of_staff
 ```
 
-## Two guidance levels: lean and detailed
+## 两档指导：lean 和 detailed
 
-The service is model-agnostic — the same prompt has to serve frontier models
-and small self-hosted ones. Frontier models regress when given procedural
-scaffolding they already fold in; a 20b model falls apart without it. So every
-template renders at one of two levels, resolved per request (see
-`../guidance.py`):
+同一份提示要同时服务前沿模型和小型自部署模型。前沿模型拿到它早已掌握的步骤说明反而变差，20b 的模型没有这些说明就会散架。所以每个模板按两档之一渲染，每次请求时确定（见 `../guidance.py`）：
 
 ```
-user model_preference.prompt_guidance → config.yaml prompt.guidance → models.json prompt_guidance → detailed
+用户 model_preference.prompt_guidance → config.yaml prompt.guidance → models.json prompt_guidance → detailed
 ```
 
-`detailed` is the fail-safe default: an unannotated or unknown model gets more
-scaffolding, never less.
+`detailed` 是安全默认：没标注或不认识的模型只会得到更多指导，不会更少。
 
-### You never write the lean version
+### 不要另写一份 lean
 
-There is one template body. **Lean is what remains when the coaching is
-stripped** — it is not a second text to keep in sync. The split is:
+模板只有一份正文。**lean 就是去掉教学内容之后剩下的部分**，不是需要同步的第二份文本：
 
-| | Goes where | Examples |
+| | 放在哪里 | 例子 |
 |---|---|---|
-| **Facts** the model cannot infer | Unconditional | Workspace paths, the `([domain](url))` citation format, that MCP tools exist only as Python imports from `tools.<server_name>`, memory tiers and the 200-line truncation |
-| **Coaching** the model may already know | Inside a guidance fence | Worked examples, numbered procedures, rules of thumb, anti-patterns that only restate the rule above them |
+| 模型无法推断的**事实** | 无条件输出 | 工作区路径、`([domain](url))` 引用格式、MCP 工具只能以 `tools.<server_name>` 的 Python 导入形式使用、记忆层级和 200 行截断 |
+| 模型可能已经会的**教学** | 放进指导围栏 | 完整示例、编号步骤、经验法则、只是复述上一条规则的反例 |
 
-A frontier model needs the facts exactly as much as a small one does. Only the
-coaching varies. Anti-patterns split on the same test: the `NEVER use these
-path patterns` list in `workspace_paths.md.j2` names paths this sandbox does
-not have, so it stays unconditional; a "don't do X" that only inverts the
-rule above it is coaching.
+前沿模型和小模型同样需要事实，只有教学因档位而变。反例也按同一标准区分：`workspace_paths.md.j2` 里“NEVER use these path patterns”列的是这个沙箱里不存在的路径，属于事实，无条件输出；只是把上一条规则反着说一遍的“不要做 X”是教学。
 
-There is a prior question, though: **a fact about one tool belongs in that
-tool's own description, not here.** The model reads both, and the tool
-description travels with the tool — a subagent that never binds the tool never
-pays for it. A parameter table, an argument's format, a per-tool constraint:
-all of that is the docstring's job. What stays in a template is what no single
-tool can know, which is how tools compose: sequencing, routing between them,
-what to do with a result once you have it.
+在此之前还有一问：**只关于某一个工具的事实，应写在那个工具自己的说明里，不写在这里。** 工具说明跟着工具走，没绑定它的子 Agent 就不用付费。参数表、参数格式、单个工具的约束都归 docstring。模板里只留单个工具不可能知道的事：工具怎么组合、先后顺序、如何选择、拿到结果后做什么。
 
-### The fence rule
+### 围栏规则
 
-**A fence wraps whole blocks — a `##` section, a worked example, a bullet
-list. It never splits a sentence or a line.**
+**围栏只包整块内容（一个 `##` 小节、一个示例、一组列表），绝不拆开一句话或一行。**
 
 ```jinja
 # Data Processing
@@ -86,162 +60,54 @@ result = some_mcp_tool(query="...")
 {% endif %}
 ```
 
-**Write the fence exactly that way.** Two details carry weight:
+**必须原样这样写**，两个细节都有作用：
 
-*Compare the level by name, don't branch on a boolean.* `formatter.py` in this
-same package calls its MCP tool-exposure mode `"detailed"` too, and a bare
-`{% if detailed %}` does not say which of the two axes it gates. Naming the
-variable at the fence does.
+- *按名字比较档位，不用布尔值分支。* 同一个包里的 `formatter.py` 也把 MCP 工具的展示模式叫 `"detailed"`，只写 `{% if detailed %}` 看不出管的是哪一个。
+- *保留 `| default("detailed")`。* 其他开关缺省为 false，因为缺失代表功能关闭；指导档位缺省为 **detailed**，因为漏传这个键时必须给更多指导。没有这个过滤器，缺键会让比较为假，悄悄变成 lean。
 
-*Keep the `| default("detailed")`.* House style here is an explicit default at
-every use site so a missing context key cannot silently decide. The other flags
-default *false* because absent means feature-off; guidance defaults **detailed**
-for the same reason that is the fail-safe level — a render path that forgot to
-inject the key must get more scaffolding, never less. Without the filter, a
-missing key resolves the comparison to false and silently goes lean.
+按名字比较的代价是：*值*拼错时整块从两档里都消失，而子集检查仍会通过。`test_prompt_guidance.py` 的 `TestFenceExpressions` 会扫描每个 `.j2` 检查这两点，因为没有别的东西能发现它。
 
-The cost of comparing by name is that a typo in the *value* is a no-op: the
-block vanishes from both tiers, and the subset invariant still passes because
-lean adds nothing. `TestFenceExpressions` in `test_prompt_guidance.py` scans
-every `.j2` for these two properties precisely because nothing else catches it.
+一个文件可以有多个围栏，示例应留在它说明的规则旁边。不允许的是句子级别的开关：文件会没法读，输出也无法预料。某个组件从头到尾都是教学时，在 `system.md.j2` 的 include 处加围栏，不要包住整个正文。
 
-Multiple fences per file are fine when the coaching genuinely belongs inline —
-an example should stay next to the rule it illustrates, because the detailed
-prompt is the product for the models that depend on it. What is not fine is
-sentence-level gating: it makes the file unreadable and the rendered output
-unpredictable.
+### 指令需要相反时
 
-When a component is coaching end to end, gate it at the include site in
-`system.md.j2` instead of fencing its whole body.
+少数情况下某一档需要的是*相反*的指令，例如委派：前沿模型要抑制，小模型要鼓励。只有这时才用 `{% else %}`。它会打破该块的子集保证，所以必须把 lean 独有的文本登记到 `tests/unit/ptc_agent/agent/prompts/test_lean_subset_invariant.py` 的 `EITHER_OR_ALLOWLIST`，并注明为什么相反。这道手续是故意设的。
 
-### When the steering inverts
-
-Rarely, a tier needs the opposite instruction rather than less of the same —
-frontier models need delegation *damped* where small models need it
-encouraged. That is the only case for `{% else %}`. It breaks the subset
-guarantee for that block, so it also requires registering the lean-only text
-in `EITHER_OR_ALLOWLIST` in
-`tests/unit/ptc_agent/agent/prompts/test_lean_subset_invariant.py`, with a note
-on why it inverts. The speed bump is deliberate.
-
-### Checking your work
+### 检查
 
 ```bash
-# What does lean drop?
+# lean 去掉了什么？
 uv run python scripts/utils/render_prompt.py --diff
 
-# Resolve the level from a real model, as runtime would
+# 像运行时一样按真实模型确定档位
 uv run python scripts/utils/render_prompt.py --model claude-opus-5-5
 ```
 
-`test_lean_subset_invariant.py` enforces the subset property across PTC and all
-five subagents. If it fails, lean is rendering text detailed never
-sees — move it outside the fence, or register it as an either/or.
+`test_lean_subset_invariant.py` 对主 Agent 和五个子 Agent 检查子集关系。失败说明 lean 输出了 detailed 里没有的文字：把它移到围栏外，或登记为二选一。
 
-## Other conventions
+## 其他约定
 
-- **`agent_preference` is echoed to the model verbatim, except for its
-  structured keys.** `components/user_profile.md.j2` prints its keys as user
-  instructions, so a renderer-consumed knob must not be stored there — it
-  would become prompt text about itself. The keys of
-  `STRUCTURED_PREFERENCES["agent_preference"]`
-  (`src/server/models/profile_vocabulary.py`) are the knobs that may:
-  `render_user_profile` hands the template each one whose value is in its
-  vocabulary as `agent_steering`, which selects the main agent's paragraphs
-  (the `output_format` ranking one ordered list of formats),
-  and prints the rest. A subagent gets none of the paragraphs, and
-  `research_depth` is worded for the role, because the Chief of Staff's
-  research is often a hand-off, so `render_user_profile` takes the `role`. A
-  value added to one of those vocabularies needs its paragraph in the template
-  too, or `tests/unit/prompts/test_agent_preference_rendering.py` fails.
-  Model-scoped settings (the guidance level among them) live in the sibling
-  `model_preference` bucket, which the template never iterates.
-- **`trading_permission` is not a preference.** The agent can write
-  `agent_preference` (its profile files, its preference tool), so a level that
-  lets orders skip approval cannot live there. It has its own table and
-  endpoint, and the turn runner adds it to the profile when a server the
-  workspace is configured with can place a live order or stage an instruction
-  as a direct tool (`src/server/services/trading_rule.py`). The rule follows
-  the user's settings, not this turn's binding: a lapsed grant, a connection
-  waiting on re-auth or order tools the turn budget dropped leave it as it
-  was, since a profile that moved with them would reach the model as a
-  `profile_changed` row saying its rule changed when the user changed nothing.
-  It is read off the same binding plans that stamp each order tool's
-  approval, never a second read, so it cannot promise an approval step the
-  turn did not wire.
-  Subagents are bound no order tools, so their copy of the profile drops it.
-  Beside it, `trading_asks_on` names the brokerages (by server) whose switch
-  still asks at a level that skips approval, so the rule does not tell the
-  model those orders go straight out.
-- **The static prompt excludes every per-request value.** The clock, the user's
-  identity, the surface this turn is running on, and anything that changes
-  between turns are rendered from `templates/envelope/` and appended after the
-  cache breakpoint. Putting one of them in a system template silently breaks
-  prompt caching. What stays static is only the rules that hold on every turn:
-  `components/time_rules.md.j2` frames what runtime context is, who it is from
-  and how to resolve a time frame against the stamp. The rules that depend on
-  the turn ride with it: `envelope/surface_rules.md.j2` states what the surface
-  in hand accepts, inside the turn row, and only when those rules are not the
-  last ones the model can still see. It holds a line only for the surfaces
-  finworkbench renders itself (`web`, `market_view`); any other surface sends its
-  own text on the request (`ChatRequest.surface_rules`) and the template renders
-  that verbatim in place of a built-in line.
-
-- **A static prompt change reaches a running thread at its next rebuild, not
-  at the deploy.** A Claude thread keeps sending the static prompt its thinking
-  was produced under until a summary that keeps no turns lets it take the
-  current one (`runtime_context/frozen_prompt.py`), so most edits reach it at
-  its next compaction. When the old text is unsafe or contradicts the deployed
-  code (a safety or trading rule, a tool or path that no longer exists), raise
-  `prompt_version` in `../config/prompts.yaml` by one and set
-  `rebuild_before` to the new value: every thread pinned below it rebuilds at
-  its next turn start, whatever its size, at one summary each. Leave both
-  alone for any other change. A build whose `prompt_version` is below a
-  thread's pin, a rollback, never forces that rebuild.
+- **`agent_preference` 会原样念给模型听，结构化键除外。** `components/user_profile.md.j2` 把它的键当作用户指令打印，所以由渲染器消费的开关不能存在那里，否则会变成描述自己的提示词。允许的例外是 `STRUCTURED_PREFERENCES["agent_preference"]`（`src/server/models/profile_vocabulary.py`）里的键：值在词表内时，`render_user_profile` 以 `agent_steering` 传给模板，选出主 Agent 的对应段落（`output_format` 排的是一份有序格式列表），其余照常打印。子 Agent 不会得到这些段落；`research_depth` 的措辞按角色区分，因为 Chief of Staff 的研究往往是交办，所以 `render_user_profile` 需要传 `role`。词表里新增一个值，模板里也要有对应段落，否则 `tests/unit/prompts/test_agent_preference_rendering.py` 失败。与模型相关的设置（包括指导档位）放在并列的 `model_preference` 里，模板从不遍历它。
+- **`trading_permission` 不是偏好。** `agent_preference` 是 Agent 自己能写的（档案文件、偏好工具），所以能让下单跳过审批的级别不能放在那里。它有自己的表和接口；当工作区配置的某个服务器能以直连工具下真实订单或暂存指令时，由回合执行器把它加进档案（`src/server/services/trading_rule.py`）。
+  - 这条规则跟随用户设置，不跟随本轮的绑定情况：授权过期、连接等待重新登录、订单工具因预算被去掉，都不改变它；否则模型会收到 `profile_changed`，以为用户改了规则。
+  - 它和每个订单工具的审批标记读自同一份绑定计划，绝不另读一次，所以不会承诺一个本轮没有接上的审批步骤。
+  - 子 Agent 没有订单工具，它们的档案里去掉这一项。
+  - 旁边的 `trading_asks_on` 按服务器列出在免审批级别下仍会询问的券商，避免告诉模型这些订单会直接发出。
+- **静态提示里不能有任何随请求变化的值。** 时钟、用户身份、本轮所在界面以及轮次间会变的内容，都从 `templates/envelope/` 渲染，追加在缓存断点之后。把其中任何一个放进系统模板，都会悄悄破坏提示缓存。静态部分只留每轮都成立的规则：`components/time_rules.md.j2` 说明运行时上下文是什么、来自谁、如何按时间戳理解时间范围。随本轮变化的规则跟着本轮走：`envelope/surface_rules.md.j2` 说明当前界面接受什么，放在回合行里，且只在模型还能看到的最后一份规则不是它时才输出。它只为 finworkbench 自己渲染的界面（`web`、`market_view`）写内置说明；其他界面在请求里自带文本（`ChatRequest.surface_rules`），模板原样输出。
+- **改静态提示，正在进行的线程要到下次重建才生效，不是部署时。** Claude 线程会一直发送产生其思考内容时的那份静态提示，直到一次不保留任何轮次的摘要让它换成新的（`runtime_context/frozen_prompt.py`），所以多数修改在下次压缩时生效。如果旧文本不安全或与已部署的代码矛盾（安全或交易规则、已不存在的工具或路径），把 `../config/prompts.yaml` 的 `prompt_version` 加一，并把 `rebuild_before` 设为新值：低于它的线程会在下一轮开始时重建，每个线程花费一次摘要。其他改动不要动这两个值。回滚（构建的 `prompt_version` 低于线程记录的版本）不会触发强制重建。
 
 ## `templates/envelope/`
 
-Fragments of the runtime context, rendered by `middleware/runtime_context/`
-rather than included from a system template. Three lifetimes share the
-directory:
+运行时上下文的片段，由 `middleware/runtime_context/` 渲染，不从系统模板引入。目录里有三种生命周期：
 
-- **Tail fragments** (`header`, `updates`) re-render per model call, after the
-  last breakpoint, so their cost is a few hundred tokens rather than the whole
-  history. They emit bare markdown lines: the envelope supplies the
-  `<system-reminder>` wrapper, so a fragment that adds one nests it.
-- **Baseline fragments** (`baseline_files`, `baseline_agentmd`,
-  `baseline_memory`, `baseline_identity`, and the harness blocks
-  `baseline_mcp_servers`, `baseline_skills` and the Chief of Staff's
-  `baseline_activity`) land *inside* the cached per-thread
-  prefix, so they must be byte-identical for equal inputs: no timestamps, no
-  dict iteration, and no guidance fence. A guidance flip must not move them,
-  because the model can change mid-thread.
-- **Row fragments** (`turn`, `surface_rules`, `update_row`) are rendered once,
-  at the turn boundary, and persisted as messages in history. `turn` is the
-  stamp the turn opened with, `surface_rules` is the paragraph it carries about
-  what this turn's reply has to be shaped like (finworkbench's own line for `web`
-  and `market_view`, otherwise the client's `surface_rules` text rendered as
-  sent), and `update_row` is one thing that moved underneath the baseline.
-  They are read for the rest of the thread and cannot be re-rendered, so
-  nothing in them may be relative to now and none of them takes a guidance
-  fence: the model that reads one back may not be the one it was written for.
-  `turn` states an absolute stamp rather than an age or a countdown;
-  `update_row` states none at all and leans on where it sits, directly after
-  the anchor that already gives the turn its time. A change row also carries
-  the paragraph explaining what a change row is, because nothing in the system
-  prefix does.
-  Like a tail fragment they emit bare markdown, because which wrapper they get
-  (a `<system-reminder>` block or an operator-role message) is decided per call
-  by `runtime_context/carrier.py`.
+- **尾部片段**（`header`、`updates`）：每次模型调用重新渲染，放在最后一个断点之后，成本只有几百 token。输出裸 markdown 行；`<system-reminder>` 外壳由信封提供，片段自己再加就会嵌套。
+- **基线片段**（`baseline_files`、`baseline_agentmd`、`baseline_memory`、`baseline_identity`，以及 `baseline_mcp_servers`、`baseline_skills` 和 Chief of Staff 的 `baseline_activity`）：位于按线程缓存的前缀*之内*，相同输入必须逐字节相同。不能有时间戳、不能遍历字典、不能用指导围栏，因为模型可能在线程中途更换，档位变化不能改动它们。
+- **行片段**（`turn`、`surface_rules`、`update_row`）：在回合边界渲染一次，作为消息存进历史。`turn` 是本轮开始时的时间戳；`surface_rules` 说明本轮回复应该是什么形式；`update_row` 是基线之下发生变化的一件事。
+  - 它们之后会一直被读到且不能重新渲染，所以不能写相对“现在”的内容，也不能用指导围栏：读它的模型未必是当初的那个。
+  - `turn` 写绝对时间，不写已过多久或倒计时；`update_row` 不写时间，靠紧跟在带时间的锚点之后来定位。
+  - 变化行还要带一段说明“变化行是什么”，因为系统前缀里没有。
+  - 和尾部片段一样输出裸 markdown：用 `<system-reminder>` 还是 operator 角色消息，由 `runtime_context/carrier.py` 每次调用时决定。
 
-Guidance splits here the same way it does in a component, with one extra rule:
-**lean carries state, detailed carries state plus steering.** A lean fragment is
-facts and values only, on the assumption a frontier model knows what to do with
-a clock. Provenance and trust labels are not steering and render at both levels.
+指导档位在这里的划分和组件一样，外加一条：**lean 给状态，detailed 给状态加引导。** lean 片段只有事实和数值。来源和可信度标签不是引导，两档都输出。
 
-Every line is guarded on its own value. Jinja resolves an unknown name to the
-empty string, so an unwired kwarg would otherwise render a headed blank
-(`**Now:** `) that reads as authoritative and says nothing; an empty section is
-caught by eye on the first render, a blank stamp is not caught at all. The kwarg
-each fragment expects is recorded under `envelope:` in `../config/prompts.yaml`
-and pinned by `tests/unit/ptc_agent/agent/prompts/test_runtime_context_templates.py`.
+每一行都要以自己的值为条件。Jinja 把未知名字当作空串，没接上的参数会渲染出 `**Now:** ` 这样看似权威、实则空白的一行。空的小节第一次渲染就能看出来，空白的时间戳看不出来。每个片段需要的参数登记在 `../config/prompts.yaml` 的 `envelope:` 下，由 `tests/unit/ptc_agent/agent/prompts/test_runtime_context_templates.py` 锁定。

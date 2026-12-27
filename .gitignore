@@ -92,7 +92,6 @@ tmp/
 temp/
 *.tmp
 
-CLAUDE.md
 .cluade/
 WARP.md
 
@@ -105,6 +104,8 @@ docs/videos/
 .superpowers/
 .gstack/
 TODO.md
+# Plans stay local; what they settle goes into the docs (AGENTS.md)
+PLAN*.md
 
 # Per-developer skills (canonical) and Claude Code's symlinked mirror — both local-only.
 # No trailing slash: in worktrees these are symlinks, which a dir-only pattern misses.

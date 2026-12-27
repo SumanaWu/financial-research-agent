@@ -1,10 +1,5 @@
-# Tools
+# 平台工具
 
-Platform tools bound to the PTC agent: code execution, shell, filesystem, widgets,
-sandbox previews.
+绑定到 Agent 的平台工具：代码执行、Shell、文件系统、组件、沙箱预览等。
 
-Their docstrings are prompt surface, governed by **`src/tools/AGENTS.md`** (the
-contract for every agent-facing tool docstring in the repo). This pointer exists
-because these tools were the population that drifted: the rule used to live only as
-an out-of-scope clause inside the MCP contract, which named `src/tools/market_data/`
-and nothing here.
+它们的 docstring 就是给模型看的提示词，写法一律遵守 **`src/tools/AGENTS.md`**（全仓库所有面向 Agent 的工具说明的契约）。
