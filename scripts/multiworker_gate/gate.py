@@ -60,6 +60,27 @@ TASK_PROMPT = (
     "write the numbers from 1 to 400, one per line, then the word DONE.' "
     "Do nothing else yourself; when it finishes, reply with its last line."
 )
+# Cells 24-26: subagents that ask. The Task prompts say exactly what to do, so
+# the cell tests delivery, not judgement.
+ASKING_PROMPT = (
+    "Launch exactly one background subagent with the Task tool, "
+    "subagent_type=\"general-purpose\", and give it this prompt word for word: "
+    "'First call AskTeammate with to=\"user\", question=\"Which fruit should the result name?\", "
+    "assume=\"apple\". Then run `sleep 45` with Bash. Then finish with one line naming the fruit.' "
+    "Do nothing else yourself."
+)
+KEEPER_PROMPT = (
+    "Launch exactly one background subagent with the Task tool, "
+    "subagent_type=\"general-purpose\", and give it this prompt word for word: "
+    "'Remember the code word {token}. Do not write it to a file or to the TeamBoard. "
+    "Finish with the single word READY, without the code word.' Do nothing else yourself."
+)
+CALLER_PROMPT = (
+    "Launch exactly one new background subagent with the Task tool, "
+    "subagent_type=\"general-purpose\", and give it this prompt word for word: "
+    "'Call AskTeammate with to=\"{task_id}\" and question=\"Which code word were you told to remember?\". "
+    "Finish with its answer.' Do nothing else yourself."
+)
 # Steer verdicts poll this long for the outbox drainer, the recovery scanner
 # and any turn a missed steer becomes to settle every row.
 STEER_SETTLE_S = 150
@@ -1117,6 +1138,121 @@ def cell_23_missed_steer_vs_send(st: Stack) -> tuple[bool, str]:
     return not failures, (f"{notes}" + (f" FAILURES={failures}" if failures else ""))
 
 
+def _asking_task(st: Stack, ws: str) -> tuple[str, str, str, str]:
+    """A task on A that puts one question to the user and works on for 45 s.
+    Returns (thread, run, task, question id); the last empty if none came."""
+    code, resp = st.dispatch("A", ASKING_PROMPT, workspace_id=ws)
+    if code not in (200, 202):
+        raise RuntimeError(f"dispatch {code} {resp}")
+    tid, rid = resp["thread_id"], resp["run_id"]
+    deadline = time.time() + 240
+    while time.time() < deadline:
+        code, text = st.api("B", "GET", f"/api/v1/threads/{tid}/team")
+        items = json.loads(text).get("items", []) if code == 200 else []
+        asked = next((i for i in items if i["kind"] == "question" and i["for_user"]), None)
+        if asked:
+            return tid, rid, asked["from"]["task_id"], asked["id"]
+        time.sleep(1)
+    return tid, rid, "", ""
+
+
+def _task_status(st: Stack, tid: str, task_id: str) -> str:
+    return st.pq("SELECT status FROM subagent_runs WHERE "
+                 f"thread_id='{tid}' AND task_id='{task_id}' ORDER BY started_at DESC LIMIT 1")
+
+
+def cell_24_answer_across_workers(st: Stack) -> tuple[bool, str]:
+    """A task on A asks the user, the answer is posted on B → the task reads
+    it once as mail; answering again changes nothing."""
+    ws = st.steer_workspace()
+    if not ws:
+        return False, "no running analyst workspace (set GATE_WORKSPACE)"
+    tid, rid, task_id, entry = _asking_task(st, ws)
+    if not entry:
+        return False, f"thread={tid[:8]}: the task asked the user nothing"
+    token = f"G24{uuid.uuid4().hex[:10]}"
+    path = f"/api/v1/threads/{tid}/team/{entry}/answer"
+    code, first = st.api("B", "POST", path, {"answer": f"{token}: name the fruit papaya."})
+    _, again = st.api("A", "POST", path, {"answer": "name the fruit cherry."})
+    st.wait_terminal(rid, timeout=300)
+    st.wait_thread_quiet(tid, timeout=240)
+    deadline = time.time() + 240
+    while _task_status(st, tid, task_id) == "in_progress" and time.time() < deadline:
+        time.sleep(2)
+    msgs = st.ckpt_messages(tid, f"task:{task_id}")
+    reads = len(st.token_hits(msgs, token))
+    used = "papaya" in (msgs[-1]["content"].lower() if msgs else "")
+    ok = code == 200 and '"delivered"' in first and '"already"' in again and reads == 1 and used
+    return ok, f"thread={tid[:8]} task={task_id} first={first[:60]} again={again[:60]} reads={reads} used={used}"
+
+
+def cell_25_asker_killed(st: Stack) -> tuple[bool, str]:
+    """A is killed while its task's question to the user is open → the question
+    is still there on B, and an answer to it is reported as too late to
+    deliver, so the client sends it as a message; nothing restarts the task."""
+    ws = st.steer_workspace()
+    if not ws:
+        return False, "no running analyst workspace (set GATE_WORKSPACE)"
+    tid, rid, task_id, entry = _asking_task(st, ws)
+    if not entry:
+        return False, f"thread={tid[:8]}: the task asked the user nothing"
+    st.signal_worker("A", "KILL")
+    try:
+        st.wait_terminal(rid, timeout=120)
+        deadline = time.time() + 180
+        while _task_status(st, tid, task_id) == "in_progress" and time.time() < deadline:
+            time.sleep(2)
+        code, text = st.api("B", "GET", f"/api/v1/threads/{tid}/team")
+        kept = [i for i in json.loads(text)["items"] if i["id"] == entry and i["status"] == "open"] if code == 200 else []
+        st.wait_thread_quiet(tid, timeout=240)
+        _, answer = st.api("B", "POST", f"/api/v1/threads/{tid}/team/{entry}/answer", {"answer": "papaya"})
+        runs = int(st.pq(f"SELECT count(*) FROM subagent_runs WHERE thread_id='{tid}' AND task_id='{task_id}'"))
+    finally:
+        st.launch_worker("A")
+    ok = len(kept) == 1 and '"late"' in answer and runs == 1
+    return ok, f"thread={tid[:8]} task={task_id} status={_task_status(st, tid, task_id)} kept={len(kept)} answer={answer[:80]} task_runs={runs}"
+
+
+def cell_26_finished_teammate_elsewhere(st: Stack) -> tuple[bool, str]:
+    """A task finishes on A; in the next turn, on B, another task asks it →
+    it answers from its own transcript, and its own run is left as it ended."""
+    ws = st.steer_workspace()
+    if not ws:
+        return False, "no running analyst workspace (set GATE_WORKSPACE)"
+    token = f"G26{uuid.uuid4().hex[:10]}"
+    code, resp = st.dispatch("A", KEEPER_PROMPT.format(token=token), workspace_id=ws)
+    if code not in (200, 202):
+        return False, f"dispatch {code} {resp}"
+    tid = resp["thread_id"]
+    st.wait_terminal(resp["run_id"], timeout=240)
+    st.wait_thread_quiet(tid, timeout=240)
+    task_id = st.pq(f"SELECT task_id FROM subagent_runs WHERE thread_id='{tid}' ORDER BY started_at LIMIT 1")
+    if not task_id:
+        return False, f"thread={tid[:8]}: the turn launched no Task"
+    deadline = time.time() + 120
+    while _task_status(st, tid, task_id) == "in_progress" and time.time() < deadline:
+        time.sleep(1)
+    st.wait_thread_quiet(tid, timeout=240)
+    before = len(st.ckpt_messages(tid, f"task:{task_id}"))
+    code, resp = st.dispatch("B", CALLER_PROMPT.format(task_id=task_id), thread_id=tid, workspace_id=ws)
+    if code not in (200, 202):
+        return False, f"thread={tid[:8]}: second dispatch {code} {resp}"
+    st.wait_terminal(resp["run_id"], timeout=300)
+    deadline = time.time() + 240
+    entry: dict = {}
+    while time.time() < deadline:
+        code, text = st.api("A", "GET", f"/api/v1/threads/{tid}/team")
+        entry = next((i for i in json.loads(text).get("items", []) if i["kind"] == "question"), {}) if code == 200 else {}
+        if entry.get("status") == "answered":
+            break
+        time.sleep(2)
+    st.wait_thread_quiet(tid, timeout=240)
+    after = len(st.ckpt_messages(tid, f"task:{task_id}"))
+    runs = int(st.pq(f"SELECT count(*) FROM subagent_runs WHERE thread_id='{tid}' AND task_id='{task_id}'"))
+    ok = token in (entry.get("answer") or "") and before == after and runs == 1
+    return ok, f"thread={tid[:8]} task={task_id} answered={token in (entry.get('answer') or '')} messages={before}->{after} task_runs={runs}"
+
+
 CELLS = {
     "1": ("Two-process START slot exclusivity", cell_1_start_race),
     "7": ("Cancel: cross-worker + idempotent", cell_7_cancel_races),
@@ -1130,6 +1266,9 @@ CELLS = {
     "21": ("Chief of Staff hand-off steered into a live turn", cell_21_cos_steer),
     "22": ("Task steer vs task finish → one settlement", cell_22_task_steer_vs_finish),
     "23": ("Missed steer vs new send → steer read first", cell_23_missed_steer_vs_send),
+    "24": ("User's answer on B reaches a task on A once", cell_24_answer_across_workers),
+    "26": ("Finished teammate asked from another worker", cell_26_finished_teammate_elsewhere),
+    "25": ("Asker killed → question kept, answer reported late", cell_25_asker_killed),
     "2": ("SIGKILL mid-run → scanner finalize", cell_2_sigkill_scanner),
     "17": ("Graceful SIGTERM with open run", cell_17_graceful_sigterm),
 }

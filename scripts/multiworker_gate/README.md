@@ -18,6 +18,8 @@ cell checks that every accepted steer ends `done` exactly once with an
 `outcome`, none stays pending/claimed/dead (polled up to 150s for the drainer
 and scanner), and the model reads it at most once, counted by a per-steer
 token in the checkpoint (read in the container through the history reader).
+Cells 24–26 cover **subagents that ask**: questions and answers live on the
+team board, so any worker can deliver them.
 
 ## Topology
 
@@ -76,6 +78,9 @@ the run and which worker attacks it.
 | 21 | Chief of Staff hand-off steered into a live turn | ✅ | the `dispatch.py` POST (dispatched, `origin` agent + `origin_home_thread_id`/`origin_dispatch_gen`) on B into A's analyst turn → 200 `steered` naming the live run, row `steer:dispatch:{gen}` `delivered`/`turn`, gen in the run's `dispatch_gens` (and on the turn's `origin_dispatch_gen`). Home is a fresh gate thread. A hand-off that finds the turn over is a plain `dispatched` run carrying the gen |
 | 22 | Task steer vs task finish | ✅ | PTC turn with one background Task (real sandbox, 2 reps). `delivered`, `resumed` (a `cause='resume'` run, read once in `task:{id}`) or `returned` (one `replay_facts.steering_returned` entry, unread), exactly one of them |
 | 23 | Missed steer vs new send | ✅ | steer on B mid-generation, new send on B or A the moment the run ends → steer `turn`/`delivered`, each read once, steer before the new message in the checkpoint |
+| 24 | User's answer vs worker | ✅ | a task on A asks the user, the answer is posted on B → `delivered`, read once as mail in `task:{id}`, used in the result; a second answer is `already` |
+| 25 | Asker killed while its question is open | ✅ | SIGKILL A → the question is still open on B, answering it says `late` (the client then sends it as a message), the task has no second run |
+| 26 | Finished teammate asked from another worker | ✅ | the task ends on A, a task of the next turn on B asks it by id → the answer holds what only its transcript knew; its own checkpoint and runs are unchanged |
 
 Manual procedures and full evidence for every cell live in the original
 fault-injection report (kept out of the repo — summarized in the PR that
