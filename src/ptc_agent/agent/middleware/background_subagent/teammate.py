@@ -44,6 +44,7 @@ from ptc_agent.agent.middleware.background_subagent.context import (
 )
 from ptc_agent.agent.middleware.background_subagent.dispatch import SubagentDispatcher
 from ptc_agent.agent.middleware.background_subagent.task import bare_task_id
+from ptc_agent.agent.middleware.background_subagent.task_budget import HELP_CALLS
 from ptc_agent.agent.middleware.background_subagent.task_envelope import (
     compose_task_prompt,
 )
@@ -317,7 +318,7 @@ class TeammateDesk:
                 subagent_type=role, description=f"Help: {question[:80]}", prompt=prompt,
                 run_id=getattr(asker, "spawned_run_id", None),
                 owner_task_id=getattr(asker, "owner_task_id", None) or getattr(asker, "task_id", None),
-                base_configurable=configurable, time_limit=HELP_TIMEOUT_S, history=history,
+                base_configurable=configurable, time_limit=HELP_TIMEOUT_S, call_limit=HELP_CALLS, history=history,
             )
         except Exception as error:  # noqa: BLE001 - a teammate that cannot start is an answer too
             logger.warning("teammate could not be started", role=role, error=str(error))

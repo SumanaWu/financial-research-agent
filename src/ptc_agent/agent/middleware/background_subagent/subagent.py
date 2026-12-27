@@ -3,7 +3,7 @@
 import time
 from collections.abc import Awaitable, Callable, Iterable, Iterator, Sequence
 from contextlib import aclosing, contextmanager
-from typing import Annotated, Any, NotRequired, TypedDict, cast
+from typing import Annotated, Any, Literal, NotRequired, TypedDict, cast
 
 import structlog
 from langchain.agents import create_agent
@@ -37,6 +37,12 @@ from ptc_agent.agent.middleware.background_subagent.outcomes import (
 from ptc_agent.agent.middleware.background_subagent.registry import (
     BackgroundTaskRegistry,
     TransportLostError,
+)
+from ptc_agent.agent.middleware.background_subagent.task_budget import (
+    CALL_LIMIT_KEY,
+    DEFAULT_SIZE,
+    SIZES,
+    size_of,
 )
 from ptc_agent.agent.middleware.background_subagent.task_envelope import (
     DeliverableError,
@@ -193,6 +199,11 @@ Args:
         match is sent back once for correction, then the task fails);
         acceptance lists checks the answer must pass. Use deliverable when
         you will act on the answer's fields rather than read it.
+    size: What it may spend, on "init" and "resume". "small": 20 model calls,
+        10 minutes, for one lookup, check or rewrite. "standard" (default): 60
+        calls, 30 minutes. "large": 120 calls, 60 minutes, for many companies
+        or documents in one task. At the end of it the subagent returns what
+        it has and says what is left.
 
 Returns:
     A task ID immediately, not the subagent's work. The subagent runs
@@ -299,8 +310,9 @@ def _without_stream_tee(config: dict) -> dict:
     }
 
 
-def _with_own_deadline(config: dict, limit: float | None = None) -> dict:
-    """Give the run its own wall clock in place of the launcher's.
+def _with_own_deadline(config: dict, limit: float | None = None, calls: int | None = None) -> dict:
+    """Give the run its own wall clock, and its own count of model calls, in
+    place of the launcher's.
 
     A subagent outlives the turn that started it, so the turn's deadline does
     not bound it, and with no step cap nothing else did. It gets the turn's
@@ -314,6 +326,7 @@ def _with_own_deadline(config: dict, limit: float | None = None) -> dict:
     configurable = dict(config.get("configurable") or {})
     configurable.pop(TURN_DEADLINE_KEY, None)
     configurable.pop(TURN_TIME_LIMIT_KEY, None)
+    configurable[CALL_LIMIT_KEY] = calls or SIZES[DEFAULT_SIZE][1]
     bounds = [
         bound
         for bound in (get_workflow_timeout(), limit)
@@ -358,6 +371,7 @@ async def arun_subagent_streaming(
     registry: BackgroundTaskRegistry | None,
     tool_call_id: str | None = None,
     time_limit: float | None = None,
+    call_limit: int | None = None,
 ) -> dict:
     """Drive the subagent through ``astream`` with combined ``values``,
     ``messages``, and ``custom`` modes; return the final state.
@@ -372,7 +386,8 @@ async def arun_subagent_streaming(
 
     ``tool_call_id`` identifies the BackgroundTask for event forwarding;
     when omitted it falls back to the ContextVar set by the Task-tool
-    interception path. ``time_limit`` caps the run's own clock.
+    interception path. ``time_limit`` caps the run's own clock and
+    ``call_limit`` its model calls (``task_budget.py``).
     """
     last_state: dict | None = None
     forwarder: _SubagentTokenForwarder | None = None
@@ -395,7 +410,7 @@ async def arun_subagent_streaming(
     # carries checkpoint coordinates (``ensure_config`` then discards the
     # ambient one), the ambient one when it does not, so each is stripped.
     config = _without_stream_tee(config)
-    config = _with_own_deadline(config, time_limit)
+    config = _with_own_deadline(config, time_limit, call_limit)
     # Built here, under the launcher's run, so the subagent's trace nests
     # where langchain_core's own tracer would put it, without that tracer
     # holding the subagent's whole tree until it ends.
@@ -667,9 +682,10 @@ def _create_task_tool(
         subagent: Runnable,
         state: dict,
         config: dict,
+        budget: tuple[float, int],
     ) -> dict:
         return await arun_subagent_streaming(
-            subagent, state, config, registry=registry
+            subagent, state, config, registry=registry, time_limit=budget[0], call_limit=budget[1]
         )
 
     def _validate_and_prepare_state(
@@ -750,6 +766,10 @@ def _create_task_tool(
         acceptance: Annotated[
             list[str] | None,
             "Optional, init only: checks the answer must pass.",
+        ] = None,
+        size: Annotated[
+            Literal["small", "standard", "large"] | None,
+            "Optional, init and resume: how much the subagent may spend.",
         ] = None,
         runtime: ToolRuntime = None,  # type: ignore[assignment]
     ) -> str | ToolMessage | Command:
@@ -887,6 +907,10 @@ def _create_task_tool(
             list[str] | None,
             "Optional, init only: checks the answer must pass.",
         ] = None,
+        size: Annotated[
+            Literal["small", "standard", "large"] | None,
+            "Optional, init and resume: how much the subagent may spend.",
+        ] = None,
         runtime: ToolRuntime = None,  # type: ignore[assignment]
     ) -> str | ToolMessage | Command:
         # Resolve subagent_type based on action
@@ -903,6 +927,11 @@ def _create_task_tool(
                 )
             except ValueError as error:
                 return _launch_refusal(f"Error: {error}", runtime)
+
+        try:
+            budget = size_of(size)
+        except ValueError as error:
+            return _launch_refusal(f"Error: {error}", runtime)
 
         # Set for both init and resume of managed background tasks.
         bg_checkpoint_ns, resume_type = _get_background_task_context()
@@ -979,7 +1008,7 @@ def _create_task_tool(
                 parent_thread_id=parent_configurable.get("thread_id", ""),
                 subagent_type=effective_type,
             )
-            result = await _arun_subagent_streaming(subagent, invoke_state, config)
+            result = await _arun_subagent_streaming(subagent, invoke_state, config, budget)
         else:
             # New task: use parent's thread_id + checkpoint_ns for isolation
             _subagent, subagent_state = _validate_and_prepare_state(
@@ -1012,7 +1041,7 @@ def _create_task_tool(
                     config = {}
                 config["callbacks"] = callbacks
 
-            result = await _arun_subagent_streaming(subagent, subagent_state, config)
+            result = await _arun_subagent_streaming(subagent, subagent_state, config, budget)
 
         if schema is not None:
             fits, _value, reason = read_deliverable(_final_text(result), schema)
@@ -1028,6 +1057,7 @@ def _create_task_tool(
                         result, reason, schema, bool(checkpointer and config)
                     ),
                     config,
+                    budget,
                 )
                 _require_deliverable(result, schema)
 

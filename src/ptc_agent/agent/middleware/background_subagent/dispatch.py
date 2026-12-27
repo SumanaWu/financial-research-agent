@@ -90,6 +90,7 @@ async def run_subagent_graph(
     task_run_id: str | None = None,
     time_limit: float | None = None,
     history: list[Any] | None = None,
+    call_limit: int | None = None,
 ) -> Command:
     """Invoke a compiled subagent graph directly and return the result Command.
 
@@ -138,6 +139,7 @@ async def run_subagent_graph(
         registry=registry,
         tool_call_id=tool_call_id,
         time_limit=time_limit,
+        call_limit=call_limit,
     )
     return return_command_with_state_update(result, tool_call_id)
 
@@ -156,6 +158,7 @@ async def dispatch_background_subagent(
     base_configurable: dict[str, Any] | None = None,
     time_limit: float | None = None,
     history: list[Any] | None = None,
+    call_limit: int | None = None,
 ) -> BackgroundTask:
     """Register and spawn a background subagent without a Task tool call.
 
@@ -234,6 +237,7 @@ async def dispatch_background_subagent(
                 task_run_id=task.task_run_id,
                 time_limit=time_limit,
                 history=history,
+                call_limit=call_limit,
             )
 
         await spawn_task_writer(
@@ -300,6 +304,7 @@ class SubagentDispatcher:
         base_configurable: dict[str, Any] | None = None,
         time_limit: float | None = None,
         history: list[Any] | None = None,
+        call_limit: int | None = None,
     ) -> BackgroundTask:
         return await dispatch_background_subagent(
             self.middleware,
@@ -313,6 +318,7 @@ class SubagentDispatcher:
             base_configurable=base_configurable,
             time_limit=time_limit,
             history=history,
+            call_limit=call_limit,
         )
 
     async def find(self, task_id: str) -> BackgroundTask | None:

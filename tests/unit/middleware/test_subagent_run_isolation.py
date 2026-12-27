@@ -154,7 +154,7 @@ async def test_a_follow_up_launched_from_a_resumed_turn_reaches_the_subagent(
 
     results: list[dict] = []
 
-    async def run(subagent, state, config, registry):
+    async def run(subagent, state, config, registry, **_budget):
         results.append(await subagent.ainvoke(state, config))
         return results[-1]
 

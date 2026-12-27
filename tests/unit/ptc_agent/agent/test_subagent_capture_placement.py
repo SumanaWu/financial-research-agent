@@ -21,6 +21,7 @@ from ptc_agent.agent.middleware.background_subagent import (
     SubagentEventCaptureMiddleware,
     SubagentToolResultCaptureMiddleware,
 )
+from ptc_agent.agent.middleware.background_subagent.task_budget import TaskBudgetMiddleware
 from ptc_agent.agent.middleware.runtime_context import TimeUpToolStopMiddleware
 from ptc_agent.config.agent import AgentConfig
 from tests.unit.ptc_agent.agent.test_time_up_stop_placement import (
@@ -59,9 +60,10 @@ def subagent_stack() -> list:
 
 def test_results_are_captured_outside_the_time_up_stop_and_eviction(subagent_stack):
     wrappers = [type(m) for m in subagent_stack if _wraps_tools(m)]
-    assert wrappers[:3] == [
+    assert wrappers[:4] == [
         SubagentToolResultCaptureMiddleware,
         TimeUpToolStopMiddleware,
+        TaskBudgetMiddleware,
         LargeResultEvictionMiddleware,
     ]
     assert wrappers.count(SubagentToolResultCaptureMiddleware) == 1

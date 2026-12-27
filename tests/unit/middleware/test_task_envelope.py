@@ -75,7 +75,7 @@ def _patched(monkeypatch, replies: list[str]):
     and the list of inputs each run was given."""
     seen: list[dict] = []
 
-    async def fake_run(subagent, state, config, registry=None):
+    async def fake_run(subagent, state, config, registry=None, **_budget):
         seen.append(state)
         history = list(state.get("messages") or [])
         return {"messages": [*history, AIMessage(content=replies[len(seen) - 1])]}

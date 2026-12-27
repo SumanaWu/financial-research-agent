@@ -94,6 +94,7 @@ from ptc_agent.agent.filesystem_routes import (
 from ptc_agent.agent.backends.sealed import SealedResearchView
 from ptc_agent.agent.capabilities import format_capability_summary
 from ptc_agent.agent.middleware.background_subagent.board import Board
+from ptc_agent.agent.middleware.background_subagent.task_budget import TaskBudgetMiddleware
 from ptc_agent.agent.middleware.background_subagent.team_mail import MemberMailMiddleware, TeamMailMiddleware
 from ptc_agent.agent.middleware.background_subagent.teammate import (
     TeammateDesk,
@@ -1073,8 +1074,10 @@ class PTCAgent:
                     registry=background_middleware.registry
                 ),
                 # Outside every tool wrapper below, so a call refused in the
-                # last minutes of the run's clock reaches none of them.
+                # last minutes of the run's clock, or past the task's model
+                # calls, reaches none of them.
                 TimeUpToolStopMiddleware(),
+                TaskBudgetMiddleware(),
                 # The turn row a subagent can act on: when its turn opened,
                 # and that it is a child rather than the main agent. The user's
                 # context is in its definition's baseline, appended last by the

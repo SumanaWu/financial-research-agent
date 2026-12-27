@@ -24,6 +24,7 @@ HumanKind = Literal[
     "orchestrator",
     "empty-call-retry",
     "team-mail",
+    "task-budget",
     "research-seal",
 ]
 
@@ -64,6 +65,9 @@ EMPTY_CALL_RETRY_SOURCE = "empty_call_retry"
 #: Written by middleware/background_subagent/team_mail.py: what teammates sent.
 #: The person reads it in the collaboration timeline, not as a message.
 TEAM_MAIL_SOURCE = "team_mail"
+#: Written by middleware/background_subagent/task_budget.py: most of a
+#: subagent's model calls are used.
+TASK_BUDGET_SOURCE = "task_budget"
 # Written by middleware/research_seal.py: a sealed delivery was put back.
 _RESEARCH_SEAL_SOURCE = "research_seal"
 
@@ -143,6 +147,8 @@ def human_kind(message: HumanMessage) -> HumanKind:
         return "empty-call-retry"
     if source == TEAM_MAIL_SOURCE:
         return "team-mail"
+    if source == TASK_BUDGET_SOURCE:
+        return "task-budget"
     if source == _RESEARCH_SEAL_SOURCE:
         return "research-seal"
     return "plain"

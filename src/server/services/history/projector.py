@@ -256,6 +256,7 @@ def _project_human_message(message: HumanMessage, agent: str) -> list[HistoryEve
         "orchestrator",
         "empty-call-retry",
         "team-mail",
+        "task-budget",
         "research-seal",
     ):
         # Model-facing only. Returning here rather than falling through also
