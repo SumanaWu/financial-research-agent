@@ -96,9 +96,10 @@ def _is_enabled(
 
 
 # Skills no subagent gets: the chart guide covers annotation tools that only
-# the main agent binds, so a subagent's manifest, its preloads and the names a
-# subagent setting may prefer all leave it out.
-SUBAGENT_WITHHELD_SKILLS: frozenset[str] = frozenset({"chart-annotation"})
+# the main agent binds, and only the main agent dispatches a team, so a
+# subagent's manifest, its preloads and the names a subagent setting may prefer
+# all leave them out.
+SUBAGENT_WITHHELD_SKILLS: frozenset[str] = frozenset({"chart-annotation", "team-patterns"})
 
 # Registry of all available skills
 # Skills are pre-registered at agent creation but tools are hidden until loaded
@@ -177,6 +178,19 @@ SKILL_REGISTRY: dict[str, SkillDefinition] = {
         tool_names=("RunWorkflow", "SaveWorkflow"),
         skill_md_path="skills/run-workflow/SKILL.md",
         system_gate=_run_workflow_enabled,
+    ),
+    "team-patterns": SkillDefinition(
+        name="team-patterns",
+        # Keep in sync with the `description:` in
+        # plugins/finworkbench_service/skills/team-patterns/SKILL.md
+        # frontmatter (locked by a unit test).
+        description=(
+            "How to split work between subagents and when not to: which pattern "
+            "fits, how big to make each task, who talks to whom, how to settle a "
+            "disagreement. Read it before dispatching three or more subagents, "
+            "or when a team's results conflict."
+        ),
+        skill_md_path="skills/team-patterns/SKILL.md",
     ),
     "finworkbench-doc": SkillDefinition(
         name="finworkbench-doc",

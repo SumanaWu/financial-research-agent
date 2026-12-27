@@ -78,9 +78,9 @@ Set `phase` per dispatch rather than calling `phase()` inside a stage: items run
 
 ## A team for a task no workflow covers
 
-`RunWorkflow(workflow="team", params={"goal": "..."})` plans the steps itself, runs them on the shared board, plans again only when a step fails or sources conflict, and delivers sentences the program and a verifier checked. Use it when later steps depend on earlier ones or the figures must be checked; not for something one or two `Task` calls answer.
+`RunWorkflow(workflow="team", params={"goal": "...", "steps": [...]})` runs your steps on the shared board, sends someone after each gap or conflict a step reports, and delivers sentences the program and a verifier checked. Use it when later steps depend on earlier ones or the figures must be checked; not for something one or two `Task` calls answer.
 
-`goal` must be complete in itself (entities, period, purpose, language). Optional: `"inputs"` (files, board ids), `"constraints"`, `"deliverable"`, `"budget"` (`small`, `standard`, `large`), and `"steps"` when you already know them. Report its `answer` as given with `gaps` and `conflicts`; do not add figures of your own.
+`goal` must be complete in itself (entities, period, purpose, language). Pass the 2 to 4 `steps` you would start with, in the form below; collecting and analysing only, since writing and checking are added. Without them a planner writes the steps first, one more model call. Optional: `"inputs"` (files, board ids), `"constraints"`, `"deliverable"`, `"budget"` (`small`, `standard`, `large`). Report its `answer` as given with `gaps` and `conflicts`; do not add figures of your own.
 
 ## Declared workflows
 
@@ -125,7 +125,8 @@ Most fixed procedures need no JavaScript: a list of steps, run in dependency ord
 - `await act(name, opts)`: a program action, as in declared steps.
 - `await inbox()`: messages sent to the run since the last call, as `[{text, from}]`.
 - `await askUser(question, {key, options})`: ends the run as `needs_input` unless the answer is already known.
-- `gate.verified(unit)` and `plan.run(PLAN, args)`: the shared quality gate and step runner.
+- `gate.verified(unit)` and `plan.run(PLAN, args)`: the shared quality gate and step runner. A step of `plan.run` that reports what it lacks, or sources that disagree, gets a second step that looks for it before anything waiting starts (at most 2 a step, 6 a run).
+- `await discuss.run({question, evidence, ids, sides: [{key, stance, by}, {key, stance, by}], judge, choices})`: two sides argue from the same evidence, answer each other once, and `judge`, who argued neither, rules. Returns `{ruling, agreed, open, needs}`. For a decision with a real case on both sides; at most five dispatches.
 - `opts` also takes `closed: true` (no tools, only the prompt: cheaper and cacheable for writing and checking), `timeout` (seconds) and `fallback` (stand-in agent types). Put what several prompts share first and what differs last.
 
 ## Running

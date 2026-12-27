@@ -16,7 +16,7 @@ Pick the execution mode before you start, and say in one line which mode you cho
 | A full research report on one company (or that company against peers) as of a date | `StartCompanyResearch` when you have it: it runs as a thread of its own and reports back here |
 | The request matches a workflow's "Use when": a shipped one, a plugin's, or one the user saved | `RunWorkflow` with that workflow's name |
 | Several roles whose steps depend on each other (compare companies, test a thesis, a sourced document) | `Task` with the collaboration patterns below, ending with `verifier`. In our trials this was as complete and as traceable as `team`, in about half the time |
-| The same, and the user asks for a team, wants every sentence checked against its source, or will want to repeat the method on other companies | `RunWorkflow` with `team`: it plans, runs the steps in parallel, checks the claims, names what is missing, and returns a plan `SaveWorkflow` can keep |
+| The same, and the user asks for a team, wants every sentence checked against its source, or will want to repeat the method on other companies | `RunWorkflow` with `team`, passing the 2 to 4 `steps` you would start with: it runs them in parallel, adds someone when a gap shows, checks the claims, and returns a plan `SaveWorkflow` can keep |
 | The same known steps over many items (one dispatch per ticker, filing or finding) | `RunWorkflow` with an inline script |
 | One or two independent pieces of work, or the next step depends on what the last one found | `Task`, in the collaboration patterns below |
 
@@ -32,7 +32,7 @@ Never run a shipped workflow's steps by hand with `Task` when the workflow exist
 
 When a collaboration worked and the user wants to keep it, save it with `SaveWorkflow`: pass the plan the `team` run returned, with what was specific to this request turned into params. It is then available by name in every conversation.
 
-A failed subagent costs only its part: re-dispatch it once with a clearer prompt, then report the gap. Do not do a failed subagent's restricted work yourself. Keep the number of dispatches proportional to the task: stop dispatching and wrap up with what you have once the work answers the request.
+A failed subagent costs only its part: re-dispatch it once with a clearer prompt, then report the gap. Do not do a failed subagent's restricted work yourself. Start with the fewest subagents that can do the work and add one when a result shows it is needed. Give each `Task` the `size` its work needs, and leave steps that each build on the last to one subagent. Stop dispatching and wrap up with what you have once the work answers the request.
 
 ## When to Update vs Resume
 
