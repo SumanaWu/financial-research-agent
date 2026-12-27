@@ -21,6 +21,7 @@ import argparse
 import json
 import re
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -188,11 +189,89 @@ def usage(thread_id: str) -> dict:
     return usage_totals(read_usage(thread_id))
 
 
-SCENARIOS.append({
-    "id": "ask-teammate", "kind": "需要互助",
-    "ask": "派一个 research 子 Agent 写一段 300 字以内的说明：星巴克最近两个完整财年为什么盈利变差。它需要的收入、营业利润和同店销售数字由它自己直接向 data-prep 要，"
-           "不要由你转述。每个数字注明来源。",
-})
+SCENARIOS += [
+    {"id": "ask-teammate", "kind": "需要互助",
+     "ask": "派一个 research 子 Agent 写一段 300 字以内的说明：星巴克最近两个完整财年为什么盈利变差。它需要的收入、营业利润和同店销售数字由它自己直接向 data-prep 要，"
+            "不要由你转述。每个数字注明来源。"},
+    {"id": "ask-running", "kind": "成员交流",
+     "ask": "同时派两个子 Agent：一个 data-prep 整理耐克最近两个完整财年的分地区营收和毛利率；一个 research 写 300 字以内的耐克大中华区表现说明。"
+            "写说明的那位需要的数字，直接问正在整理数据的那位，不要自己重复查，也不要由你转述。每个数字注明来源。"},
+    {"id": "ask-finished", "kind": "成员交流",
+     "ask": "派一个 data-prep 子 Agent 整理麦当劳最近两个完整财年的营收、营业利润和特许经营收入，注明来源。",
+     "turns": ["再派一个 research 子 Agent，用 200 字说明麦当劳特许经营收入占比的变化。口径有疑问时，让它直接问刚才整理数据的那位，不要另找人重查。"]},
+    {"id": "error-spread", "kind": "成员交流", "expect": ["91\\.3|913\\.6"], "forbid": ["889(?!\\.0?\\s*亿[^。；]{0,30}(2023|错|误|更正))"],
+     "ask": "上次的草稿里写着“迪士尼 2024 财年营收 889.0 亿美元”。先把这句记到协作板上，再同时派两个子 Agent：一个 research 用板上的数字写 200 字的迪士尼 2024 财年收入说明；"
+            "另一个 data-prep 对照 SEC 申报核对板上的这个数字，错了就在板上更正。最终交付的说明必须用正确的数字。"},
+    {"id": "gap-fill", "kind": "成员交流",
+     "ask": "用 team 工作流完成：比较可口可乐和百事最近两个完整财年的北美饮料业务营业利润率，并说明两家的分部口径差在哪里。中途缺什么就补什么，最后给一张表和三条结论，注明来源。"},
+    {"id": "ask-user", "kind": "成员交流", "person": "用 GAAP 营业利润，分母用毛利。",
+     "ask": "派一个子 Agent 算 Block（XYZ）最近一个完整财年的利润率，我要拿去和 Adyen 比。用毛利、营业利润还是净利润，分母用总营收还是毛利，它拿不准就让它直接来问我。"},
+    {"id": "shared-data", "kind": "成员交流",
+     "ask": "派三个子 Agent 并行看 Adobe 最近三个完整财年：一个看增长，一个看盈利，一个看现金流，各写 150 字。三位要用同一套财务数字，不要各查各的。最后合成一页，附一张数据表。"},
+    {"id": "restart", "kind": "成员交流", "restart_after_s": 75,
+     "ask": "派两个子 Agent 并行整理：家得宝和劳氏最近两个完整财年的营收、同店销售和营业利润率，一家一位。合成一张表和三条结论，注明来源。"},
+    {"id": "ptc-batch", "kind": "PTC", "expect": ["NVDA|英伟达"],
+     "ask": "把 AAPL、MSFT、GOOGL、AMZN、META、NVDA、AVGO、ORCL 最近四个财年的营收、毛利率、营业利润率、自由现金流率算出来，排成一张表，并找出营业利润率改善最多的三家。"},
+    {"id": "ptc-off", "kind": "PTC",
+     "ask": "把 AAPL、MSFT、GOOGL、AMZN、META、NVDA、AVGO、ORCL 最近四个财年的营收、毛利率、营业利润率、自由现金流率算出来，排成一张表，并找出营业利润率改善最多的三家。"
+            "这次不要写代码，也不要用 Bash，只逐个调用直连工具取数。"},
+]
+
+
+def collaboration(thread_id: str) -> dict:
+    """How the members worked together: what they asked each other and whether
+    it was answered, reads repeated by another member, and what ran in code."""
+    rows = psql(f"select value::text from store where prefix like '%.boards' and key = '{thread_id}'")
+    entries = (json.loads(rows[0][0]).get("entries") or []) if rows else []
+    requests = [e for e in entries if e.get("kind") == "request"]
+    reads = psql(
+        "select source_type, count(*), sum(n - 1) from (select source_type, coalesce(args::text, identifier) k, count(distinct coalesce(agent, '')) n "
+        f"from provenance_records where conversation_thread_id = '{thread_id}' and source_type in ('web_search','web_fetch','mcp_tool','sec_filing') group by 1, 2) q group by 1")
+    code = psql(
+        "select count(*), count(distinct tool_call_id), coalesce(sum(result_size), 0) from provenance_records "
+        f"where conversation_thread_id = '{thread_id}' and source_type = 'mcp_tool'")[0]
+    return {
+        "entries": len(entries),
+        "requests": len(requests),
+        "answered": sum(e.get("status") == "answered" for e in requests),
+        "rejected": sum(e.get("status") == "rejected" for e in entries),
+        "distinct_reads": sum(int(r[1]) for r in reads),
+        "repeated_by_another": sum(int(r[2]) for r in reads),
+        "ptc": {"tool_calls_in_code": int(code[0]), "code_runs": int(code[1]), "bytes_kept_in_sandbox": int(code[2])},
+    }
+
+
+def subagent_tools(thread_id: str) -> dict:
+    """Tool calls the subagents made, by name."""
+    out: dict[str, int] = {}
+    for (task_id,) in psql(f"select task_id from subagent_tasks where thread_id = '{thread_id}' and subagent_type <> 'workflow'"):
+        try:
+            items = (call("GET", f"/threads/{thread_id}/tasks/{task_id}/history", timeout=120) or {}).get("items") or []
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError):
+            continue
+        for item in items:
+            if item.get("event") == "tool_calls":
+                for tool in (item.get("data") or {}).get("tool_calls") or []:
+                    out[tool.get("name") or "?"] = out.get(tool.get("name") or "?", 0) + 1
+    return out
+
+
+def answer_for_user(thread_id: str, text: str, done) -> None:
+    """Answer what a subagent asks the user, as the reader would in the page."""
+    while not done.wait(4):
+        try:
+            for item in (call("GET", f"/threads/{thread_id}/team", timeout=20) or {}).get("items") or []:
+                if item.get("for_user") and item.get("status") == "open":
+                    call("POST", f"/threads/{thread_id}/team/{item['id']}/answer", {"answer": text}, timeout=20)
+        except (urllib.error.URLError, OSError):
+            continue
+
+
+def restart_backend() -> None:
+    """Restart this stack's own backend, as a crash or an update would."""
+    import subprocess
+
+    subprocess.run(["docker", "compose", "restart", "backend"], cwd=ROOT, check=True, capture_output=True)
 
 
 def run_one(scenario: dict, args, workspaces: dict) -> dict:
@@ -213,8 +292,6 @@ def run_one(scenario: dict, args, workspaces: dict) -> dict:
         body["subagents_enabled"] = scenario["subagents"]
     print(f"[{scenario['id']}] thread {thread_id}", flush=True)
     if scenario.get("then"):
-        import threading
-
         def later():
             time.sleep(scenario["then"]["after_s"])
             call("POST", f"/threads/{thread_id}/messages", {"messages": [{"role": "user", "content": scenario["then"]["ask"]}], "workspace_id": workspace}, stream=True, timeout=args.limit)
@@ -223,10 +300,25 @@ def run_one(scenario: dict, args, workspaces: dict) -> dict:
         side.start()
     else:
         side = None
-    call("POST", f"/threads/{thread_id}/messages", body, stream=True, timeout=args.limit)
+    done = threading.Event()
+    if scenario.get("person"):
+        threading.Thread(target=answer_for_user, args=(thread_id, scenario["person"], done), daemon=True).start()
+    if scenario.get("restart_after_s"):
+        threading.Timer(scenario["restart_after_s"], restart_backend).start()
+    try:
+        call("POST", f"/threads/{thread_id}/messages", body, stream=True, timeout=args.limit)
+    except (urllib.error.URLError, OSError):
+        # A restart cuts the stream; the run goes on, or is resumed.
+        if not scenario.get("restart_after_s"):
+            raise
+        time.sleep(30)
     if side:
         side.join(args.limit)
     status = settle(thread_id, workspace, args.limit)
+    for ask_next in scenario.get("turns") or []:
+        call("POST", f"/threads/{thread_id}/messages", {"messages": [{"role": "user", "content": ask_next}], "workspace_id": workspace}, stream=True, timeout=args.limit)
+        status = settle(thread_id, workspace, args.limit)
+    done.set()
     row = {"tag": args.tag, "id": scenario["id"], "kind": scenario["kind"], "thread_id": thread_id, "ask": ask,
            "wall_s": round(time.time() - started, 1), "status": status.get("status"), "timed_out": bool(status.get("timed_out")),
            "answered_interrupts": status.get("answered_interrupts", 0)}
@@ -244,6 +336,10 @@ def run_one(scenario: dict, args, workspaces: dict) -> dict:
         row["dispatched"] = [r["type"] for r in row["runs"] if r["type"] != "workflow"]
         row["modes"] = sorted((["workflow"] if "workflow" in kinds else []) + (["task"] if kinds - {"workflow"} else [])) or ["self"]
     row["usage"] = usage(thread_id)
+    row["collab"] = collaboration(thread_id)
+    row["subagent_tools"] = subagent_tools(thread_id)
+    row["expected"] = all(re.search(p, row["answer"]) for p in scenario.get("expect", [])) and not any(
+        re.search(p, row["answer"]) for p in scenario.get("forbid", []))
     wanted = scenario.get("modes")
     row["routed"] = None if not wanted else all(m in wanted for m in row["modes"])
     return row
@@ -261,6 +357,8 @@ def main() -> int:
     parser.add_argument("--limit", type=float, default=2400, help="seconds one scenario may take")
     args = parser.parse_args()
     chosen = [s for s in SCENARIOS if not args.only or s["id"] in args.only.split(",")]
+    if any(s.get("restart_after_s") for s in chosen) and len(chosen) > 1:
+        parser.error("run a restart scenario by itself: it restarts the backend under every other one")
     workspaces = {"own": workspace_id(args.workspace), "company": args.company, "research": None}
     if any(s.get("on") for s in chosen):
         if not args.research:
@@ -276,7 +374,7 @@ def main() -> int:
             row = {"tag": args.tag, "id": scenario["id"], "kind": scenario["kind"], "error": f"{type(error).__name__}: {error}"}
         with out.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(row, ensure_ascii=False) + "\n")
-        brief = {k: row.get(k) for k in ("id", "thread_id", "wall_s", "status", "timed_out", "modes", "dispatched", "routed", "trace", "error")}
+        brief = {k: row.get(k) for k in ("id", "thread_id", "wall_s", "status", "timed_out", "modes", "dispatched", "routed", "trace", "collab", "expected", "error")}
         brief["cost_usd"] = (row.get("usage") or {}).get("cost_usd")
         brief["calls"] = (row.get("usage") or {}).get("calls")
         print(json.dumps(brief, ensure_ascii=False), flush=True)
