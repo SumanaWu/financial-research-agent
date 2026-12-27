@@ -252,6 +252,8 @@ export interface ModelRetryEvent extends BaseSSEEvent {
   event: 'model_retry';
   thread_id?: string;
   model: string;
+  /** Epoch seconds, when no model answers and the run waits for one. */
+  waiting_since?: number;
   attempt: number;
   max_retries: number;
   error?: string;

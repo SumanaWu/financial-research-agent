@@ -114,6 +114,8 @@ class BackgroundTask:
     counts among the live writers."""
 
     stop_at: float | None = None
+    #: When that clock started: what no run could use since is added to it.
+    clock_from: float | None = None
     """Wall-clock time the current round's own clock stops it, stop grace
     included, when it runs on one."""
 

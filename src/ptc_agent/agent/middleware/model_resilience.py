@@ -13,7 +13,9 @@ pair so that:
   (``model_retry`` / ``model_fallback``) for the client to render, and
 - on total exhaustion the PRIMARY model's exception is re-raised with the full
   attempt trace attached, so the user sees the error for the model they
-  configured rather than the last fallback's.
+  configured rather than the last fallback's,
+- unless every model failed as one that is down does: the call then waits,
+  asking again now and then, and goes on when one answers.
 """
 
 from __future__ import annotations
@@ -65,6 +67,7 @@ from src.llms.reasoning_payload import (
     strip_reasoning_references,
 )
 from src.observability.langsmith_run import stamp_run
+from src.utils.host_clock import host_clock
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -264,6 +267,27 @@ def build_fallback_pairs(config: Any) -> list[tuple[str, Any]]:
     return pairs
 
 
+#: Seconds before each next try while no model answers; the last one repeats.
+OUTAGE_PROBES_S = (15.0, 30.0, 60.0)
+#: An internal error can be the request's own doing, so after this many tries
+#: over about two minutes it is one.
+_INTERNAL_ERROR_ROUNDS = 3
+
+
+def _is_outage(records: list[_AttemptRecord], rounds: int = 0) -> bool:
+    """Whether every model failed the way one that is down does: it could not
+    be reached, or it said it was overloaded or not available."""
+    def down(record: _AttemptRecord) -> bool:
+        exc, status = record.exc, record.status_code
+        if is_terminal_refusal(exc) or is_stalled_stream(exc) or isinstance(exc, UnfinishedReplyError):
+            return False
+        if status == 500:
+            return rounds < _INTERNAL_ERROR_ROUNDS
+        return is_retryable_error(exc, status)
+
+    return bool(records) and all(down(r) for r in records)
+
+
 @dataclass
 class _AttemptRecord:
     model: str
@@ -293,6 +317,7 @@ class ModelResilienceMiddleware(AgentMiddleware):
         max_delay: float = 60.0,
         jitter: bool = True,
         compacts_overflow: bool = False,
+        outage_wait: float = 0.0,
     ) -> None:
         super().__init__()
         self.primary_name = primary_name
@@ -310,6 +335,8 @@ class ModelResilienceMiddleware(AgentMiddleware):
         # moves down the chain like any other refusal, where a fallback with a
         # longer window may take it.
         self.compacts_overflow = compacts_overflow
+        # How long a call waits for a model to come back once none answers.
+        self.outage_wait = outage_wait
 
     # ------------------------------------------------------------------
     # Helpers
@@ -358,6 +385,7 @@ class ModelResilienceMiddleware(AgentMiddleware):
         exc: Exception,
         status_code: int | None,
         delay: float,
+        waiting_since: float | None = None,
     ) -> None:
         # ``attempt`` counts calls that have failed so far; the retry about to
         # happen is attempt + 1 of max_retries + 1 total.
@@ -370,6 +398,7 @@ class ModelResilienceMiddleware(AgentMiddleware):
                 "error": _summarize_error(exc),
                 "status_code": status_code,
                 "delay_seconds": round(delay, 2),
+                **({"waiting_since": round(waiting_since)} if waiting_since is not None else {}),
             }
         )
 
@@ -729,9 +758,46 @@ class ModelResilienceMiddleware(AgentMiddleware):
         request: ModelRequest,
         handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
     ) -> ModelCallResult:
+        """The answer of the first model that gives one. When none does because
+        none is up, the call waits where it stands and asks again until one
+        is, so a run goes on from the same step rather than failing whole."""
+        records: list[_AttemptRecord] = []
+        answer = await self._ask_each(request, handler, records)
+        if answer is not None:
+            return answer
+        if not self.outage_wait or not _is_outage(records):
+            return self._raise_exhausted(records)
+        with host_clock.outage() as since:
+            end, rounds = time.monotonic() + self.outage_wait, 0
+            while True:
+                delay = OUTAGE_PROBES_S[min(rounds, len(OUTAGE_PROBES_S) - 1)] * random.uniform(0.8, 1.2)
+                if time.monotonic() + delay > end:
+                    return self._raise_exhausted(records)
+                last = records[-1]
+                logger.warning("[ModelResilience] no model answers; waiting", waited_s=round(time.time() - since), next_s=round(delay))
+                self._emit_retry(records[0].model, 0, last.exc, last.status_code, delay, waiting_since=since)
+                await asyncio.sleep(delay)
+                rounds += 1
+                records = []
+                answer = await self._ask_each(request, handler, records, quiet=True)
+                if answer is not None:
+                    return answer
+                if not _is_outage(records, rounds):
+                    return self._raise_exhausted(records)
+
+    async def _ask_each(
+        self,
+        request: ModelRequest,
+        handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
+        records: list[_AttemptRecord],
+        *,
+        quiet: bool = False,
+    ) -> ModelCallResult | None:
+        """Each candidate in turn, with its retries; None once all have failed,
+        with how in ``records``. ``quiet`` asks each one once and shows only a
+        switch that worked: a probe during an outage."""
         request = _keep_unsent(request)
         candidates = self._candidates(request)
-        records: list[_AttemptRecord] = []
         # The largest window that refused the request as too long (infinite
         # when it declared none), and the refusal compaction is handed.
         refused_at: float | None = None
@@ -754,6 +820,8 @@ class ModelResilienceMiddleware(AgentMiddleware):
                     status, recovery = self._decide(
                         exc, attempts, req, escalated=escalated
                     )
+                    if recovery is not None and quiet and recovery.request is None:
+                        recovery = None
                     if recovery is None:
                         records.append(_AttemptRecord(name, exc, status, attempts))
                         if self._hands_up(exc):
@@ -768,7 +836,7 @@ class ModelResilienceMiddleware(AgentMiddleware):
                         await asyncio.sleep(recovery.delay)
                     continue
             following = self._next_tried(request, candidates, index, refused_at)
-            if following is not None:
+            if following is not None and not quiet:
                 to_model, to_client = candidates[following]
                 self._emit_fallback(
                     records[-1],
@@ -780,4 +848,4 @@ class ModelResilienceMiddleware(AgentMiddleware):
 
         if overflow is not None:
             self._raise_overflow(records, overflow)
-        return self._raise_exhausted(records)
+        return None

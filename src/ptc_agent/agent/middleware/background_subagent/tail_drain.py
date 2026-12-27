@@ -22,6 +22,8 @@ from ptc_agent.agent.middleware.background_subagent.subagent import (
     SUBAGENT_CLOSE_TIMEOUT_S,
 )
 
+from src.utils.host_clock import host_clock
+
 logger = structlog.get_logger(__name__)
 
 # Past a tail writer's clock: the stream close a subagent gets at its clock's
@@ -86,7 +88,8 @@ async def drain_tail_writers(
                 )
                 own_end = first_settled.setdefault(task.task_id, settled_at) + SETTLED_UNWIND_S
             elif task.stop_at is not None:
-                own_end = now + task.stop_at - time.time() + TAIL_DRAIN_SLACK_S
+                lost = host_clock.lost_since(task.clock_from) if task.clock_from is not None else 0.0
+                own_end = now + task.stop_at + lost - time.time() + TAIL_DRAIN_SLACK_S
             else:
                 own_end = None
             ends[task.task_id] = min(

@@ -2707,6 +2707,7 @@
     "errorUpstreamHeadlineModel": "{{model}} 返回错误",
     "errorUpstreamHeadlineModelStatus": "{{model}} 返回错误 ({{status}})",
     "errorAttemptedModels": "还尝试了：",
+    "modelWaiting": "模型服务暂时不可用，已等 {{minutes}} 分钟；恢复后会自动接着做。",
     "modelRetrying": "{{model}} 出错 — 正在重试（{{attempt}}/{{total}}）…",
     "modelFallingBack": "正在回退到 {{model}}…",
     "modelFallingBackPaid": "正在回退到 {{model}}（{{payer}}）…",

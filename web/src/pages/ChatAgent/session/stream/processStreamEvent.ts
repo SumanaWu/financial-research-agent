@@ -603,7 +603,10 @@ export const createStreamEventProcessor = (rt: StreamRuntime, deps: StreamRouter
     // (agent="task:...") entirely — the pill and transcript notification are
     // main-agent only.
     if (eventType === 'model_retry') {
-      if (!isSubagent) {
+      // An outage holds every agent up alike, so a subagent's wait shows too.
+      if (typeof event.waiting_since === 'number') {
+        deps.applyModelStatus({ kind: 'waiting', since: event.waiting_since });
+      } else if (!isSubagent) {
         deps.applyModelStatus({
           kind: 'retrying',
           model: (event.model as string) || '',

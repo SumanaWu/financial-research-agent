@@ -45,6 +45,7 @@ from src.tools.wakeups.models import WakeupArtifact
 from src.tools.wakeups.quiet import quiet_result
 from src.server.utils.text_phase import TextPhaseTracker
 from src.utils.concurrency import aclose_within
+from src.utils.host_clock import host_clock
 from src.utils.stream_coalescing import (
     HEARTBEAT_EVENT_TYPE,
     DeltaCoalescer,
@@ -489,7 +490,7 @@ class RunSSEProducer:
 
                 # Check for timeout (if configured)
                 if self.workflow_timeout > 0:
-                    elapsed_time = time.time() - workflow_start_time
+                    elapsed_time = time.time() - workflow_start_time - host_clock.lost_since(workflow_start_time)
 
                     # Send warning at 90% of timeout
                     if not timeout_warning_sent and elapsed_time >= (self.workflow_timeout * timeout_warning_threshold):
@@ -688,6 +689,7 @@ class RunSSEProducer:
                                 "attempt",
                                 "max_retries",
                                 "delay_seconds",
+                                "waiting_since",
                                 *MODEL_FALLBACK_FIELDS,
                             ):
                                 if key in event_data:

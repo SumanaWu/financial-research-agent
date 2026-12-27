@@ -96,7 +96,7 @@ async def _await_within(
 
 async def iterate_until(
     stream: Any,
-    stop_at: float | None,
+    stop_at: float | Callable[[], float] | None,
     *,
     on_deadline: Callable[[], BaseException],
     close_timeout: float,
@@ -104,7 +104,8 @@ async def iterate_until(
     track: Callable[[asyncio.Task], None] | None = None,
 ) -> AsyncIterator[Any]:
     """Iterate ``stream`` until the wall-clock time ``stop_at``, then raise
-    ``on_deadline()``.
+    ``on_deadline()``. A callable is read again whenever the time it gave has
+    come, so an end that has moved is waited for.
 
     Each wait for the next item is its own task, on one context kept across
     items as ``async for`` would keep it, so the deadline ends a wait inside an
@@ -127,14 +128,20 @@ async def iterate_until(
     async def next_item() -> Any:
         return await anext(items, _END)
 
+    def left() -> float | None:
+        end = stop_at() if callable(stop_at) else stop_at
+        return None if end is None else end - time.time()
+
     try:
         while True:
-            remaining = None if stop_at is None else stop_at - time.time()
+            remaining = left()
             if remaining is not None and remaining <= 0:
                 raise on_deadline()
             step = asyncio.create_task(next_item(), context=context)
             try:
-                await asyncio.wait({step}, timeout=remaining)
+                while not step.done() and (remaining is None or remaining > 0):
+                    await asyncio.wait({step}, timeout=remaining)
+                    remaining = left()
             except asyncio.CancelledError:
                 step.cancel()
                 while not step.done():

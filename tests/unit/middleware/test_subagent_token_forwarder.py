@@ -959,3 +959,14 @@ async def test_a_malformed_call_answer_is_not_subagent_prose():
     await fw.finalize()
 
     assert not [r for r in task._test_records if r["event"] == "message_chunk"]
+
+
+@pytest.mark.asyncio
+async def test_forward_custom_passes_a_wait_for_the_model_but_not_a_retry() -> None:
+    registry = BackgroundTaskRegistry()
+    task = await _register(registry, task_id_override="abc123")
+    fwd = _SubagentTokenForwarder(registry, task.tool_call_id, "task:abc123")
+    await fwd.forward_custom({"type": "model_retry", "model": "m", "attempt": 1})
+    await fwd.forward_custom({"type": "model_retry", "model": "m", "attempt": 0, "waiting_since": 1798000000})
+    [record] = task._test_records
+    assert record["event"] == "model_retry" and record["data"]["waiting_since"] == 1798000000

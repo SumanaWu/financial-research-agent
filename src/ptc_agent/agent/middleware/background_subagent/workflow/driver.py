@@ -527,6 +527,7 @@ class WorkflowDriver:
         self._sem = asyncio.Semaphore(caps.max_concurrent_children)
         self._started_at = time.time()
         self.spec.run_task.stop_at = self._started_at + caps.run_timeout
+        self.spec.run_task.clock_from = self._started_at
         try:
             await self._emitter.emit(
                 "run_started",
@@ -538,7 +539,7 @@ class WorkflowDriver:
             self.spec.run_task.on_note = self._note
             if self.spec.resume_from:
                 self._finished = await self._finished_steps(self.spec.resume_from)
-            async with asyncio.timeout(caps.run_timeout):
+            async with asyncio.timeout(caps.run_timeout) as limit, host_clock.allows(limit, self._started_at):
                 outcome = await run_workflow_script(
                     self.spec.script,
                     self.spec.script_args,
@@ -1275,9 +1276,8 @@ class WorkflowDriver:
         caps = self.spec.caps
         started = self._started_at if self._started_at is not None else time.time()
         limit = min(caps.child_timeout, timeout or caps.child_timeout)
-        # Time the computer slept is not time the run used: the deadline that
-        # ends the run is on the monotonic clock, which stopped with it.
-        used = time.time() - started - host_clock.suspended_since(started)
+        # Time the computer slept, or no model answered, is not time the run used.
+        used = time.time() - started - host_clock.lost_since(started)
         return min(limit, caps.run_timeout - used)
 
     async def _await_child(self, run: _ChildRun, timeout: float | None = None) -> None:
@@ -1341,29 +1341,28 @@ class WorkflowDriver:
         """The child's result, or ``TimeoutError`` at its limit.
 
         The limit runs on the loop's clock, which the computer's sleep does
-        not advance. When it wakes, a child that shows no output within the
+        not advance; an outage of every model moves it on. When it wakes, a child that shows no output within the
         grace period has lost its model call: it raises ``_CutOffBySleep``
         when sending it again repeats nothing, and is otherwise left to its
         own retries and its limit.
         """
         task = run.task
         loop = asyncio.get_running_loop()
-        end = loop.time() + limit
+        end, started = loop.time() + limit, time.time()
         wake = host_clock.next_wake()
         try:
             while True:
                 await asyncio.wait(
-                    {task.asyncio_task, wake}, timeout=max(0.0, end - loop.time()),
+                    {task.asyncio_task, wake}, timeout=max(0.0, end + host_clock.outage_since(started) - loop.time()),
                     return_when=asyncio.FIRST_COMPLETED,
                 )
                 if task.asyncio_task.done():
                     return task.asyncio_task.result()
                 if not wake.done():
+                    if loop.time() < end + host_clock.outage_since(started):
+                        continue
                     raise asyncio.TimeoutError
                 slept, wake = wake.result(), host_clock.next_wake()
-                # The end the child was given is a wall time.
-                if task.stop_at is not None:
-                    task.stop_at += slept
                 seen = task.captured_event_count
                 await asyncio.wait({task.asyncio_task}, timeout=WAKE_GRACE_S)
                 if task.asyncio_task.done():

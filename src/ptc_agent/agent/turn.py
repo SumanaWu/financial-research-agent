@@ -71,6 +71,11 @@ def turn_guidance(config: AgentConfig, model_name: str) -> str:
     return resolve_prompt_guidance(model_name)
 
 
+#: DeepSeek's status page counts about six hours down in 90 days, over several
+#: incidents. Past this a run fails, and can be retried from where it stopped.
+OUTAGE_WAIT_S = 2 * 3600.0
+
+
 def build_model_resilience_middleware(
     config: AgentConfig, turn: TurnModel
 ) -> ModelResilienceMiddleware:
@@ -87,4 +92,5 @@ def build_model_resilience_middleware(
         # Every stack built from this config mounts compaction outside
         # resilience exactly when it is on.
         compacts_overflow=config.compaction.enabled,
+        outage_wait=OUTAGE_WAIT_S,
     )

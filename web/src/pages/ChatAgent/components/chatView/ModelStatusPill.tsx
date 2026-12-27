@@ -1,12 +1,14 @@
 import type React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader } from '@/components/ui/loader';
+import { useNow } from '@/hooks/useNow';
 import { useModelName, usePaidByLabel } from '@/hooks/useModelName';
 import type { ModelStatus } from '../../session/types';
 import { StatusLine } from './StatusLine';
 
 /* Model resilience: the provider is retrying the current
-   model, or has fallen back to a secondary. Transient —
+   model, has fallen back to a secondary, or the run waits
+   because none answers. Transient —
    cleared on the first content event, on error, or on stop. */
 export function ModelStatusPill({ modelStatus, isLoading }: {
   modelStatus: ModelStatus | null;
@@ -15,7 +17,15 @@ export function ModelStatusPill({ modelStatus, isLoading }: {
   const { t } = useTranslation();
   const name = useModelName();
   const paidBy = usePaidByLabel();
+  const now = useNow(15_000, modelStatus?.kind === 'waiting');
   if (!(modelStatus && isLoading)) return null;
+  if (modelStatus.kind === 'waiting') {
+    return (
+      <StatusLine glyph={<Loader size={14} className="text-(--color-accent-primary)" />}>
+        {t('chat.modelWaiting', { minutes: Math.max(0, Math.floor((now / 1000 - modelStatus.since) / 60)) })}
+      </StatusLine>
+    );
+  }
   const payer = modelStatus.kind === 'fallback' ? paidBy(modelStatus.paidBy, modelStatus.toModel, modelStatus.provider) : undefined;
   return (
     <StatusLine glyph={<Loader size={14} className="text-(--color-accent-primary)" />}>

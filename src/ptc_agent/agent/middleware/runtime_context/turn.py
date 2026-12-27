@@ -64,6 +64,8 @@ from ptc_agent.agent.middleware.runtime_context.surface import Surface, parse_su
 from ptc_agent.agent.middleware.runtime_context.templates import render_template
 from ptc_agent.agent.middleware.runtime_context.turn_context import HomeAway
 
+from src.utils.host_clock import host_clock
+
 logger = logging.getLogger(__name__)
 
 #: Row kind of the turn anchor. Rendered verbatim by ``update_row.md.j2``,
@@ -205,6 +207,8 @@ def run_clock(
     limit = configurable.get(TURN_TIME_LIMIT_KEY)
     if isinstance(limit, int | float) and limit > 0:
         ask = min(ask, timedelta(seconds=limit) / 3)
+        # The run could use neither the computer's sleep nor an outage.
+        end += host_clock.lost_since(end - limit)
     stop = min(TIME_UP_TOOLS_STOP_BEFORE, ask / 2)
     return datetime.fromtimestamp(end, tz=UTC), ask, stop
 

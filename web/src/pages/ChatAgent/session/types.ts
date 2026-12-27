@@ -112,6 +112,8 @@ interface SSEEvent {
  */
 export type ModelStatus =
   | { kind: 'retrying'; model: string; attempt: number; maxRetries: number }
+  /** No model answers: the run waits and asks again. `since` is epoch seconds. */
+  | { kind: 'waiting'; since: number }
   | { kind: 'fallback'; fromModel: string; toModel: string; paidBy?: string; provider?: string };
 
 /**

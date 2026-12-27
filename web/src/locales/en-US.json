@@ -2671,6 +2671,7 @@
     "errorUpstreamHeadlineModel": "{{model}} returned an error",
     "errorUpstreamHeadlineModelStatus": "{{model}} returned an error ({{status}})",
     "errorAttemptedModels": "Also tried:",
+    "modelWaiting": "The model service is unavailable. Waited {{minutes}} min; this continues by itself once it is back.",
     "modelRetrying": "{{model}} error — retrying ({{attempt}}/{{total}})…",
     "modelFallingBack": "Falling back to {{model}}…",
     "modelFallingBackPaid": "Falling back to {{model}} ({{payer}})…",

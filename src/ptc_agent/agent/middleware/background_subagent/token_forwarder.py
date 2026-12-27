@@ -235,7 +235,10 @@ class _SubagentTokenForwarder:
                     if k in payload
                 },
             }
-        elif (event := data.get("type")) in _ALLOWED_CUSTOM_EVENT_TYPES:
+        elif (event := data.get("type")) in _ALLOWED_CUSTOM_EVENT_TYPES or (
+            # Its wait for a model to come back; its own retries stay its own.
+            event == "model_retry" and data.get("waiting_since") is not None
+        ):
             # Nothing shows a subagent's summary count, so the buffer never
             # keeps it.
             if data.get("action") == "summary_progress":

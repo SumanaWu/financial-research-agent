@@ -148,6 +148,19 @@ describe('useChatMessages — model retry/fallback resilience', () => {
     await releaseHungSend(hang, send);
   });
 
+  it('an outage is shown whichever agent waits, and ends with the next answer', async () => {
+    const hang = mockHangingStreamWith([
+      { event: 'model_retry', agent: 'task:abc', model: 'model-alpha', attempt: 0, max_retries: 3, waiting_since: 1798000000 },
+    ]);
+    const { result } = renderHookWithProviders(() => useChatMessages('ws-out'));
+    const { send } = await startHungSend(result);
+
+    await waitFor(() => expect(result.current.modelStatus).toEqual({ kind: 'waiting', since: 1798000000 }));
+
+    await releaseHungSend(hang, send);
+    expect(result.current.modelStatus).toBeNull();
+  });
+
   it('model_fallback sets the fallback modelStatus AND appends a transcript notification', async () => {
     const hang = mockHangingStreamWith([
       {

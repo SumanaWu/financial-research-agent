@@ -64,6 +64,7 @@ from src.llms.claude_code import ClaudeCodeTarget
 from src.llms.llm import narrow_prompt_cache_key
 from src.observability.langsmith_tracer import with_run_tracer
 from src.utils.concurrency import iterate_until
+from src.utils.host_clock import host_clock
 from src.utils.stream_coalescing import HEARTBEAT_EVENT_TYPE
 
 logger = structlog.get_logger(__name__)
@@ -425,8 +426,9 @@ async def arun_subagent_streaming(
         if isinstance(deadline, int | float)
         else None
     )
+    started_at = time.time()
     if bg_task is not None:
-        bg_task.stop_at = stop_at
+        bg_task.stop_at, bg_task.clock_from = stop_at, started_at
     try:
         with _detached_from_launcher():
             # Sync, as the main graph runs: a model call confirms the steers
@@ -440,7 +442,7 @@ async def arun_subagent_streaming(
             async with aclosing(
                 iterate_until(
                     stream,
-                    stop_at,
+                    None if stop_at is None else lambda: stop_at + host_clock.lost_since(started_at),
                     on_deadline=lambda: SubagentTimeLimitError(
                         f"Timed out after "
                         f"{int(configurable.get(TURN_TIME_LIMIT_KEY) or 0)}s"
