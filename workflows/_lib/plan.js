@@ -19,7 +19,7 @@
     },
     required: ['status', 'summary', 'findings'],
   }
-  const FINDINGS_NOTE = `findings 的每一条是 {"text", "sources", "topic", "as_of", "entity", "metric", "period", "value", "unit", "scope", "rejects"}，前两项必填；files 的每一条是 {"path", "what"}。text 是一句可以单独核对的事实或结论，数字写全单位和期间；sources 写真实来源：你写出的数据文件路径、网页完整网址、或协作板编号（如 b12）。同一个指标请同时填 entity、metric、period、value、unit，便于程序发现来源之间的冲突；数字只属于公司的一部分（某个分部、地区或产品）时，在 scope 写明是哪一部分，text 里也写。取到的数据先存成文件再引用。缺少的东西写进 needs，每一条是 {"what": "缺什么，写全对象、期间和口径", "by": "谁更可能拿到，如 data-prep 或 research"}，你换个办法自己就能拿到的先自己拿；来源互相矛盾的写进 conflicts，不要猜。查清了协作板上哪一条是错的，就在给出正确数字的那条 finding 里写 "rejects": ["b63"]，被否定的条目不能再被引用。`
+  const FINDINGS_NOTE = `findings 的每一条是 {"text", "sources", "topic", "as_of", "entity", "metric", "period", "value", "unit", "scope", "rejects"}，前两项必填；files 的每一条是 {"path", "what"}。text 是一句可以单独核对的事实或结论，数字写全单位和期间；sources 写真实来源：你写出的数据文件路径、网页完整网址、或协作板编号（如 b12）。同一个指标请同时填 entity、metric、period、value、unit，便于程序发现来源之间的冲突；数字只属于公司的一部分（某个分部、地区或产品）时，在 scope 写明是哪一部分，text 里也写。取到的数据先存成文件再引用。缺少的东西写进 needs，每一条是 {"what": "缺什么，写全对象、期间和口径", "by": "谁更可能拿到，如 data-prep 或 research", "blocks": true 或 false}：没有它这一步的目标就达不到，而且应当查得到，才写 true，程序会马上派人去补；你换个办法自己就能拿到的先自己拿。查过原始来源、对方没有披露的，写成一条 finding（写明查过哪里），不要写进 needs。来源互相矛盾、你又判断不了用哪个的，写进 conflicts；只是口径或重述不同、你已经说明白的，不算矛盾。查清了协作板上哪一条是错的，就在给出正确数字的那条 finding 里写 "rejects": ["b63"]，被否定的条目不能再被引用。`
 
   // A table is written cell by cell, each a claim of its own: one wrong figure
   // then costs one cell and not the row, and every cell keeps its sources.
@@ -41,8 +41,9 @@
   }
 
   // A gap is filled when it shows, by a step the program adds before anything
-  // that waits for the one that reported it. Only what open steps lack and
-  // only once: what a second role cannot find either is a gap to report.
+  // that waits for the one that reported it. Only what the step says its goal
+  // cannot do without, in a small task, and once: what a second role cannot
+  // find either is a gap to report.
   const FILLS_PER_STEP = 2
   const FILLS_PER_RUN = 6
   const FILLERS = ['data-prep', 'research']
@@ -52,11 +53,12 @@
     const other = step.by === 'data-prep' ? 'research' : 'data-prep'
     const add = (role, key, line) => { (groups[role] = groups[role] || { needs: [], conflicts: [] })[key].push(line) }
     // Whoever reported a gap has already looked, so its own role is no filler.
-    for (const n of r.needs_by || []) add(FILLERS.includes(n.by) && n.by !== step.by ? n.by : other, 'needs', n.what)
-    // Sources that disagree are settled at the original.
-    for (const c of r.conflicts || []) add('data-prep', 'conflicts', c)
+    for (const n of (r.needs_by || []).filter((x) => x.blocks)) add(FILLERS.includes(n.by) && n.by !== step.by ? n.by : other, 'needs', n.what)
+    // Sources that disagree are settled at the original, when one side has not
+    // been there yet.
+    for (const c of (r.conflicts || []).filter((x) => !(r.tried || []).includes(x))) add('data-prep', 'conflicts', c)
     return Object.entries(groups).slice(0, FILLS_PER_STEP).map(([role, g], i) => ({
-      id: `${step.id}-fill${i + 1}`, by: role, needs: [step.id], optional: true, fills: step.id, took: g,
+      id: `${step.id}-fill${i + 1}`, by: role, needs: [step.id], optional: true, fills: step.id, took: g, size: 'small',
       title: `补：${step.title || step.id}`.slice(0, 40), deliverable: 'findings',
       goal: [
         `步骤“${step.title || step.id}”已经完成，但还有下面的问题。只补这些，不重做那一步。那一步的目标是：${clip(text(step.goal || ''), 600)}`,
@@ -136,6 +138,14 @@
           opts.title = opts.title || filled.goal || step.title || ''
         }
         const value = await act(name, opts)
+        if (name === 'data') {
+          if (value.error) return { status: 'failed', reason: value.error, detail: value.detail }
+          // Rows that are facts already go on the board, where they can be cited.
+          const facts = value.data.filter((r) => r && r.text && Array.isArray(r.sources) && r.sources.length)
+          if (!facts.length) return { status: value.count ? 'done' : 'blocked', value }
+          const posted = await act('board_post', { step: step.id, author: '程序', findings: facts })
+          return { status: 'done', value, summary: `程序取到 ${facts.length} 条事实`, entries: posted.ids }
+        }
         return { status: 'done', value, ...(value && value.file ? { files: [{ path: value.file }] } : {}), ...(value && value.markdown ? { summary: value.markdown } : {}) }
       }
       if (kind === 'workflow') {
@@ -171,7 +181,7 @@
         : wants === 'findings' ? FINDINGS_NOTE : ''
       const prompt = [material, note, rules].filter(Boolean).join('\n')
       const label = step.title || step.id
-      const base = { label, phase: options.phase || label, ...(step.timeout ? { timeout: step.timeout } : {}) }
+      const base = { label, phase: options.phase || label, ...(step.timeout ? { timeout: step.timeout } : {}), ...(step.size ? { size: step.size } : {}) }
       const opts = closed ? gate.roleOf(role, base) : { agentType: role, fallback: gate.roles[role] || [], ...base }
 
       if (wants === 'claims') {
@@ -208,10 +218,10 @@
         const reply = await gate.attempt(prompt, { ...opts, schema: FINDINGS })
         if (!reply.ok) return { status: 'failed', reason: reply.reason, detail: reply.detail }
         const v = reply.value
-        const lacks = (v.needs || []).map((n) => ({ what: needText(n), by: n && n.by })).filter((n) => n.what)
+        const lacks = (v.needs || []).map((n) => ({ what: needText(n), by: n && n.by, blocks: Boolean(n) && n.blocks === true })).filter((n) => n.what)
         const needs = lacks.map((n) => n.what)
         const posted = await act('board_post', { step: step.id, author: role, findings: v.findings || [], files: v.files || [], needs, conflicts: v.conflicts || [] })
-        return { status: v.status || 'done', summary: v.summary, files: v.files || [], needs, needs_by: lacks, conflicts: [...(v.conflicts || []), ...(posted.conflicts || [])], entries: posted.ids }
+        return { status: v.status || 'done', summary: v.summary, files: v.files || [], needs, needs_by: lacks, conflicts: [...(v.conflicts || []), ...(posted.conflicts || [])], tried: posted.at_original || [], entries: posted.ids }
       }
       const schema = typeof wants === 'object' ? { schema: wants } : {}
       const reply = await gate.attempt(prompt, { ...opts, ...schema })
@@ -231,7 +241,7 @@
 
     const showPlan = () => act('show_plan', { steps: steps.map((s) => ({ id: s.id, title: s.title || s.id, by: s.by, needs: s.needs || [] })) })
     const fillGaps = async (step, r) => {
-      if (mode !== 'board' || spec.fill === false || !r.entries || step.fills || !DONE.has(r.status)) return
+      if (mode !== 'board' || spec.fill === false || options.fill === false || !r.entries || step.fills || !DONE.has(r.status)) return
       const added = fillsFor(step, r).slice(0, Math.max(0, FILLS_PER_RUN - filled))
       if (!added.length) return
       filled += added.length

@@ -87,12 +87,13 @@ async def test_one_sentence_where_a_list_belongs_does_not_cost_another_plan() ->
 async def test_a_gap_is_filled_by_another_role_before_the_answer_without_a_new_plan() -> None:
     result, calls, _ = await _run([
         ok({"approach": "a", "title": "t", "steps": [STEP]}),
-        found("微软资本开支 444.77 亿美元", "https://sec.gov/msft", needs=[{"what": "微软管理层对 2025 财年投入的说法", "by": "data-prep"}, "苹果同期资本开支"]),
+        found("微软资本开支 444.77 亿美元", "https://sec.gov/msft", needs=[{"what": "微软管理层对 2025 财年投入的说法", "by": "data-prep", "blocks": True}, {"what": "苹果同期资本开支", "blocks": True}]),
         found("微软预计继续增加", "https://msft.com/call", needs=["苹果同期资本开支"]),
         answer(("微软 444.77 亿美元", ["b1"])), receipts(True),
     ])
     assert [c["subagent_type"] for c in calls] == ["general-purpose", "data-prep", "research", "equity-analyst", "verifier"]
     fill = calls[2]["prompt"]
+    assert calls[2]["call_limit"] == 20 and calls[1]["call_limit"] is None
     # Whoever reported the gap has already looked; it is told what is missing and what was done.
     assert "微软管理层对 2025 财年投入的说法" in fill and "苹果同期资本开支" in fill and "444.77 亿美元" in fill
     assert "微软预计继续增加" in calls[3]["prompt"]
@@ -117,9 +118,24 @@ async def test_sources_that_disagree_go_back_to_the_filing_and_what_waits_gets_t
 
 
 @pytest.mark.asyncio
+async def test_nobody_is_sent_after_what_does_not_stop_the_step_or_is_already_at_the_original() -> None:
+    """What a company does not disclose, and a figure beside its restatement, both filed."""
+    def figure(value):
+        return {"text": f"微软资本开支 {value} 亿美元", "sources": ["https://www.sec.gov/a", "https://www.sec.gov/b"][:1 if value > 500 else 2], "entity": "微软", "metric": "资本开支", "period": "FY2024", "value": value, "unit": "亿美元"}
+
+    result, calls, _ = await _run([
+        ok({"status": "done", "summary": "s", "findings": [figure(444.77), figure(557.0)], "needs": ["分部级拆分，10-K 没有披露", {"what": "管理层的看法", "by": "research"}]}),
+        answer(("微软 444.77 亿美元", ["b1"])), receipts(True),
+    ], steps=[STEP])
+    assert "filled" not in result and result["replans"] == 0 and [c["subagent_type"] for c in calls].count("research") == 0
+    # They are told, not hidden.
+    assert len(result["needs"]) == 2 and "557" in result["conflicts"][0]
+
+
+@pytest.mark.asyncio
 async def test_fills_stop_at_the_run_s_cap() -> None:
     steps = [{**STEP, "id": f"s{i}"} for i in range(8)]
-    lacking = [found(f"数字 {i}", f"https://x.com/{i}", needs=[{"what": f"缺 {i}", "by": "research"}]) for i in range(8)]
+    lacking = [found(f"数字 {i}", f"https://x.com/{i}", needs=[{"what": f"缺 {i}", "by": "research", "blocks": True}]) for i in range(8)]
     result, calls, _ = await _run([*lacking, *[found("补到了", "https://y.com/z")] * 6, answer(("数字 1", ["b1"])), receipts(True)], steps=steps, budget="small")
     assert len(result["filled"]) == 6 and len(result["needs"]) == 2
 

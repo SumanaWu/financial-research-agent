@@ -6,8 +6,9 @@ export const meta = {
 // The steps are data and run through the same plan.run as a declared workflow
 // (workflows/_lib/plan.js), so a plan that worked here can be saved as one.
 // The team starts small: the caller's own steps, or a plan of a few, and
-// plan.run adds whoever a reported gap calls for. A model plans again only
-// when a step failed or the user added something.
+// plan.run adds whoever a gap that blocks a step calls for, once. A model plans
+// again only when a step failed or the user added something, and nobody is sent
+// after gaps a second time.
 const BUDGETS = { small: { steps: 3, replans: 0 }, standard: { steps: 4, replans: 1 }, large: { steps: 8, replans: 2 } }
 const budget = BUDGETS[args.budget || 'standard']
 const MAX_LEFT = 12
@@ -100,13 +101,14 @@ log(`计划：${steps.map((s) => `${s.title || s.id}（${s.by}）`).join('、')}
 
 const topic = args.goal
 const results = {}
-const round = async () => plan.run({ steps }, args, { results, topic, keep: true })
-let state = await round()
+const round = async (fill) => plan.run({ steps }, args, { results, topic, keep: true, fill })
+let state = await round(true)
 
 // What a new plan would have to fix, as one text; '' when there is nothing.
 // Needs and conflicts somebody was already sent after are not planned again.
 const untried = (list) => list.filter((x) => !state.tried.includes(x)).slice(0, MAX_LEFT)
-const trouble = () => [
+const broken = () => steps.some((s) => ['failed', 'blocked', 'skipped'].includes(results[s.id].status))
+const trouble = () => !broken() ? '' : [
   ...state.gaps.map((g) => `- 缺口：${g}`),
   ...untried(state.needs).map((n) => `- 还缺：${n}`),
   ...untried(state.conflicts).map((c) => `- 来源冲突：${c}`),
@@ -128,7 +130,7 @@ ${wrong || '- 用户补充了新的要求'}
   if (more.problems || !more.steps.length) break
   const had = found()
   steps = [...steps, ...more.steps]
-  state = await round()
+  state = await round(false)
   // A round that found nothing new will not be the one before an answer.
   stalled = found() === had
 }

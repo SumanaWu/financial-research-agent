@@ -11,6 +11,8 @@ from jsonschema.validators import validator_for
 from referencing import Registry
 from referencing.exceptions import Unresolvable
 
+from ptc_agent.agent.middleware.background_subagent.task_budget import size_of
+
 if TYPE_CHECKING:
     from src.config.models import WorkflowOrchestrationConfig
 
@@ -110,6 +112,13 @@ def validate_dispatch(
                 f"opts.timeout must be a number of seconds between 10 and child_timeout ({caps.child_timeout})"
             )
         timeout = float(timeout)
+    calls = None
+    if opts.get("size") is not None:
+        try:
+            clock, calls = size_of(opts["size"])
+        except ValueError as error:
+            raise DispatchValidationError(f"opts.{error}") from None
+        timeout = timeout or clock
     delay = opts.get("delay") or 0
     if isinstance(delay, bool) or not isinstance(delay, (int, float)) or not 0 <= delay <= MAX_DELAY_S:
         raise DispatchValidationError(f"opts.delay must be a number of seconds up to {MAX_DELAY_S}")
@@ -127,6 +136,7 @@ def validate_dispatch(
         "phase": normalized_phase,
         "schema": schema,
         "timeout": timeout,
+        "calls": calls,
         "closed": bool(closed),
         "delay": float(delay),
     }

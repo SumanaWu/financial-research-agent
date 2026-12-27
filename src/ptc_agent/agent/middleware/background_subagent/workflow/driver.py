@@ -1173,6 +1173,7 @@ class WorkflowDriver:
                     owner_task_id=self.wf_task_id,
                     base_configurable=self._child_configurable(rec, schema),
                     time_limit=self._child_time_limit(rec.get("timeout")),
+                    call_limit=rec.get("calls"),
                 )
                 await self._emitter.emit(
                     "child_started",

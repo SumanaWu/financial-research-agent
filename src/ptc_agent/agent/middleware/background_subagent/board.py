@@ -210,7 +210,10 @@ class Board:
         conflicts: Iterable[Any] = (),
         decisions: Iterable[Any] = (),
     ) -> dict[str, Any]:
-        """Add what one agent found; returns ``{ids, conflicts, requests}``."""
+        """Add what one agent found; returns ``{ids, conflicts, at_original,
+        requests}``. ``at_original`` are the conflicts whose two sides both cite
+        the original already, such as a figure and its later restatement: there
+        is nowhere better to look, only a version to choose."""
         drafts: list[dict[str, Any]] = []
         for f in findings:
             if not isinstance(f, dict) or not str(f.get("text") or "").strip():
@@ -236,6 +239,7 @@ class Board:
                 draft.update(extra)
         ids: list[str] = []
         clashes: list[str] = []
+        at_original: list[str] = []
         requests: list[str] = []
         async with self._editing() as state:
             for draft in drafts:
@@ -260,6 +264,8 @@ class Board:
                     if clash is not None and clash["id"] not in rejects:
                         _dispute(entry, clash)
                         clashes.append(f"{clash['id']} 与 {entry['id']}：{clash['text']} ／ {entry['text']}")
+                        if all(grade(e["sources"]) == "official" for e in (entry, clash)):
+                            at_original.append(clashes[-1])
                     state["entries"].append(entry)
                 if entry.get("status") != "unsourced":
                     _settle(entry, rejects, state["entries"])
@@ -270,7 +276,7 @@ class Board:
                     state["entries"].append({"id": f"b{state['seq']}", "kind": "request", "status": "open", "topic": "争议",
                                              "text": _clean(text, MAX_TEXT), "sources": [], "author": author,
                                              "steps": [step] if step else [], "at": round(time.time())})
-        return {"ids": ids, "conflicts": clashes, "requests": requests}
+        return {"ids": ids, "conflicts": clashes, "at_original": at_original, "requests": requests}
 
     async def answer(self, entry_id: str, answer: str, *, by: str, sources: Iterable[str] = ()) -> dict[str, Any] | None:
         """Close a request with what someone found. The entry as it now
