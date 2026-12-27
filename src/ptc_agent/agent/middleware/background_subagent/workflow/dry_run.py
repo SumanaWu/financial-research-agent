@@ -157,6 +157,11 @@ class _Rehearsal:
         if name == "render_claims":
             await self._needs_output()
             return {"file": "reports/rehearsal.md", "markdown": _TEXT}
+        if name == "data":
+            if not self.card.allows("data.read"):
+                raise WorkflowUsageError("act('data') needs the permission data.read, which this workflow's card does not hold")
+            self.used.add("data.read")
+            return {"count": 0, "data": [], "source": "rehearsal"}
         if name == "check_claims":
             return {"ok": True, "issues": [], "fixes": []}
         return {"id": _QID, "text": _TEXT, "paragraphs": 0}

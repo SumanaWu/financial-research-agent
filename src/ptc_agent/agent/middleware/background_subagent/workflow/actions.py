@@ -8,11 +8,12 @@ collaboration board otherwise. None of them calls a model.
 
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
 from typing import TYPE_CHECKING, Any
 
-from ptc_agent.agent.capabilities import OUTPUT_WRITE
+from ptc_agent.agent.capabilities import DATA_READ, OUTPUT_WRITE
 from ptc_agent.agent.middleware.background_subagent.board import cell_of
 from ptc_agent.agent.middleware.background_subagent.workflow.declarative import (
     MAX_TEAM_STEPS,
@@ -215,8 +216,24 @@ async def show_plan(run: "WorkflowDriver", frame: "RunFrame", opts: dict[str, An
     return {"ok": True}
 
 
+async def data(run: "WorkflowDriver", frame: "RunFrame", opts: dict[str, Any]) -> dict[str, Any]:
+    """One of the server's data calls, as code in the sandbox gets it from
+    ``tools.*``: ``{data, count, source, ...}`` or ``{error, detail}``. The
+    program collects what a step needs without a model writing the code."""
+    from src.server.services import open_data
+
+    if not frame.card.allows(DATA_READ):
+        raise WorkflowUsageError(f"act('data') needs the permission {DATA_READ}, which this workflow's card does not hold")
+    name, args = str(opts.get("call") or ""), opts.get("args")
+    if name not in open_data.CALLS:
+        raise WorkflowUsageError(f"act('data', {{call, args}}): '{name}' is not a call (available: {', '.join(open_data.CALLS)})")
+    # Through JSON, as the sandbox's copy comes: dates and exact numbers as text.
+    answer = await open_data.call(name, args if isinstance(args, dict) else {}, run.spec.base_configurable.get("user_id"))
+    return json.loads(json.dumps(answer, default=str))
+
+
 ACTIONS = {
     "evidence": evidence, "lookup": lookup, "check_claims": check_claims, "render_claims": render_claims,
     "board_read": board_read, "board_post": board_post, "capabilities": capabilities, "check_plan": check_plan,
-    "show_plan": show_plan,
+    "show_plan": show_plan, "data": data,
 }

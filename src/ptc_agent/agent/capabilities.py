@@ -19,9 +19,10 @@ CARD_FIELDS = ("purpose", "use_when", "avoid_when", "returns", "side_effects")
 #: What a workflow may ask the host to do beyond dispatching subagents. The
 #: host enforces it: an action outside the card's list is refused.
 EVIDENCE_READ = "evidence.read"  # read and check against a delivered research
+DATA_READ = "data.read"  # read public market, company and macro data, and the user's simulated account
 OUTPUT_WRITE = "output.write"  # write its own results (answers, memos, rendered files)
 RESEARCH_PRODUCE = "research.produce"  # collect, prepare and seal a research: shipped workflows only
-PERMISSIONS = (EVIDENCE_READ, OUTPUT_WRITE, RESEARCH_PRODUCE)
+PERMISSIONS = (EVIDENCE_READ, DATA_READ, OUTPUT_WRITE, RESEARCH_PRODUCE)
 
 #: Free text a card may carry, and its cap. The whole card is copied into
 #: prompts and records, so it answers to a bound of its own.

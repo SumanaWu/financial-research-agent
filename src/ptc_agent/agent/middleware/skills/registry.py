@@ -337,6 +337,36 @@ SKILL_REGISTRY: dict[str, SkillDefinition] = {
         # path for the health check; the command reaches it any time after.
         command="portfolio-diagnosis",
     ),
+    "investment-review": SkillDefinition(
+        name="investment-review",
+        description="Whether to buy, add to, hold, trim or sell one US stock, argued from both sides and checked, and how the decision becomes an order in the simulated account when there is one. Triggers on should I buy X, should I sell X, is it time to add, 要不要买, 该不该卖, 加仓还是减仓.",
+        skill_md_path="skills/investment-review/SKILL.md",
+        command="investment-review",
+    ),
+    "decision-review": SkillDefinition(
+        name="decision-review",
+        description="Judge past investment decisions once their review day has come: were they right, was it judgment or luck, and what to change. Triggers on review my decisions, how did that trade turn out, weekly review, 复盘, 当时的判断对不对.",
+        skill_md_path="skills/decision-review/SKILL.md",
+        command="decision-review",
+    ),
+    "why-moving": SkillDefinition(
+        name="why-moving",
+        description="Why a stock, sector or the market moved: what is its own and what is the market's, the dated cause with who stands behind it, and what followed such moves before. Says so when no reliable cause is found. Triggers on why is X down, why did X jump, what happened to X today, 为什么跌, 异动.",
+        skill_md_path="skills/why-moving/SKILL.md",
+        command="why-moving",
+    ),
+    "news-check": SkillDefinition(
+        name="news-check",
+        description="Whether a report, rumour or screenshot about a company or market is true: finds the original, counts independent sources without reprints, and gives one of five verdicts. Triggers on is this true, is this news real, verify this, fact-check, 这消息是真的吗, 核实.",
+        skill_md_path="skills/news-check/SKILL.md",
+        command="news-check",
+    ),
+    "macro-regime": SkillDefinition(
+        name="macro-regime",
+        description="Where the US economy and rates stand and which way they move, from dated FRED series, and what that has meant for a kind of company or portfolio. Triggers on macro environment, rate cycle, is a recession coming, how do rates affect X, 宏观环境, 加息降息影响.",
+        skill_md_path="skills/macro-regime/SKILL.md",
+        command="macro-regime",
+    ),
     "model-update": SkillDefinition(
         name="model-update",
         description="Refresh an existing financial model after a print, a guidance change, a consensus move, a filing, a KPI release or a capital-structure change. Triggers on update the model, roll it forward, the new quarter is out, revise estimates, refresh the price target.",

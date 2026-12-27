@@ -78,9 +78,13 @@ Set `phase` per dispatch rather than calling `phase()` inside a stage: items run
 
 ## A team for a task no workflow covers
 
-`RunWorkflow(workflow="team", params={"goal": "...", "steps": [...]})` runs your steps on the shared board, sends someone after each gap or conflict a step reports, and delivers sentences the program and a verifier checked. Use it when later steps depend on earlier ones or the figures must be checked; not for something one or two `Task` calls answer.
+`RunWorkflow(workflow="team", params={"goal": "...", "steps": [...]})` runs your steps on the shared board, sends someone after what a step reports it cannot do without, and delivers sentences the program and a verifier checked. Use it when later steps depend on earlier ones or the figures must be checked; not for something one or two `Task` calls answer.
 
 `goal` must be complete in itself (entities, period, purpose, language). Pass the 2 to 4 `steps` you would start with, in the form below; collecting and analysing only, since writing and checking are added. Without them a planner writes the steps first, one more model call. Optional: `"inputs"` (files, board ids), `"constraints"`, `"deliverable"`, `"budget"` (`small`, `standard`, `large`). Report its `answer` as given with `gaps` and `conflicts`; do not add figures of your own.
+
+## investment-review: a decision on one stock
+
+`RunWorkflow(workflow="investment-review", params={"symbol": "KO", "question": "...", "horizon": "...", "holds": true})` collects the figures, has two analysts look into the business and the news, lets both sides argue once, has somebody who argued neither rule, and checks every sentence of the conclusion. Only `"symbol"` is required; `"holds"` left out is answered by the simulated account. It places no order. The skill `investment-review` says what to do with its result.
 
 ## Declared workflows
 

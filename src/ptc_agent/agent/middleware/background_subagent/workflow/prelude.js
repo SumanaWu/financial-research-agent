@@ -60,7 +60,7 @@
   };
 
   // A program action any workflow can use: evidence, lookup, check_claims,
-  // render_claims, board_read, board_post, capabilities, check_plan.
+  // render_claims, board_read, board_post, capabilities, check_plan, data.
   globalThis.act = async function act(action, opts) {
     return call(hostCall, "act(action", action, opts);
   };

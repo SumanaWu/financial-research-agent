@@ -25,7 +25,7 @@ MAX_PLAN_BYTES = 64 * 1024
 
 _STEP_ID = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 #: Program actions a step may name (``by: "action:<name>"``).
-STEP_ACTIONS = ("evidence", "lookup", "check_claims", "render_claims", "board_read", "board_post")
+STEP_ACTIONS = ("data", "evidence", "lookup", "check_claims", "render_claims", "board_read", "board_post")
 DELIVERABLES = ("claims", "findings", "text")
 _STEP_KEYS = {
     "id", "by", "goal", "needs", "inputs", "deliverable", "acceptance", "gate", "closed",

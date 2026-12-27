@@ -1,0 +1,36 @@
+{
+  "purpose": "Decides whether to buy, add, hold, trim or sell one US stock: the program collects the figures, two analysts look into the business and the news, both sides argue once from the same evidence, someone who argued neither rules, and every sentence of the conclusion is checked.",
+  "use_when": "The user asks whether to buy, add to, trim or sell one stock, or wants an investment decision on it with the case for and against.",
+  "avoid_when": "A question of fact or a price; why it moved (skill why-moving); a full company report (StartCompanyResearch); an order whose reasons the user has already decided.",
+  "returns": "The decision, its reason, the strongest objection, what would show it wrong, when to review it, how much the simulated account's limits still allow, what is missing, and the file with numbered sources.",
+  "side_effects": "Writes reports/<title>-<run>.md and posts to the thread's board. It places no order.",
+  "params": {
+    "type": "object",
+    "properties": {
+      "symbol": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 12,
+        "description": "One US ticker."
+      },
+      "question": {
+        "type": "string",
+        "maxLength": 600,
+        "description": "What prompted it: an event, a level, the user's own view or horizon."
+      },
+      "horizon": {
+        "type": "string",
+        "maxLength": 60,
+        "description": "How long it would be held; six to twelve months when left out."
+      },
+      "holds": {
+        "type": "boolean",
+        "description": "Whether the user already owns it. Left out, the simulated account answers."
+      }
+    },
+    "required": ["symbol"],
+    "additionalProperties": false
+  },
+  "permissions": ["data.read", "output.write"],
+  "takes_messages": true
+}
