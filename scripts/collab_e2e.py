@@ -93,7 +93,7 @@ def settle(thread_id: str, workspace: str, limit_s: float) -> dict:
         time.sleep(6)
         try:
             status = call("GET", f"/threads/{thread_id}/status", timeout=60)
-        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError):
+        except OSError:
             continue
         busy = status.get("status") in ("active", "running", "in_progress", "queued") or status.get("active_tasks") or status.get("pending_report_back")
         if status.get("status") == "interrupted":
