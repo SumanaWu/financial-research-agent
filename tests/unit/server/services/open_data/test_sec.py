@@ -1,0 +1,172 @@
+"""SEC figures for agents' code: what is picked, named and refused."""
+
+from __future__ import annotations
+
+import pytest
+
+from src.server.services import open_data
+from src.server.services.open_data import sec, source
+from src.server.services.open_data.source import Source, SourceError
+
+INSTANCE = """<xbrl xmlns="http://www.xbrl.org/2003/instance" xmlns:xbrldi="http://xbrl.org/2006/xbrldi" xmlns:us-gaap="http://fasb.org/us-gaap/2025" xmlns:co="http://co.com/2025">
+{contexts}
+<unit id="usd"><measure>iso4217:USD</measure></unit>
+{facts}
+</xbrl>"""
+
+
+def context(name: str, start: str, end: str, **dims: str) -> str:
+    members = "".join(f'<xbrldi:explicitMember dimension="us-gaap:{a}">co:{m}</xbrldi:explicitMember>' for a, m in dims.items())
+    return (f'<context id="{name}"><entity><identifier scheme="s">1</identifier>{f"<segment>{members}</segment>" if members else ""}</entity>'
+            f"<period><startDate>{start}</startDate><endDate>{end}</endDate></period></context>")
+
+
+def fact(where: str, value: str, tag: str = "us-gaap:Revenues") -> str:
+    return f'<{tag} contextRef="{where}" unitRef="usd" decimals="-6">{value}</{tag}>'
+
+
+YEAR = ("2025-01-01", "2025-12-31")
+
+
+def test_segments_keep_the_operating_figure_the_total_and_parts_of_parts() -> None:
+    body = INSTANCE.format(
+        contexts="".join([
+            context("all", *YEAR), context("quarter", "2025-10-01", "2025-12-31"),
+            context("a", *YEAR, StatementBusinessSegmentsAxis="BrandSegmentMember"),
+            context("a_op", *YEAR, StatementBusinessSegmentsAxis="BrandSegmentMember", ConsolidationItemsAxis="OperatingSegmentsMember"),
+            context("b", *YEAR, StatementBusinessSegmentsAxis="OtherSegmentMember"),
+            context("a_cn", *YEAR, StatementBusinessSegmentsAxis="BrandSegmentMember", SubsegmentsAxis="GreaterChinaMember"),
+            context("a_eu", *YEAR, StatementBusinessSegmentsAxis="BrandSegmentMember", SubsegmentsAxis="EuropeMember"),
+            context("legal", *YEAR, LegalEntityAxis="ParentMember"),
+        ]),
+        facts="".join([
+            fact("all", "100"), fact("quarter", "25"), fact("a", "80"), fact("a_op", "85"), fact("b", "20"), fact("a_cn", "30"), fact("a_eu", "50"), fact("legal", "7"),
+            fact("a", "3", "co:OnlyOneMemberHasThis"), fact("all", "x"),
+        ]),
+    )
+    rows = sec._segment_rows(body.encode(), "annual", 3, {"BrandSegmentMember": "The Brand"})
+    assert [(r["axis"], r["member"], r["metric"], r["value"]) for r in rows] == [
+        ("total", "Total company", "revenue", 100),
+        ("segment", "Other", "revenue", 20), ("segment", "The Brand", "revenue", 85),
+        ("segment / subsegment", "The Brand / Europe", "revenue", 50), ("segment / subsegment", "The Brand / Greater China", "revenue", 30),
+    ]
+
+
+def test_a_member_is_named_as_the_company_names_it() -> None:
+    labels = b"""<linkbase xmlns="http://www.xbrl.org/2003/linkbase" xmlns:xlink="http://www.w3.org/1999/xlink">
+      <loc xlink:label="l1" xlink:href="co.xsd#co_ConsumerMember"/><labelArc xlink:from="l1" xlink:to="t1"/>
+      <label xlink:label="t1" xlink:role="http://www.xbrl.org/2003/role/label">Consumer &amp; Community Banking [Member]</label></linkbase>"""
+    assert sec._member_labels(labels) == {"ConsumerMember": "Consumer & Community Banking"}
+    assert sec._member_name("GreaterChinaSegmentMember") == "Greater China"
+
+
+def test_filing_text_keeps_a_table_row_on_one_line_and_finds_the_passage() -> None:
+    page = "<html><body><p>Intro words.</p>" + "<p>Filler text about nothing.</p>" * 200 + (
+        "<table><tr><td>Gross margin</td><td>$</td><td>19,911</td><td>(</td><td>2</td><td>)%</td></tr></table>"
+        "<p>Greater China revenues fell on lower traffic.</p></body></html>")
+    text = sec._plain_text(page.encode())
+    assert "Gross margin | $19,911 | (2)%" in text
+    found = sec._passages(text, "Greater China traffic", most=1)
+    assert "lower traffic" in found[0]["text"] and len(found) == 1
+    assert sec._passages(text, "zebra") == []
+
+
+def test_only_choices_to_trade_look_like_it() -> None:
+    form = b"""junk<ownershipDocument><aff10b5One>1</aff10b5One><reportingOwner><reportingOwnerId><rptOwnerName>DOE J</rptOwnerName></reportingOwnerId>
+      <reportingOwnerRelationship><isDirector>1</isDirector></reportingOwnerRelationship></reportingOwner><nonDerivativeTable><nonDerivativeTransaction>
+      <transactionDate><value>2026-01-05</value></transactionDate><transactionCoding><transactionCode>S</transactionCode></transactionCoding>
+      <transactionAmounts><transactionShares><value>100</value></transactionShares><transactionPricePerShare><value>2.5</value></transactionPricePerShare>
+      <transactionAcquiredDisposedCode><value>D</value></transactionAcquiredDisposedCode></transactionAmounts></nonDerivativeTransaction></nonDerivativeTable></ownershipDocument>"""
+    (row,) = sec._insider_rows(form)
+    assert row["title"] == "Director" and row["value"] == 250.0 and row["planned_10b5_1"] and not row["acquired"] and row["what"] == "sold on the market"
+
+
+@pytest.fixture
+def edgar(monkeypatch):
+    """EDGAR with one company, and no cache."""
+    asked: list[tuple[str, str]] = []
+    year = {"form": "10-K", "filed": "2026-02-01", "fy": 2025, "fp": "FY", "accn": "0001-26-000001"}
+
+    def annual(value):
+        return {"units": {"USD": [{**year, "start": "2025-01-01", "end": "2025-12-31", "val": value}]}}
+
+    pages = {
+        "company_tickers.json": {"0": {"cik_str": 7, "ticker": "CO", "title": "Co Inc"}},
+        "CIK0000000007.json": {"name": "Co", "filings": {"recent": {
+            "accessionNumber": ["0001-26-000001"], "form": ["10-K"], "filingDate": ["2026-02-01"], "acceptanceDateTime": ["2026-02-01T21:00:00.000Z"],
+            "reportDate": ["2025-12-31"], "items": [""], "primaryDocument": ["co.htm"], "primaryDocDescription": ["10-K"]}}},
+        "facts": {"facts": {"us-gaap": {"Revenues": annual(200), "GrossProfit": annual(80), "NetIncomeLoss": annual(20),
+                                        "NetCashProvidedByUsedInOperatingActivities": annual(50), "PaymentsToAcquirePropertyPlantAndEquipment": annual(10)}}},
+    }
+
+    async def fake(self, url, *, params=None, headers=None):
+        asked.append((url, headers["User-Agent"]))
+        return pages["facts" if "companyfacts" in url else url.rsplit("/", 1)[-1]]
+
+    async def identity(user_id):
+        return "Jane jane@real.com" if user_id else None
+
+    monkeypatch.setattr(Source, "json", fake)
+    monkeypatch.setattr(sec, "_identity", identity)
+    monkeypatch.setattr(source, "_redis", lambda: None)
+    return asked
+
+
+@pytest.mark.asyncio
+async def test_financials_answer_for_the_companies_that_exist_and_name_the_one_that_does_not(edgar) -> None:
+    out = await open_data.call("sec_financials", {"symbols": ["co", "NOPE"]}, "u")
+    (row,) = out["data"]
+    assert row["symbol"] == "CO" and row["fiscal_label"] == "FY2025" and row["gross_margin"] == 0.4 and row["free_cashflow"] == 40 and row["fcf_margin"] == 0.2
+    assert row["source_url"].endswith("/data/7/000126000001/") and "operating_income" in out["not_tagged"]["CO"]
+    assert list(out["failed"]) == ["NOPE"] and out["count"] == 1
+    assert "jane" not in str(out).lower()
+
+
+@pytest.mark.asyncio
+async def test_nothing_found_or_asked_wrongly_is_an_error_envelope(edgar) -> None:
+    assert (await open_data.call("sec_financials", {"symbols": ["NOPE"]}, "u"))["error"] == "not_found"
+    assert (await open_data.call("sec_financials", {"symbols": ["CO"], "count": 99}, "u"))["error"] == "invalid_argument"
+    assert (await open_data.call("sec_nothing", {}, "u"))["error"] == "invalid_argument"
+    # The archive wants a name and email; without a saved one nothing is asked of it.
+    before = len(edgar)
+    assert (await open_data.call("sec_filing_text", {"symbol": "CO"}, None))["error"] == "client_unavailable"
+    assert not any("/Archives/" in url for url, _ in edgar[before:])
+
+
+@pytest.mark.asyncio
+async def test_a_source_reads_only_its_own_hosts_and_rests_after_failing(monkeypatch) -> None:
+    asked = []
+
+    class Down:
+        def __init__(self, **_):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return False
+
+        async def get(self, url, **_):
+            asked.append(url)
+            raise source.httpx.ConnectError("no route to secret-host")
+
+    monkeypatch.setattr(source.httpx, "AsyncClient", Down)
+    monkeypatch.setattr(source, "_redis", lambda: None)
+
+    async def at_once(_):
+        return None
+
+    monkeypatch.setattr(source.asyncio, "sleep", at_once)
+    down = Source("Test", hosts=frozenset({"ok.com"}))
+    with pytest.raises(SourceError) as refused:
+        await down.get("https://evil.com/x")
+    assert refused.value.code == "invalid_argument" and not asked
+    for _ in range(4):
+        with pytest.raises(SourceError) as failed:
+            await down.get("https://ok.com/x")
+        assert "secret-host" not in failed.value.detail
+    tried = len(asked)
+    with pytest.raises(SourceError, match="not asked again"):
+        await down.get("https://ok.com/x")
+    assert len(asked) == tried

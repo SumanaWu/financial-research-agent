@@ -36,6 +36,7 @@ _MCP_SHARED_RUNTIME_FILES: tuple[str, ...] = (
     "_dates.py",
     "_envelope.py",
     "_extract.py",
+    "_gateway.py",
     "_schemas.py",
     "_yf_common.py",
 )

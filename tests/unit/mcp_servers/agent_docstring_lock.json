@@ -719,6 +719,138 @@
       "symbol"
     ]
   },
+  "mcp:sec_data:get_company_events": {
+    "doc_lines": [
+      "What companies filed with the SEC since a date: 8-K events, reports, large",
+      "holders, offerings, mergers. Use for \"what happened\" and to date an event.",
+      "",
+      "Args:",
+      "    symbols: 1 to 20 tickers.",
+      "    since: YYYY-MM-DD; default 90 days ago.",
+      "    kinds: From event, report, holder, offering, merger, proxy, insider;",
+      "        default all but proxy and insider.",
+      "",
+      "Returns:",
+      "    dict: {since, count, data, source, failed}. data: list of {symbol, filed,",
+      "    accepted_at, kind, form, items, period_end, accession, url}, ascending;",
+      "    items name the 8-K subject (\"2.02 Results of operations\"); accepted_at is",
+      "    when it became public, UTC. On error: {error, detail}."
+    ],
+    "params": [
+      "kinds",
+      "since",
+      "symbols"
+    ],
+    "required": [
+      "symbols"
+    ]
+  },
+  "mcp:sec_data:get_filing_text": {
+    "doc_lines": [
+      "The text of a company's SEC filing: the passages on a question, or all of",
+      "it for code to search. For what management said and why figures moved.",
+      "",
+      "Args:",
+      "    symbol: One ticker.",
+      "    form: The newest of this form: 10-K, 10-Q, 8-K, 20-F, DEF 14A.",
+      "    query: Words to find, in the filing's language. Omit for the whole text,",
+      "        300,000 characters or more; keep it in a variable, do not print it.",
+      "    accession: One particular filing instead, from get_company_events.",
+      "",
+      "Returns:",
+      "    dict: {symbol, form, filed, period_end, accession, source_url, count, data,",
+      "    source}. data: list of {at, text} in reading order, up to 8 passages, or one",
+      "    item with everything. A table row is one line, cells separated by \" | \".",
+      "    On error: {error, detail}."
+    ],
+    "params": [
+      "accession",
+      "form",
+      "query",
+      "symbol"
+    ],
+    "required": [
+      "symbol"
+    ]
+  },
+  "mcp:sec_data:get_financials": {
+    "doc_lines": [
+      "Income, cash flow and balance sheet figures with ratios, as filed with",
+      "the SEC. First choice for US-listed companies: pass all of them at once.",
+      "",
+      "Args:",
+      "    symbols: 1 to 20 tickers, [\"AAPL\", \"MSFT\"].",
+      "    period: annual or quarter.",
+      "    count: Newest periods of each, 1 to 10.",
+      "",
+      "Returns:",
+      "    dict: {count, data, source, not_tagged, failed}. data: one flat dict per",
+      "    company and period, ascending: {symbol, period_end, fiscal_label \"FY2026\",",
+      "    currency, revenue, gross_profit, operating_income, net_income,",
+      "    operating_cashflow, capex, free_cashflow, assets, equity, debt_total,",
+      "    cash_total, buybacks, dividends, sbc, gross_margin, operating_margin,",
+      "    fcf_margin, revenue_growth, source_url, tags}. Units of `currency`; ratios",
+      "    are fractions; a figure not tagged is absent. On error: {error, detail}."
+    ],
+    "params": [
+      "count",
+      "period",
+      "symbols"
+    ],
+    "required": [
+      "symbols"
+    ]
+  },
+  "mcp:sec_data:get_insider_trades": {
+    "doc_lines": [
+      "Share transactions by a company's directors, officers and 10% owners, from",
+      "SEC Form 4. Only codes P and S are choices to trade on the market.",
+      "",
+      "Args:",
+      "    symbol: One ticker.",
+      "    days: How far back, 1 to 365.",
+      "",
+      "Returns:",
+      "    dict: {symbol, currency, since, count, data, source}. data: list of {date,",
+      "    owner, title, code, what, acquired, shares, price, value, shares_after,",
+      "    planned_10b5_1, filed, url}, ascending. planned_10b5_1 is a sale scheduled",
+      "    in advance, which says little. On error: {error, detail}."
+    ],
+    "params": [
+      "days",
+      "symbol"
+    ],
+    "required": [
+      "symbol"
+    ]
+  },
+  "mcp:sec_data:get_segments": {
+    "doc_lines": [
+      "Revenue, profit and other figures by segment, geography and product, from",
+      "the company's latest report. SEC filers only.",
+      "",
+      "Args:",
+      "    symbol: One ticker.",
+      "    period: annual or quarter.",
+      "    count: Periods, 1 to 3; one report holds no more.",
+      "",
+      "Returns:",
+      "    dict: {symbol, form, filed, source_url, count, data, source}. data: list of",
+      "    {axis, member, metric, tag, period_start, period_end, value, unit}. axis is",
+      "    total, segment, geography, product, or two joined as \"segment / subsegment\"",
+      "    with member \"Brand / Greater China\". metric is revenue, operating_income,",
+      "    gross_profit, ..., else the company's own tag. \"total\" rows are the company's,",
+      "    to check sums against. On error: {error, detail}."
+    ],
+    "params": [
+      "count",
+      "period",
+      "symbol"
+    ],
+    "required": [
+      "symbol"
+    ]
+  },
   "mcp:yf_analysis:get_analyst_price_targets": {
     "doc_lines": [
       "Analyst price-target summary for a stock. Use for consensus target vs.",

@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "finworkbench-market-data",
   "version": "1.0.0",
-  "description": "Prices, fundamentals, macro and options from FinWorkbench's own data layer. OHLCV and short interest, multi-year statements and ownership, treasury rates and the earnings calendar, and the full options chain.",
+  "description": "Prices, fundamentals, SEC filings, macro and options from FinWorkbench's own data layer. OHLCV and short interest, statements and segments as filed, ownership, treasury rates and the earnings calendar, and the full options chain.",
   "license": "Apache-2.0",
   "keywords": [
     "market-data",
@@ -10,7 +10,8 @@
     "macro",
     "options",
     "ohlcv",
-    "earnings-calendar"
+    "earnings-calendar",
+    "sec-filings"
   ],
   "extensions": {
     "ai.finworkbench": {
@@ -34,6 +35,11 @@
           "description": "Options contracts chain, historical OHLCV, and delayed snapshots",
           "instruction": "Use for in-depth options analysis: list contracts/chain (get_options_chain), historical OHLCV bars (get_options_prices), and snapshots with session prices, greeks, IV and open interest (get_options_snapshot). Returns raw JSON for programmatic analysis, charting, and strategy modeling. Options tickers use format O:AAPL251219C00150000.",
           "tool_exposure_mode": "summary"
+        },
+        "sec_data": {
+          "description": "US-listed companies' statements, segments, filings and insider trades, as filed with the SEC",
+          "instruction": "First choice for the figures of companies that file with the SEC (foreign issuers with a 20-F included): one get_financials call covers up to 20 companies with ratios and source URLs, get_segments gives the breakdown by segment, geography and product. Do not download filings or call SEC yourself. Loop, join and calculate in one script.",
+          "tool_exposure_mode": "detailed"
         }
       }
     }

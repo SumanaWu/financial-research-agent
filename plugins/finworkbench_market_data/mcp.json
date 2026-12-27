@@ -50,6 +50,16 @@
       "env": {
         "MARKETBRIDGE_DATA_URL": "${MARKETBRIDGE_DATA_URL}"
       }
+    },
+    "sec_data": {
+      "type": "stdio",
+      "command": "uv",
+      "args": [
+        "run",
+        "python",
+        "plugins/finworkbench_market_data/sec_data_mcp_server.py"
+      ],
+      "env": {}
     }
   }
 }

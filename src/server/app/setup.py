@@ -1542,6 +1542,7 @@ from src.server.app.portfolio import router as portfolio_router
 from src.server.app.news import router as news_router
 from src.server.app.calendar import router as calendar_router
 from src.server.app.sec_proxy import router as sec_proxy_router
+from src.server.app.open_data import router as open_data_router
 from src.server.app.api_keys import router as api_keys_router
 from src.server.app.automations import router as automations_router
 from src.server.app.insights import router as insights_router
@@ -1652,6 +1653,7 @@ app.include_router(news_router)  # /api/v1/news - News feed (general + ticker-fi
 app.include_router(
     calendar_router
 )  # /api/v1/calendar/* - Economic & earnings calendars
+app.include_router(open_data_router)  # /api/v1/open-data/* - public data for agents' code
 app.include_router(sec_proxy_router)  # /api/v1/sec-proxy/* - SEC EDGAR document proxy
 app.include_router(
     api_keys_router
