@@ -23,6 +23,8 @@ HumanKind = Literal[
     "runtime-context",
     "orchestrator",
     "empty-call-retry",
+    "team-mail",
+    "research-seal",
 ]
 
 #: How mid-turn input opens: the user's, and an orchestrator's follow-up to a
@@ -58,6 +60,12 @@ _RUNTIME_CONTEXT_SOURCES = frozenset({"runtime_context", "runtime_update"})
 #: Written by middleware/tool/empty_call_retry.py: the remediation hint a
 #: retry sends after an answer that meant to call a tool and carried none.
 EMPTY_CALL_RETRY_SOURCE = "empty_call_retry"
+
+#: Written by middleware/background_subagent/team_mail.py: what teammates sent.
+#: The person reads it in the collaboration timeline, not as a message.
+TEAM_MAIL_SOURCE = "team_mail"
+# Written by middleware/research_seal.py: a sealed delivery was put back.
+_RESEARCH_SEAL_SOURCE = "research_seal"
 
 # Written by middleware/background_subagent/orchestrator.py: the trigger that
 # re-invokes the agent for pending steering, and background-task notices.
@@ -133,6 +141,10 @@ def human_kind(message: HumanMessage) -> HumanKind:
         return "orchestrator"
     if source == EMPTY_CALL_RETRY_SOURCE:
         return "empty-call-retry"
+    if source == TEAM_MAIL_SOURCE:
+        return "team-mail"
+    if source == _RESEARCH_SEAL_SOURCE:
+        return "research-seal"
     return "plain"
 
 

@@ -94,6 +94,7 @@ from ptc_agent.agent.filesystem_routes import (
 from ptc_agent.agent.backends.sealed import SealedResearchView
 from ptc_agent.agent.capabilities import format_capability_summary
 from ptc_agent.agent.middleware.background_subagent.board import Board
+from ptc_agent.agent.middleware.background_subagent.team_mail import MemberMailMiddleware, TeamMailMiddleware
 from ptc_agent.agent.middleware.background_subagent.teammate import (
     TeammateDesk,
     create_board_tool,
@@ -856,6 +857,8 @@ class PTCAgent:
         if research_scope is not None and not research_only:
             background_middleware.sealed_research = str(thread_id)
         main_only_middleware.append(background_middleware)
+        if not disable_subagents and not research_only:
+            main_only_middleware.append(TeamMailMiddleware(team_desk, main=True))
         if not disable_subagents:
             shared_tools.extend(background_middleware.tools)
             if not research_only:
@@ -1058,6 +1061,10 @@ class PTCAgent:
             m
             for m in [
                 subagent_steering,
+                # What teammates sent, right behind what the user did. Its
+                # after-model hook holds a finishing subagent for an answer it
+                # still waits for, so it runs last of those hooks.
+                MemberMailMiddleware(team_desk),
                 # Outermost of the tool wrappers, so each result streams as
                 # the checkpoint keeps it, the time-up refusal included, and
                 # live agrees with replay. It acts only on what comes back,

@@ -20,6 +20,12 @@ The program, not a model, decides an entry's status:
   program prints both versions under any result that cites one
 - ``rejected``  a later finding with a source of its own settled the dispute
   against it (``rejects``); it can no longer be cited
+
+A request is also a letter: it keeps who asked (``askers``), whom it is for
+(``to``: a task id, a role, "main" or "user"), whether the asker is standing
+still for it (``wait``) and what they assume meanwhile (``assume``). ``told``
+names who has already read which news of an entry, so what an agent was sent
+survives a restart and reaches it once (``team_mail.py``).
 """
 
 from __future__ import annotations
@@ -262,26 +268,67 @@ class Board:
                                              "steps": [step] if step else [], "at": round(time.time())})
         return {"ids": ids, "conflicts": clashes, "requests": requests}
 
-    async def answer(self, entry_id: str, answer: str, *, by: str, sources: Iterable[str] = ()) -> None:
-        """Close a request with what someone found."""
+    async def answer(self, entry_id: str, answer: str, *, by: str, sources: Iterable[str] = ()) -> dict[str, Any] | None:
+        """Close a request with what someone found. The entry as it now
+        stands, or None when there is no such request; the first answer stays."""
         async with self._editing() as state:
             for entry in state["entries"]:
                 if entry["id"] == entry_id and entry["kind"] == "request":
-                    entry.update(status="answered", answer=_clean(answer, 6000), answered_by=by,
-                                 sources=[_clean(s, MAX_SOURCE_CHARS) for s in sources][:MAX_SOURCES])
+                    if entry.get("status") != "answered":
+                        entry.update(status="answered", answer=_clean(answer, 6000), answered_by=by, answered_at=round(time.time()),
+                                     sources=[_clean(s, MAX_SOURCE_CHARS) for s in sources][:MAX_SOURCES])
+                    return dict(entry)
+        return None
 
-    async def request(self, text: str, *, author: str) -> dict[str, Any]:
-        """The request ``text`` as an entry: the one already there, or a new one."""
+    async def request(
+        self, text: str, *, author: str, sender: str | None = None, to: str | None = None,
+        wait: bool = True, assume: str | None = None,
+    ) -> dict[str, Any]:
+        """The request ``text`` as an entry: the one already there, which then
+        has one more asker, or a new one."""
         async with self._editing() as state:
             wanted = _key(text)
             for entry in state["entries"]:
                 if entry["kind"] == "request" and _key(entry["text"]) == wanted:
+                    if sender and sender not in entry.setdefault("askers", []):
+                        entry["askers"].append(sender)
                     return {**entry, "existing": True}
             state["seq"] += 1
             entry = {"id": f"b{state['seq']}", "kind": "request", "status": "open", "text": _clean(text, MAX_TEXT),
-                     "sources": [], "author": author, "steps": [], "at": round(time.time())}
+                     "sources": [], "author": author, "steps": [], "at": round(time.time()),
+                     "askers": [sender] if sender else [], "wait": bool(wait),
+                     **({"to": to} if to else {}), **({"assume": _clean(assume, 600)} if assume else {})}
             state["entries"].append(entry)
             return dict(entry)
+
+    async def update_request(self, entry_id: str, **fields: Any) -> None:
+        """Who ended up answering (``helper``), or that nobody waits any more."""
+        async with self._editing() as state:
+            for entry in state["entries"]:
+                if entry["id"] == entry_id:
+                    entry.update(fields)
+
+    async def tell(self, keys: Iterable[str]) -> None:
+        """Record news as read: ``<entry id>:<kind>:<reader>`` each."""
+        wanted: dict[str, list[str]] = {}
+        for key in keys:
+            wanted.setdefault(key.split(":", 1)[0], []).append(key.split(":", 1)[1])
+        if not wanted:
+            return
+        async with self._editing() as state:
+            for entry in state["entries"]:
+                if entry["id"] in wanted:
+                    entry["told"] = list(dict.fromkeys([*entry.get("told", []), *wanted[entry["id"]]]))
+
+    async def note_reader(self, ids: Iterable[str], reader: str) -> None:
+        """Remember who was shown which findings, to tell them when one falls."""
+        wanted = set(ids)
+        if not any(e["id"] in wanted and e["kind"] == "finding" and reader not in e.get("read_by", []) for e in await self.entries()):
+            return
+        async with self._editing() as state:
+            for entry in state["entries"]:
+                if entry["id"] in wanted and entry["kind"] == "finding" and reader not in entry.setdefault("read_by", []):
+                    entry["read_by"].append(reader)
 
     async def _status(self, draft: dict[str, Any], known: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         """What the program can say of a finding's sources."""

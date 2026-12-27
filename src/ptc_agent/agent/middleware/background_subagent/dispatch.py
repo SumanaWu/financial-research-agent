@@ -14,7 +14,7 @@ import uuid
 from typing import TYPE_CHECKING, Any
 
 import structlog
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.types import Command
 
 from ptc_agent.agent.limits import UNBOUNDED_RECURSION_LIMIT
@@ -89,13 +89,16 @@ async def run_subagent_graph(
     base_configurable: dict[str, Any] | None = None,
     task_run_id: str | None = None,
     time_limit: float | None = None,
+    history: list[Any] | None = None,
 ) -> Command:
     """Invoke a compiled subagent graph directly and return the result Command.
 
     Mirrors the Task-tool init path: ``checkpoint_ns=f"task:{task_id}"`` under
     the parent thread, token-tracker callbacks read from the background
     ContextVar, streaming forwarded to the per-task registry buffer, and the
-    final message extracted into a ToolMessage Command.
+    final message extracted into a ToolMessage Command. ``history`` is what
+    came before the prompt: another task's transcript, for a copy of that
+    subagent answering a question while the task itself stays as it ended.
     """
     configurable = {
         k: v
@@ -127,7 +130,7 @@ async def run_subagent_graph(
     if tracker is not None:
         config["callbacks"] = [tracker]
 
-    state = {"messages": [HumanMessage(content=prompt)]}
+    state = {"messages": [*(history or []), HumanMessage(content=prompt)]}
     result = await arun_subagent_streaming(
         subagent_graph,
         state,
@@ -152,6 +155,7 @@ async def dispatch_background_subagent(
     tool_call_id: str | None = None,
     base_configurable: dict[str, Any] | None = None,
     time_limit: float | None = None,
+    history: list[Any] | None = None,
 ) -> BackgroundTask:
     """Register and spawn a background subagent without a Task tool call.
 
@@ -229,6 +233,7 @@ async def dispatch_background_subagent(
                 base_configurable=base_configurable,
                 task_run_id=task.task_run_id,
                 time_limit=time_limit,
+                history=history,
             )
 
         await spawn_task_writer(
@@ -294,6 +299,7 @@ class SubagentDispatcher:
         owner_task_id: str | None = None,
         base_configurable: dict[str, Any] | None = None,
         time_limit: float | None = None,
+        history: list[Any] | None = None,
     ) -> BackgroundTask:
         return await dispatch_background_subagent(
             self.middleware,
@@ -306,4 +312,35 @@ class SubagentDispatcher:
             owner_task_id=owner_task_id,
             base_configurable=base_configurable,
             time_limit=time_limit,
+            history=history,
         )
+
+    async def find(self, task_id: str) -> BackgroundTask | None:
+        """A task of this thread, one from before a restart included."""
+        found = await self.registry.get_by_task_id(task_id)
+        return found or await self.middleware._hydrate_from_checkpoint(task_id, self.thread_id)
+
+    async def history_of(self, task_id: str) -> list[Any] | None:
+        """A finished task's transcript, to open a copy of that subagent with.
+
+        None when there is none to read, or when it ends in a tool call that
+        never came back: no model takes that as history."""
+        checkpointer = self.middleware.checkpointer
+        if checkpointer is None or not self.thread_id:
+            return None
+        from ptc_agent.agent.middleware.background_subagent.workflow.ui_snapshot import (
+            task_namespace_graph,
+        )
+        from ptc_agent.agent.state import DeltaAgentState
+
+        try:
+            snapshot = await task_namespace_graph(DeltaAgentState, checkpointer).aget_state(
+                {"configurable": {"thread_id": self.thread_id, "checkpoint_ns": f"task:{task_id}"}}
+            )
+        except Exception:  # noqa: BLE001 - the asker falls back to the result's text
+            logger.warning("task transcript could not be read", task_id=task_id, exc_info=True)
+            return None
+        messages = list((snapshot.values or {}).get("messages") or [])
+        if not messages or not isinstance(messages[-1], AIMessage) or messages[-1].tool_calls:
+            return None
+        return messages

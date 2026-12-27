@@ -255,6 +255,8 @@ def _project_human_message(message: HumanMessage, agent: str) -> list[HistoryEve
         "runtime-context",
         "orchestrator",
         "empty-call-retry",
+        "team-mail",
+        "research-seal",
     ):
         # Model-facing only. Returning here rather than falling through also
         # keeps them out of a task namespace's ``user-message`` projection,
