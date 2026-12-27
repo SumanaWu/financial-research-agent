@@ -190,3 +190,73 @@ async def test_figures_are_read_the_way_entries_are_really_written() -> None:
         {"text": "高通 FY2026 收入 48.120 十亿美元", "sources": ["b1"]},
     ]
     assert [i["claim"] for i in (await b.check_claims(wrong))["issues"]] == [0, 1, 2, 3]
+
+
+@pytest.mark.asyncio
+async def test_a_figure_worked_out_in_more_than_one_plain_step_shows_its_working() -> None:
+    b = board()
+    await _post(b, {"text": "研发费用 10,207 百万美元，并购摊销 423 百万美元，股权激励 2,569 百万美元，营收 43,120 百万美元", "sources": ["https://a"]})
+    text = "把摊销并入研发后，占营收 24.7%"
+
+    async def problems(**more):
+        return [i["problem"] for i in (await b.check_claims([{"text": text, "sources": ["b1"], **more}]))["issues"]]
+
+    assert "24.7%" in (await problems())[0]
+    assert await problems(calc=["(10,207 + 423) / 43,120 = 24.7%"]) == []
+    # The program does the sum again, and its numbers have to be in the evidence.
+    assert any("重算得" in p for p in await problems(calc=["(10207 + 423) / 43120 = 27.4%"]))
+    assert any("不在所引用的内容里" in p for p in await problems(calc=["(10207 + 900) / 43120 = 25.8%"]))
+    assert any("不是" in p for p in await problems(calc=["__import__('os').getcwd() = 24.7%"]))
+    # Written into the sentence, the working is read there.
+    inline = {"text": "并入摊销后为 (10,207+423)÷43,120=24.7%", "sources": ["b1"]}
+    assert (await b.check_claims([inline]))["issues"] == []
+
+
+@pytest.mark.asyncio
+async def test_any_two_numbers_of_a_long_entry_do_not_make_a_percentage() -> None:
+    """A wrong digit used to pass when some other pair of the entry's figures
+    happened to give it: 2,569 / 43,120 is 6.0%, which the sentence does not say."""
+    b = board()
+    await _post(b, {"text": "研发费用 10,207 百万美元，营收 43,120 百万美元，毛利 23,900 百万美元，股权激励 2,569 百万美元，分红 3,805 百万美元", "sources": ["https://a"]})
+    checked = await b.check_claims([
+        {"text": "研发占营收 23.7%", "sources": ["b1"]}, {"text": "研发占营收 23.9%", "sources": ["b1"]}, {"text": "研发占营收 6.0%", "sources": ["b1"]},
+    ])
+    assert [i["claim"] for i in checked["issues"]] == [1, 2]
+
+
+@pytest.mark.asyncio
+async def test_a_part_of_the_company_is_not_told_as_the_whole() -> None:
+    b = board()
+    same = {"entity": "微软", "metric": "营收", "period": "FY2026", "unit": "百万美元"}
+    await _post(
+        b,
+        {"text": "微软智能云分部营收 137,791 百万美元", "sources": ["https://a"], "value": 137791, "scope": "智能云分部", **same},
+        {"text": "微软营收 331,839 百万美元", "sources": ["https://a"], "value": 331839, "scope": "全公司", **same},
+        {"text": "Greater China revenue was $5,847 million", "sources": ["https://a"], "scope": "Greater China"},
+    )
+    entries = await b.entries()
+    assert all(e["status"] == "sourced" for e in entries)  # a part and the whole are no dispute
+    report = await b.check_claims([
+        {"text": "微软 FY2026 营收 1,377.91 亿美元", "sources": ["b1"]}, {"text": "微软智能云营收 1,377.91 亿美元", "sources": ["b1"]},
+        {"text": "微软 FY2026 营收 3,318.39 亿美元", "sources": ["b2"]}, {"text": "大中华区营收 58.47 亿美元", "sources": ["b3"]},
+    ])
+    assert [(i["claim"], "智能云分部" in i["problem"]) for i in report["issues"]] == [(0, True)]
+    assert "范围只是 智能云分部" in (await b.read(ids=["b1"]))["text"]
+
+
+@pytest.mark.asyncio
+async def test_what_one_publisher_alone_says_is_known_for_it() -> None:
+    b = board()
+    same = {"entity": "Co", "metric": "guidance", "period": "FY2027", "unit": "亿美元"}
+    await _post(
+        b,
+        {"text": "一家报道的传闻", "sources": ["https://www.example-news.com/a"]},
+        {"text": "申报里的数", "sources": ["https://www.sec.gov/Archives/x"]},
+        {"text": "门户转载不算第二家", "sources": ["https://www.example-news.com/a", "https://finance.yahoo.com/a"]},
+        {"text": "指引 120 亿美元", "sources": ["https://one.com/a"], "value": 120, **same},
+        {"text": "公司指引为 120 亿", "sources": ["https://two.com/a"], "value": 120, **same},
+        {"text": "引用另一条", "sources": ["b2"]},
+        {"text": "数据文件", "sources": ["work/a.csv"]},
+    )
+    assert await b.single_sourced([f"b{i}" for i in range(1, 8)]) == ["b1", "b3"]
+    assert "单一来源" in (await b.read(ids=["b1"]))["text"] and "官方来源" in (await b.read(ids=["b2"]))["text"]

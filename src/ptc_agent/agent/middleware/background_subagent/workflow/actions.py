@@ -111,6 +111,10 @@ async def render_claims(run: "WorkflowDriver", frame: "RunFrame", opts: dict[str
     disputes = await run.board.disputes({s for c in claims for s in c.get("sources") or [] if isinstance(s, str)})
     if disputes:
         parts.append("## 来源之间有出入\n" + "\n".join(f"- {x}" for x in disputes[:20]))
+    alone = set(await run.board.single_sourced({s for c in claims for s in c.get("sources") or [] if isinstance(s, str)}))
+    thin = [str(c.get("text") or "").strip() for c in claims if set(c.get("sources") or []) and set(c.get("sources") or []) <= alone]
+    if thin:
+        parts.append("## 只有一家来源、没有得到印证\n" + "\n".join(f"- {x}" for x in thin[:20]))
     if removed:
         parts.append("## 未能核实、已去掉的内容\n" + "\n".join(f"- {x}" for x in removed))
     if gaps:
@@ -186,8 +190,9 @@ async def capabilities(run: "WorkflowDriver", frame: "RunFrame", opts: dict[str,
     return {"text": "\n".join(lines), "roles": roles, "workflows": [c.name for c in cards]}
 
 
-#: Subagents whose evidence is a research folder's own briefs.
-PIPELINE_ROLES = frozenset({"sec-analyst", "valuation-analyst", "research-editor"})
+#: Subagents whose evidence is a research folder's own briefs, and the one
+#: only the program sends.
+PIPELINE_ROLES = frozenset({"arbiter", "sec-analyst", "valuation-analyst", "research-editor"})
 
 
 async def check_plan(run: "WorkflowDriver", frame: "RunFrame", opts: dict[str, Any]) -> dict[str, Any]:

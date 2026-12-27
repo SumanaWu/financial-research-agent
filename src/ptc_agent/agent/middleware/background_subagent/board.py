@@ -30,6 +30,7 @@ survives a restart and reaches it once (``team_mail.py``).
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import hashlib
 import json
@@ -42,6 +43,8 @@ from typing import Any
 import structlog
 
 from src.company_research.check import SUM_WORDS, matches, text_numbers
+
+from ptc_agent.core.source_grade import grade
 
 logger = structlog.get_logger(__name__)
 
@@ -184,8 +187,9 @@ class Board:
         """A readable copy in the workspace. Best effort: the store is the board."""
         if self._write_file is None or not self.export_path:
             return
+        graded = grades(entries)
         try:
-            await self._write_file(self.export_path, "# 协作板\n\n" + "\n".join(line(e) for e in entries) + "\n")
+            await self._write_file(self.export_path, "# 协作板\n\n" + "\n".join(line(e, graded) for e in entries) + "\n")
         except Exception:  # noqa: BLE001
             logger.debug("board export failed", exc_info=True)
 
@@ -214,7 +218,7 @@ class Board:
             sources = [_clean(s, MAX_SOURCE_CHARS) for s in (f.get("sources") or []) if str(s or "").strip()]
             drafts.append({
                 "kind": "finding", "text": _clean(f["text"], MAX_TEXT), "sources": list(dict.fromkeys(sources))[:MAX_SOURCES],
-                **{k: _clean(f[k], 120) for k in ("topic", "as_of", "entity", "metric", "period", "unit") if f.get(k)},
+                **{k: _clean(f[k], 120) for k in ("topic", "as_of", "entity", "metric", "period", "unit", "scope") if f.get(k)},
                 **({"value": f["value"]} if isinstance(f.get("value"), (int, float, str)) and not isinstance(f.get("value"), bool) else {}),
                 "rejects": [str(r) for r in f.get("rejects") or [] if _ID.match(str(r))][:6],
             })
@@ -384,6 +388,7 @@ class Board:
         than the last steps giving up everything."""
         wanted, of_steps = set(ids), set(steps)
         rows = await self.entries()
+        graded = grades(rows)
         if wanted:
             rows = [e for e in rows if e["id"] in wanted]
         if of_steps:
@@ -396,7 +401,7 @@ class Board:
             rows = [e for score, e in sorted(scored, key=lambda x: -x[0]) if score]
         room, used, chosen = max(500, min(limit, MAX_READ_CHARS)), 0, []
         for at, entry in _in_turns(rows, of_steps):
-            text = line(entry)
+            text = line(entry, graded)
             if used + len(text) > room:
                 break
             chosen.append((at, entry["id"], text))
@@ -442,8 +447,14 @@ class Board:
             for e in cited:
                 if e.get("status") == "rejected":
                     problem(f"{e['id']} 已被 {e.get('settled_by')} 否定", f"改用 {e.get('settled_by')} 认定的数字")
-            for number in unsupported(text, cited):
-                problem(f"数字「{number['text']}」与所引用的内容对不上", "按引用条目里的数值改正，或改引真正给出这个数字的条目；分两步算出来的，把中间那个数也写进句子")
+            done, wrong = calculations((claim or {}).get("calc"), cited)
+            done += calculations(_INLINE.findall(text), cited)[0]
+            for what in wrong:
+                problem(what, "用引用条目里的数重写算式和结果")
+            if part := narrower(text, cited):
+                problem(f"{part['id']} 的数字只属于“{part['scope']}”，句子没有说明", "写明这个范围，不要说成全公司；要说全公司就改引全公司的条目")
+            for number in unsupported(text, cited, done):
+                problem(f"数字「{number['text']}」不在所引用的内容里，也不能由其中两个数直接得到", "照引用条目里的数值改正，或改引真正给出这个数字的条目；是算出来的，就在 \"calc\" 里写出算式，如 \"(9804 - 7210) / 7210 = 36.0%\"")
         return {"ok": True, "issues": issues, "fixes": fixes}
 
     async def sources_of(self, ids: Iterable[str]) -> dict[str, list[str]]:
@@ -459,6 +470,11 @@ class Board:
             return out
 
         return {i: list(dict.fromkeys(follow(i, frozenset()))) for i in ids}
+
+    async def single_sourced(self, ids: Iterable[str]) -> list[str]:
+        """Which of the cited findings one publisher alone stands behind."""
+        graded = grades(await self.entries())
+        return [i for i in ids if graded.get(i) == "single"]
 
     async def disputes(self, ids: Iterable[str]) -> list[str]:
         """Both versions of every open dispute the cited entries are part of.
@@ -500,7 +516,10 @@ _SCALE_WORDS = (
 )
 #: Part of a date, a form or an accession number, not a figure.
 _NOT_A_FIGURE = re.compile(r"\d{4}-\d{2}(?:-\d{2})?|\d{10}-\d{2}-\d{6}|\b10-[KQ]\b|\b(?:FY|CY)\s?\d{2,4}|\d{4}\s?(?:年|财年)|CIK\s?\d+|\bb\d+\b", re.I)
-_MAX_AMOUNTS = 60
+#: Figures of one sentence that are paired with each other. More, and some pair
+#: gives almost any percentage: settled on 137 real claims, where six catches
+#: 92% of figures with one digit wrong and all pairs of all figures caught 72%.
+MAX_SHOWN = 6
 
 
 def evidence_figures(entry: dict[str, Any]) -> tuple[list[float], list[float], list[float]]:
@@ -536,68 +555,238 @@ def evidence_figures(entry: dict[str, Any]) -> tuple[list[float], list[float], l
     return amounts, list(dict.fromkeys(ratios)), list(dict.fromkeys([*main, *amounts[:3]]))
 
 
-def unsupported(text: str, cited: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _own_value(entry: dict[str, Any]) -> float | None:
+    """The entry's structured value, in the scale its unit names."""
+    value = entry.get("value")
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return None
+    scale = next((scale for words, scale in _SCALE_WORDS if words.search(str(entry.get("unit") or ""))), 1.0)
+    return float(value) * scale
+
+
+def _near(number: dict[str, Any], values: Iterable[float], slack: float = 0.0) -> bool:
+    """Whether ``number`` rounds one of ``values``, in its own decimals. An
+    outflow is written with or without its sign. The amounts a ratio is made
+    of are themselves rounded, which moves it by far less than its last digit."""
+    target = abs(number["value"])
+    amount = number["kind"] == "amount" or number["points"]
+    return any(abs(abs(v) - target) <= number["precision"] * 1.001 + slack + (0.0 if amount else 0.0005 * abs(v)) for v in values)
+
+
+#: ``(9,804 - 7,210) / 7,210 = 36.0%``, as a claim's ``calc`` states it.
+_CALC = re.compile(r"^(?P<work>[^=＝≈]+)[=＝≈](?P<result>[^=＝≈]+)$")
+#: The same inside a sentence: "博通 (11,826+7,948)÷106,531=18.6%".
+_INLINE = re.compile(
+    r"[(（]*\d[\d,]*(?:\.\d+)?%?(?:\s?[)）]*\s?[-+−–×÷*/]\s?[(（]*\d[\d,]*(?:\.\d+)?%?)+[)）]*\s?[=＝≈]\s?[-−]?\d[\d,]*(?:\.\d+)?\s?(?:%|倍)?"
+)
+_CALC_NUMBER = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(%|％)?")
+_CALC_WORDS = re.compile(r"(?:美元|人民币|港元|万亿|十亿|亿|百万|万|元|倍|个百分点|USD|US\$|\$|million|billion|trillion|bn|mn)", re.I)
+
+
+def worked(calc: str) -> tuple[float, dict[str, Any], list[float]] | None:
+    """``(value, result, operands)`` of a written calculation: what the
+    program makes of its left side, the figure on its right, and the numbers it
+    starts from. None when it is not plain arithmetic."""
+    match = _CALC.match(_SPACES.sub(" ", str(calc or "")).strip()[:300])
+    if not match:
+        return None
+    work = _CALC_WORDS.sub("", match["work"]).translate(str.maketrans("×÷−–（）xX", "*/--()**"))
+    operands: list[float] = []
+
+    def number(found: re.Match[str]) -> str:
+        value = float(found[1].replace(",", "")) / (100 if found[2] else 1)
+        operands.append(value)
+        return repr(value)
+
+    try:
+        value = _arithmetic(ast.parse(_CALC_NUMBER.sub(number, work).strip(), mode="eval").body)
+    except (SyntaxError, ValueError, ZeroDivisionError, OverflowError, RecursionError):
+        return None
+    shown = match["result"].strip()
+    found = figures(shown)
+    if found:
+        return value, found[0], operands
+    plain = plain_numbers(shown)
+    if not plain:
+        return None
+    decimals = len(shown.split(".")[1].rstrip(" 倍x")) if "." in shown else 0
+    return value, {"text": shown, "kind": "amount", "value": plain[0], "precision": 0.5 * 10 ** -decimals, "points": False}, operands
+
+
+def _arithmetic(node: ast.AST) -> float:
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+        return float(node.value)
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+        return -_arithmetic(node.operand) if isinstance(node.op, ast.USub) else _arithmetic(node.operand)
+    if isinstance(node, ast.BinOp):
+        x, y = _arithmetic(node.left), _arithmetic(node.right)
+        if isinstance(node.op, ast.Add):
+            return x + y
+        if isinstance(node.op, ast.Sub):
+            return x - y
+        if isinstance(node.op, ast.Mult):
+            return x * y
+        if isinstance(node.op, ast.Div):
+            return x / y
+        if isinstance(node.op, ast.Pow) and abs(y) <= 40:
+            return float(x**y)
+    raise ValueError("not plain arithmetic")
+
+
+def calculations(calcs: Any, cited: list[dict[str, Any]]) -> tuple[list[float], list[str]]:
+    """What a claim's written calculations come to, and what is wrong with
+    them: the program does the sum again, and each number it starts from has to
+    be in a cited entry or be the result of a line before it."""
+    values: list[float] = []
+    wrong: list[str] = []
+    known: list[float] = []
+    for entry in cited:
+        amounts, ratios, _ = evidence_figures(entry)
+        known += [*amounts, *ratios, *(abs(n) for n in plain_numbers(entry["text"])), *plain_numbers(str(entry.get("value") or ""))]
+    scales = (1.0, 1e3, 1e4, 1e6, 1e8, 1e9, 1e12)
+    for calc in (calcs if isinstance(calcs, list) else [calcs] if calcs else [])[:8]:
+        done = worked(str(calc))
+        if done is None:
+            wrong.append(f"算式「{str(calc)[:80]}」不是“数 运算 数 = 结果”的形式")
+            continue
+        value, result, operands = done
+        # A count of years or periods, a 1 or a 100 is part of the method.
+        strange = [n for n in operands if not (n == int(n) and n <= 12) and n != 100
+                   and not any(abs(n * s - k) <= 0.0005 * max(abs(k), 1e-9) for s in scales for k in map(abs, [*known, *values]))]
+        as_shown = [value, *([value / 100] if result["points"] else []), *([value * s for s in scales] if result["kind"] == "amount" else [])]
+        if result["points"]:
+            as_shown.append(value)
+        if strange:
+            wrong.append(f"算式「{str(calc)[:80]}」里的 {strange[0]:g} 不在所引用的内容里")
+        elif not _near(result, as_shown):
+            wrong.append(f"算式「{str(calc)[:80]}」重算得 {value:.6g}，与写的结果不符")
+        else:
+            values += [value, result["value"]]
+    return values, wrong
+
+
+def unsupported(text: str, cited: list[dict[str, Any]], worked_out: Iterable[float] = ()) -> list[dict[str, Any]]:
     """The figures of a sentence that its cited entries neither state nor lead
-    to by one step: a sum, a difference, a ratio or a change of two amounts
-    one entry gives together or that entries are about. Any two numbers of a
-    long citation would do for almost any percentage. A step further is followed only through figures the sentence itself shows:
-    "由 20.4% 升至 23.7%，提高 3.3 个百分点"."""
+    to in one step that is plain to see: from the two or three amounts one
+    entry is about, from the values of two entries that differ in one thing
+    only (the period, the company or the metric) or that are built alike, or
+    from figures the sentence itself shows. Any two numbers of a long citation would do for
+    almost any percentage, so a longer way there has to be written down as a
+    calculation (``worked_out``: what those came to)."""
     amounts: list[float] = []
     ratios: list[float] = []
-    shares: list[float] = []  # of the two amounts one entry is about
-    heads: list[float] = []
     pairs: list[tuple[float, float]] = []
+    mains: list[list[float]] = []
     for entry in cited:
         a, r, main = evidence_figures(entry)
         amounts += a
         ratios += r
-        heads += main
-        pairs += permutations(a[:12], 2)
-        shares += [x / y for x, y in permutations(main[:3], 2) if 0 < x < y]
-    pairs = list(dict.fromkeys([*pairs, *permutations(heads[:_MAX_AMOUNTS], 2)]))
-    of_amounts = {
-        "amount": [*amounts, *(a - b for a, b in pairs), *((a + b for a, b in pairs) if SUM_WORDS.search(text) or "+" in text else ())],
-        "ratio": [*(a / b for a, b in pairs if b), *(a / b - 1 for a, b in pairs if b)],
-    }
-    allowed = {
-        "amount": of_amounts["amount"],
-        "ratio": [*ratios, *of_amounts["ratio"]],
-    }
-    allowed["multiple"] = allowed["ratio"]
-    points = [x - y for x, y in [*permutations(ratios, 2), *permutations(shares, 2)]]
-    open_, held = figures(text), []
+        mains.append(main[:3])
+        pairs += permutations(main[:3], 2)
+    # Two entries that say the same things of two periods or two companies:
+    # the first figure of one goes with the first figure of the other.
+    for one, two in permutations(mains, 2):
+        if len(one) == len(two):
+            pairs += zip(one, two, strict=True)
+    own = [(v, tuple(_key(e.get(k)) for k in ("entity", "metric", "period"))) for e in cited if (v := _own_value(e)) is not None]
+    pairs += [(x, y) for (x, i), (y, j) in permutations(own, 2) if sum(p != q for p, q in zip(i, j, strict=True)) == 1]
+    done = list(worked_out)
+    found = figures(text)
+    of_amount = [n for n in found if n["kind"] == "amount" and not n["points"]]
+    stated = [n for n in of_amount if _near(n, amounts)]
+    # "研发 +12.9%（10,207 对 9,042）" shows what it is made of.
+    rest = _NOT_A_FIGURE.sub(" ", text)
+    for n in found:
+        rest = rest.replace(n["text"], " ", 1)
+    exact = {round(a, 6) for a in amounts}
+    bare = [n * s for n in map(abs, plain_numbers(rest)) if n >= 10 for s in (1.0, 1e3, 1e6, 1e8, 1e9) if round(n * s, 6) in exact]
+    shown = list(dict.fromkeys([*(abs(n["value"]) for n in stated), *bare]))[:MAX_SHOWN]
+    steps = [*pairs, *permutations(shown, 2)]
+    adds = SUM_WORDS.search(text) or "+" in text
+    made = [*(x - y for x, y in steps), *(x + y for x, y in (steps if adds else permutations(shown, 2)))]
+    good_amounts = [n for n in of_amount if n in stated or _near(n, made) or _near(n, done)]
+    parts = [*ratios, *done, *(x / y - k for x, y in steps if y for k in (0, 1))]
+    good_ratios = [n for n in found if n["kind"] != "amount" and not n["points"] and _near(n, parts)]
+    held = [*good_amounts, *good_ratios]
+    gaps = [x - y for x, y in permutations(ratios, 2)]
+    shares = [x / y for x, y in pairs if y and x < y]
+    gaps += [x - y for x, y in permutations(shares, 2)]
+    between = [(x["value"] - y["value"], x["precision"] + y["precision"]) for x, y in permutations(good_ratios, 2)]
+    for n in found:
+        if n["points"] and (_near(n, [*gaps, *ratios, *done]) or any(_near(n, [gap], slack) for gap, slack in between)):
+            held.append(n)
+    # "由 20.4% 升至 23.7%，提高 3.3 个百分点，比上年多 1.1 个": one more step.
+    moves = [n for n in held if n["points"]]
+    held += [n for n in found if n["points"] and n not in held and any(
+        _near(n, [abs(x["value"]) - abs(y["value"])], x["precision"] + y["precision"]) for x, y in permutations(moves, 2))]
+    return [n for n in found if n not in held]
 
-    def holds(number: dict[str, Any], values: list[float]) -> bool:
-        if number["points"] and matches({**number, "kind": "amount"}, points):
-            return True
-        # An outflow is written with or without its sign, and the minus of
-        # "11.1% − 17.2%" is not one.
-        either = number["kind"] == "amount" or re.match(r"[-−]\s", number["text"])
-        return matches(number, values) or bool(either and matches({**number, "value": -number["value"]}, values))
 
-    while True:
-        shown = [n["value"] for n in held if n["kind"] == "ratio"], [abs(n["value"]) for n in held if n["kind"] == "amount"]
-        slack = max((n["precision"] for n in held if n["kind"] == "ratio"), default=0.0)
-        steps = {
-            "amount": [x - y for x, y in permutations(shown[1], 2)] + [x + y for x, y in permutations(shown[1], 2)],
-            "points": [x - y for x, y in permutations(shown[0], 2)],
-            "ratio": [x / y - k for x, y in permutations(shown[1], 2) if y for k in (0, 1)],
-        }
-        steps["multiple"] = steps["ratio"]
-        passed = [
-            n for n in open_
-            if holds(n, allowed[n["kind"]]) or holds(n, steps[n["kind"]])
-            or (n["points"] and holds({**n, "kind": "amount", "precision": n["precision"] + 2 * slack}, steps["points"]))
-        ]
-        if not passed:
-            return open_
-        held += passed
-        open_ = [n for n in open_ if n not in passed]
+def grades(entries: list[dict[str, Any]]) -> dict[str, str]:
+    """Finding id -> what stands behind it (``source_grade.grade``): its own
+    pages, those of the entries it cites, and those of another finding with
+    the same figure for the same thing."""
+    known = {e["id"]: e for e in entries}
+    alike: dict[tuple[str, ...], list[dict[str, Any]]] = {}
+
+    def identity(e: dict[str, Any]) -> tuple[str, ...] | None:
+        key = tuple(_key(v) for v in (e.get("entity"), e.get("metric"), e.get("period"), e.get("unit"), _part(e)))
+        return key if all(key[:3]) and isinstance(e.get("value"), (int, float)) else None
+
+    for e in entries:
+        if e["kind"] == "finding" and e.get("status") != "rejected" and (key := identity(e)):
+            alike.setdefault(key, []).append(e)
+
+    def pages(e: dict[str, Any], seen: frozenset[str] = frozenset()) -> list[str]:
+        out: list[str] = []
+        for source in e.get("sources") or []:
+            if _ID.match(source):
+                out += pages(known[source], seen | {e["id"]}) if source in known and source not in seen else []
+            else:
+                out.append(source)
+        return out
+
+    out = {}
+    for e in entries:
+        if e["kind"] != "finding":
+            continue
+        same = [o for o in alike.get(identity(e) or (), []) if o is not e and _same_number(float(o["value"]), float(e["value"]))]
+        found = grade([*pages(e), *(p for o in same for p in pages(o))])
+        # A data file beside one page is a second way to check it.
+        if found and not (found == "single" and any(_is_file(s) for s in e.get("sources") or [])):
+            out[e["id"]] = found
+    return out
+
+
+_WHOLE = re.compile(r"全公司|公司整体|合并|整体|总计|consolidated|company[- ]?wide|total|whole company|group", re.I)
+_CJK = re.compile(r"[\u4e00-\u9fff]")
+
+
+def _part(entry: dict[str, Any]) -> str:
+    """The part of the company an entry's figure is of; "" for all of it or
+    when the entry does not say."""
+    scope = str(entry.get("scope") or "")
+    return "" if not scope or _WHOLE.search(scope) else scope
+
+
+def narrower(text: str, cited: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """An entry about a part of the company that ``text`` states a figure of
+    as if it were the whole. Judged only where the program can: the sentence
+    rests on that entry alone and is in the language the part is named in."""
+    if len(cited) != 1 or not (scope := _part(cited[0])) or not figures(text):
+        return None
+    if bool(_CJK.search(scope)) != bool(_CJK.search(text)):
+        return None
+    words = [w for w in re.split(r"[\s/、,，()（）&·-]+", scope.casefold()) if len(w) > 1]
+    said = text.casefold()
+    pieces = {w[i:i + 2] for w in words if _CJK.search(w) for i in range(len(w) - 1)} - {"分部", "业务", "地区", "部门", "产品"}
+    return None if any(w in said for w in words) or any(p in said for p in pieces) else cited[0]
 
 
 def _clash(entry: dict[str, Any], entries: list[dict[str, Any]]) -> dict[str, Any] | None:
     """An earlier finding with another figure for the same entity, metric and period."""
     identity = tuple(_key(entry.get(k)) for k in ("entity", "metric", "period"))
+    part = _key(_part(entry))
     if entry["kind"] != "finding" or not all(identity) or not isinstance(entry.get("value"), (int, float)):
         return None
     unit = _key(entry.get("unit"))
@@ -608,6 +797,7 @@ def _clash(entry: dict[str, Any], entries: list[dict[str, Any]]) -> dict[str, An
             and isinstance(other.get("value"), (int, float))
             and tuple(_key(other.get(k)) for k in ("entity", "metric", "period")) == identity
             and _key(other.get("unit")) == unit
+            and _key(_part(other)) == part
             and not _same_number(float(other["value"]), float(entry["value"]))
         ):
             return other
@@ -635,6 +825,7 @@ def _settle(entry: dict[str, Any], rejects: list[str], entries: list[dict[str, A
                     other["status"] = other.pop("was", None) or "sourced"
 
 
+_GRADE_ZH = {"official": "官方来源", "independent": "多家来源", "single": "单一来源"}
 _STATUS_ZH = {"checked": "已对上文件", "sourced": "有来源", "unsourced": "无来源", "disputed": "有争议", "rejected": "已否定", "open": "待解决", "answered": "已答复"}
 
 
@@ -662,7 +853,7 @@ def cell_of(claim: Any) -> dict[str, str] | None:
     return out if _SPACES.sub("", out["value"]) in _SPACES.sub("", str(claim.get("text") or "")) else None
 
 
-def line(entry: dict[str, Any]) -> str:
+def line(entry: dict[str, Any], graded: dict[str, str] | None = None) -> str:
     """One entry as it is quoted to an agent."""
     head = f"[{entry['id']}] {'请求' if entry['kind'] == 'request' else {'finding': '发现', 'artifact': '文件', 'decision': '决定'}[entry['kind']]}"
     status = _STATUS_ZH.get(entry.get("status") or "", "")
@@ -670,7 +861,7 @@ def line(entry: dict[str, Any]) -> str:
         status += f"：与 {'、'.join(entry['against'])} 不同"
     elif entry.get("status") == "rejected":
         status += f"：见 {entry.get('settled_by')}"
-    tags = [status, entry.get("as_of") and f"时点 {entry['as_of']}", entry.get("author")]
+    tags = [status, (part := _part(entry)) and f"范围只是 {part}", _GRADE_ZH.get((graded or {}).get(entry["id"], "")), entry.get("as_of") and f"时点 {entry['as_of']}", entry.get("author")]
     out = f"{head}（{'，'.join(t for t in tags if t)}）{entry['text']}"
     if entry.get("answer"):
         out += f" ⇒ 答复（{entry.get('answered_by')}）：{entry['answer']}"

@@ -19,11 +19,11 @@
     },
     required: ['status', 'summary', 'findings'],
   }
-  const FINDINGS_NOTE = `findings 的每一条是 {"text", "sources", "topic", "as_of", "entity", "metric", "period", "value", "unit", "rejects"}，前两项必填；files 的每一条是 {"path", "what"}。text 是一句可以单独核对的事实或结论，数字写全单位和期间；sources 写真实来源：你写出的数据文件路径、网页完整网址、或协作板编号（如 b12）。同一个指标请同时填 entity、metric、period、value、unit，便于程序发现来源之间的冲突。取到的数据先存成文件再引用。缺少的东西写进 needs，每一条是 {"what": "缺什么，写全对象、期间和口径", "by": "谁更可能拿到，如 data-prep 或 research"}，你换个办法自己就能拿到的先自己拿；来源互相矛盾的写进 conflicts，不要猜。查清了协作板上哪一条是错的，就在给出正确数字的那条 finding 里写 "rejects": ["b63"]，被否定的条目不能再被引用。`
+  const FINDINGS_NOTE = `findings 的每一条是 {"text", "sources", "topic", "as_of", "entity", "metric", "period", "value", "unit", "scope", "rejects"}，前两项必填；files 的每一条是 {"path", "what"}。text 是一句可以单独核对的事实或结论，数字写全单位和期间；sources 写真实来源：你写出的数据文件路径、网页完整网址、或协作板编号（如 b12）。同一个指标请同时填 entity、metric、period、value、unit，便于程序发现来源之间的冲突；数字只属于公司的一部分（某个分部、地区或产品）时，在 scope 写明是哪一部分，text 里也写。取到的数据先存成文件再引用。缺少的东西写进 needs，每一条是 {"what": "缺什么，写全对象、期间和口径", "by": "谁更可能拿到，如 data-prep 或 research"}，你换个办法自己就能拿到的先自己拿；来源互相矛盾的写进 conflicts，不要猜。查清了协作板上哪一条是错的，就在给出正确数字的那条 finding 里写 "rejects": ["b63"]，被否定的条目不能再被引用。`
 
   // A table is written cell by cell, each a claim of its own: one wrong figure
   // then costs one cell and not the row, and every cell keeps its sources.
-  const CELLS = ` Only IDs like b12 can be cited, and never one marked 已否定; for one marked 有争议 use the version with the better source (a filing over a data vendor), the program prints the other version below the answer; the 步骤 summaries tell you what was done and are not a source. One claim, one thing: at most three figures in a sentence. A figure you calculate rests on two cited ones; when it takes two steps, write the middle figure too. For a comparison across companies or periods, or whenever a table is asked for, give each table cell as its own claim: {"text": "微软 FY2025 资本开支为 645.51 亿美元", "sources": ["b3"], "cell": {"table": "资本开支对比", "row": "资本开支", "col": "微软 FY2025", "value": "645.51 亿美元"}}. "value" is copied from the text; row and column names are spelled the same in every cell. Do not repeat a table's figures as prose, and do not write a claim that only lists sources, missing data or what the program does: sources are numbered by the program, and gaps go in open_questions.`
+  const CELLS = ` Only IDs like b12 can be cited, and never one marked 已否定; for one marked 有争议 use the version with the better source (a filing over a data vendor), the program prints the other version below the answer; the 步骤 summaries tell you what was done and are not a source. One claim, one thing: at most three figures in a sentence. Every figure you calculate comes with its calculation in "calc", made of figures from the cited entries: {"text": "…研发费用增长 36.0%", "sources": ["b3", "b7"], "calc": ["(9804 - 7210) / 7210 = 36.0%"]}; the program does the sum again. For a comparison across companies or periods, or whenever a table is asked for, give each table cell as its own claim: {"text": "微软 FY2025 资本开支为 645.51 亿美元", "sources": ["b3"], "cell": {"table": "资本开支对比", "row": "资本开支", "col": "微软 FY2025", "value": "645.51 亿美元"}}. "value" is copied from the text; row and column names are spelled the same in every cell. Do not repeat a table's figures as prose, and do not write a claim that only lists sources, missing data or what the program does: sources are numbered by the program, and gaps go in open_questions.`
 
   // {params.x}, {steps.id} and {steps.id.field} in a goal, an input or a
   // step's `with`. A string that is one placeholder keeps the value's type.
@@ -186,7 +186,7 @@
           key: step.id, label, items: claims, needs, max: step.max || 14, evidence: material, write: () => prompt,
           writer: { agentType: role, phase: base.phase, ...(step.timeout ? { timeout: step.timeout } : {}) },
           verifier: { essential: true, phase: base.phase },
-          fields: mode === 'board' ? '"text", "sources", "cell" (when it had one)' : undefined,
+          fields: mode === 'board' ? '"text", "sources", "calc" and "cell" (when it needs them)' : undefined,
           verifyContext: claims.some((c) => c.cell) ? 'A claim with "cell" is shown in a table at that row and column: it is also wrong when the row or column does not say what the sentence says.' : '',
           check: (items) => act('check_claims', { ...target, ...(id ? { id } : {}), claims: items }),
           lookup: async (u) => {
