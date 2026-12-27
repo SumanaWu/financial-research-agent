@@ -27,8 +27,8 @@
           "tool_exposure_mode": "summary"
         },
         "macro": {
-          "description": "Economic indicators, treasury rates, earnings calendar, and macro events",
-          "instruction": "Use for macro-economic data: GDP, CPI, unemployment, treasury yield curve, risk-free rate for DCF, earnings calendar by date range, and economic event calendar. Returns raw JSON.",
+          "description": "US economic series (any FRED id, also as published by a past day), treasury curve, macro release dates, earnings calendar",
+          "instruction": "Use for macro-economic data: GDP, CPI, unemployment, payrolls, credit spreads, the treasury yield curve and risk-free rate for DCF, and coming releases and FOMC dates. For a judgment about a past day pass as_of, since these series are revised.",
           "tool_exposure_mode": "summary"
         },
         "options": {

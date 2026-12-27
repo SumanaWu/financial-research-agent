@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from src.server.services.open_data import sec
+from src.server.services.open_data import alpaca, fred, sec
 from src.server.services.open_data.source import SourceError
 
 #: Call name -> (what serves it, the source named in the answer).
@@ -21,6 +21,10 @@ CALLS: dict[str, tuple[Callable[[dict[str, Any], str | None], Awaitable[dict[str
     "sec_events": (sec.events, "sec"),
     "sec_filing_text": (sec.filing_text, "sec"),
     "sec_insiders": (sec.insiders, "sec"),
+    "macro_series": (fred.series, "fred"),
+    "macro_curve": (fred.curve, "fred"),
+    "macro_calendar": (fred.calendar, "fred"),
+    "quotes": (alpaca.quotes, "alpaca"),
 }
 
 

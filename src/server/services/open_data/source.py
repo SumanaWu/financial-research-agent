@@ -15,6 +15,7 @@ import logging
 import time
 import zlib
 from collections.abc import Callable
+from datetime import date
 from typing import Any
 
 import httpx
@@ -22,6 +23,8 @@ import httpx
 from src.tools.web.breaker import CircuitBreaker, CircuitState
 
 logger = logging.getLogger(__name__)
+# httpx logs each address it asks at INFO, and FRED takes its key in the address.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 _TIMEOUT_S = 25.0
 _RETRY_STATUS = frozenset({429, 500, 502, 503, 504})
@@ -46,6 +49,16 @@ def _redis() -> Any | None:
         return cache.client if getattr(cache, "enabled", False) else None
     except Exception:  # noqa: BLE001 - no cache means a direct read
         return None
+
+
+def day(value: Any, name: str) -> str | None:
+    """``value`` as an ISO date, or None when there is none."""
+    if value in (None, ""):
+        return None
+    try:
+        return date.fromisoformat(str(value)).isoformat()
+    except ValueError:
+        raise SourceError("invalid_argument", f"{name} must be a date, YYYY-MM-DD") from None
 
 
 def cache_key(source: str, key: str) -> str:

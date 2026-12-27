@@ -17,7 +17,7 @@ from typing import Any
 from xml.etree import ElementTree
 
 from src.company_research import core
-from src.server.services.open_data.source import Source, SourceError, remembered
+from src.server.services.open_data.source import Source, SourceError, day, remembered
 
 ARCHIVE = "https://www.sec.gov"
 API = "https://data.sec.gov"
@@ -387,10 +387,7 @@ async def events(args: dict[str, Any], user_id: str | None) -> dict[str, Any]:
     kinds = args.get("kinds") or ["event", "report", "holder", "offering", "merger"]
     if not isinstance(kinds, list) or not set(kinds) <= set(_GROUPS):
         raise SourceError("invalid_argument", f"kinds must be from {', '.join(_GROUPS)}")
-    try:
-        since = date.fromisoformat(str(args["since"])) if args.get("since") else date.today() - timedelta(days=90)
-    except ValueError:
-        raise SourceError("invalid_argument", "since must be a date, YYYY-MM-DD") from None
+    since = day(args.get("since"), "since") or (date.today() - timedelta(days=90)).isoformat()
     rows, failed = [], {}
     for symbol in symbols:
         try:
@@ -401,7 +398,7 @@ async def events(args: dict[str, Any], user_id: str | None) -> dict[str, Any]:
             continue
         for filing in listed["filings"]:
             kind = _GROUP_OF.get(filing["form"])
-            if filing["filingDate"] < since.isoformat() or kind not in kinds:
+            if filing["filingDate"] < since or kind not in kinds:
                 continue
             items = [i.strip() for i in (filing.get("items") or "").split(",") if i.strip()]
             rows.append({
@@ -413,7 +410,7 @@ async def events(args: dict[str, Any], user_id: str | None) -> dict[str, Any]:
     if failed and len(failed) == len(symbols):
         raise SourceError("not_found", "; ".join(failed.values()))
     rows.sort(key=lambda r: r["accepted_at"])
-    return {"data": rows[-300:], "since": since.isoformat(), **({"truncated": True} if len(rows) > 300 else {}), **({"failed": failed} if failed else {})}
+    return {"data": rows[-300:], "since": since, **({"truncated": True} if len(rows) > 300 else {}), **({"failed": failed} if failed else {})}
 
 
 # --- the text of a filing -----------------------------------------------------

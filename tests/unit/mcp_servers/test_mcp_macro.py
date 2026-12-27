@@ -232,13 +232,13 @@ class TestIndicatorSeries:
 
         client = _make_fmp_client()
         client.get_economic_indicators = AsyncMock(
-            side_effect=FMPRequestError("FMP has no economic indicator named 'PPI'", status_code=422)
+            side_effect=FMPRequestError("FMP has no economic indicator named 'ppi'", status_code=422)
         )
         with patch(f"{_MOD}.get_fmp_client", return_value=client):
-            result = await get_economic_indicator("PPI")
+            result = await get_economic_indicator("ppi")
 
         assert_error(result, "invalid_argument")
-        assert result["detail"] == "FMP has no economic indicator named 'PPI'"
+        assert result["detail"] == "FMP has no economic indicator named 'ppi'"
 
 
 # ---------------------------------------------------------------------------
@@ -518,3 +518,41 @@ async def test_a_refusal_fmp_answers_with_a_200_is_an_upstream_error(tool, metho
     with patch(f"{_MOD}.get_fmp_client", return_value=client):
         result = await getattr(mod, tool)(*args)
     assert_error(result, "upstream_error")
+
+
+# ---------------------------------------------------------------------------
+# FRED, through the FinWorkbench server
+# ---------------------------------------------------------------------------
+
+class TestFred:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("call, args, kind", [
+        ("get_economic_indicator", {"name": "CPI", "limit": 3}, "macro_series"),
+        ("get_treasury_rates", {"from_date": "2026-01-02"}, "macro_curve"),
+        ("get_economic_calendar", {"from_date": "2026-01-02"}, "macro_calendar"),
+    ])
+    async def test_without_an_fmp_key_the_answer_is_freds(self, call, args, kind):
+        import plugins.finworkbench_market_data.macro_mcp_server as server
+
+        asked = []
+
+        def gateway(name, /, **given):
+            asked.append((name, {k: v for k, v in given.items() if v is not None}))
+            return {"count": 0, "data": [], "source": "fred"}
+
+        with patch(f"{_MOD}.get_fmp_client", side_effect=RuntimeError("no key")), patch(f"{_MOD}._gateway.call", gateway):
+            result = await getattr(server, call)(**args)
+        assert asked == [(kind, args)]
+        assert_ok_envelope(result, count=0, source="fred")
+        assert result["data_type"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("args", [{"name": "BAMLH0A0HYM2"}, {"name": "GDP", "as_of": "2024-05-01"}])
+    async def test_a_fred_id_and_a_past_day_never_go_to_fmp(self, args):
+        from plugins.finworkbench_market_data.macro_mcp_server import get_economic_indicator
+
+        client = _make_fmp_client()
+        with patch(f"{_MOD}.get_fmp_client", return_value=client), patch(f"{_MOD}._gateway.call", return_value={"count": 0, "data": [], "source": "fred"}):
+            result = await get_economic_indicator(**args)
+        assert result["source"] == "fred"
+        client.get_economic_indicators.assert_not_awaited()

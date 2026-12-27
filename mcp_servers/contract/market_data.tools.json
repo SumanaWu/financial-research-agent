@@ -789,7 +789,7 @@
     "tools": [
       {
         "name": "get_economic_indicator",
-        "description": "Fetch a US economic indicator series: GDP, CPI, unemployment, Fed funds.\n\nReads about 16 years at most.\n\nArgs:\n    name: \"GDP\", \"CPI\", \"unemploymentRate\", \"federalFundsRate\", \"inflationRate\"\n        (10Y breakeven, not CPI), \"retailSales\", \"consumerSentiment\",\n        \"nonFarmPayrolls\".\n    limit: Observation count (default 50).\n\nReturns:\n    dict: {count, data, source, data_type, indicator, series?, missing_periods?,\n    truncated?}. data is {date, value} levels, newest-first; date is the period\n    start; CPI is an index (YoY %: 100 * (value / same month a year ago - 1),\n    matched by date). series: country, unit, frequency, adjustment;\n    missing_periods: absent months or quarters. truncated: true if a size\n    cap cut the oldest rows. On error: {error: <code>, detail, indicator}.\n",
+        "description": "Fetch a US economic series, as it stands or as published by a past day.\n\nArgs:\n    name: \"GDP\", \"CPI\", \"unemploymentRate\", \"federalFundsRate\", \"inflationRate\"\n        (10Y breakeven, not CPI), \"retailSales\", \"consumerSentiment\",\n        \"nonFarmPayrolls\", or any FRED id (\"T10Y2Y\", \"BAMLH0A0HYM2\").\n    limit: Observation count (default 50).\n    as_of: \"YYYY-MM-DD\": values before later revisions. Use for a past decision.\n\nReturns:\n    dict: {count, data, source, data_type, indicator, series?, missing_periods?,\n    truncated?}. data is {date, value} levels, newest-first; date is the period\n    start; CPI is an index (YoY %: 100 * (value / same month a year ago - 1),\n    matched by date). series: unit, frequency, adjustment. missing_periods:\n    absent months or quarters. On error: {error: <code>, detail, indicator}.\n",
         "inputSchema": {
           "properties": {
             "name": {
@@ -800,6 +800,18 @@
               "default": 50,
               "title": "Limit",
               "type": "integer"
+            },
+            "as_of": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "As Of"
             }
           },
           "required": [
@@ -877,7 +889,7 @@
       },
       {
         "name": "get_economic_calendar",
-        "description": "Fetch economic events, such as Fed meetings, jobs reports, and CPI releases.\n\nReads about two years at most.\n\nArgs:\n    from_date: \"YYYY-MM-DD\" (default: yesterday UTC, or 7 days before an\n        earlier to_date).\n    to_date: \"YYYY-MM-DD\" (default: 7 days after from_date).\n\nReturns:\n    dict: {count, data, source, data_type, timezone, from_date, to_date,\n    truncated?}. data is a list of events, oldest first: date, country, event,\n    currency, previous, estimate, actual, change, changePercentage, impact,\n    unit. actual is null before release; change and changePercentage (null\n    before release) compare actual with previous, not estimate. date is UTC\n    \"YYYY-MM-DD HH:MM:SS\". truncated: true if a size cap cut the latest dates.\n    On error: {error: <code>, detail}.\n",
+        "description": "Fetch economic events, such as Fed meetings, jobs reports, and CPI releases.\n\nReads about two years at most.\n\nArgs:\n    from_date: \"YYYY-MM-DD\" (default: yesterday UTC, or 7 days before an\n        earlier to_date).\n    to_date: \"YYYY-MM-DD\" (default: 7 days after from_date).\n\nReturns:\n    dict: {count, data, source, data_type, from_date, to_date, truncated?,\n    next_date_unknown?}. data: events, oldest first. Source \"fred\": {date,\n    country, event, usual_time_new_york}, US only, no figures;\n    next_date_unknown names releases whose coming date is not out. Source\n    \"fmp\": {date (UTC), country, event, currency, previous, estimate, actual\n    (null before release), change, impact, unit}; change is against previous.\n    On error: {error: <code>, detail}.\n",
         "inputSchema": {
           "properties": {
             "from_date": {
@@ -962,6 +974,13 @@
             "truncated": {
               "description": "Present and true if a size cap cut the latest dates.",
               "type": "boolean"
+            },
+            "next_date_unknown": {
+              "description": "Releases whose next date is not published yet.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
             },
             "error": {
               "description": "Machine-readable error code (error responses only).",

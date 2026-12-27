@@ -26,7 +26,7 @@ _TIMEOUT_S = 90
 _TOKEN_FILE = Path(__file__).resolve().parents[1] / "_internal" / ".cli_token.json"
 
 
-def call(name: str, **args: Any) -> dict[str, Any]:
+def call(name: str, /, **args: Any) -> dict[str, Any]:
     """The server's answer to the data call ``name``; an error envelope when
     there is none."""
     try:

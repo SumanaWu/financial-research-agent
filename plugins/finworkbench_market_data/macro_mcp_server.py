@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Macro MCP Server.
 
+US macro data comes from FRED through the FinWorkbench server
+(``mcp_servers/_gateway.py``) wherever FMP has no key, or is asked for what it
+does not hold: any FRED series, and a series as it stood on a past day.
+
 Raw FMP macro data — economic indicators, treasury rates, risk premium, and
 event calendars — via MCP. Payloads stay vendor-native inside `data`; the
 envelope around them is the standard market-data contract (AGENT_CONTRACT.md).
@@ -25,11 +29,13 @@ try:
 except ModuleNotFoundError:  # imported as a package module (tests)
     from mcp_servers._bootstrap import MCPServer
 
+import asyncio
 from typing import Optional
 
 
 from data_client.fmp import get_fmp_client, fmp_lifespan
 from mcp_servers._dates import calendar_days, rates_days, upcoming_days
+from mcp_servers import _gateway
 from mcp_servers._envelope import error_from_exception, make_error, make_response
 from mcp_servers._schemas import (
     NULLABLE_STR,
@@ -112,6 +118,19 @@ _SERIES = {
     },
 }
 
+def _is_fred_id(name: str) -> bool:
+    """FRED's ids are capitals and digits; FMP's names are not, but for two."""
+    return name.isupper() and name not in _SERIES
+
+
+async def _from_fred(call: str, data_type: str, **args) -> dict:
+    """The server's FRED answer in this server's envelope."""
+    answer = await asyncio.to_thread(_gateway.call, call, **args)
+    if "error" in answer:
+        return {**answer, **({"indicator": args["name"]} if "name" in args else {})}
+    return {**answer, "data_type": data_type}
+
+
 _PERIOD_MONTHS = {"monthly": 1, "quarterly": 3}
 
 
@@ -159,29 +178,30 @@ _OUT_GET_ECONOMIC_INDICATOR = output_model(
 async def get_economic_indicator(
     name: str,
     limit: int = 50,
+    as_of: Optional[str] = None,
 ) -> _OUT_GET_ECONOMIC_INDICATOR:
-    """Fetch a US economic indicator series: GDP, CPI, unemployment, Fed funds.
-
-    Reads about 16 years at most.
+    """Fetch a US economic series, as it stands or as published by a past day.
 
     Args:
         name: "GDP", "CPI", "unemploymentRate", "federalFundsRate", "inflationRate"
             (10Y breakeven, not CPI), "retailSales", "consumerSentiment",
-            "nonFarmPayrolls".
+            "nonFarmPayrolls", or any FRED id ("T10Y2Y", "BAMLH0A0HYM2").
         limit: Observation count (default 50).
+        as_of: "YYYY-MM-DD": values before later revisions. Use for a past decision.
 
     Returns:
         dict: {count, data, source, data_type, indicator, series?, missing_periods?,
         truncated?}. data is {date, value} levels, newest-first; date is the period
         start; CPI is an index (YoY %: 100 * (value / same month a year ago - 1),
-        matched by date). series: country, unit, frequency, adjustment;
-        missing_periods: absent months or quarters. truncated: true if a size
-        cap cut the oldest rows. On error: {error: <code>, detail, indicator}.
+        matched by date). series: unit, frequency, adjustment. missing_periods:
+        absent months or quarters. On error: {error: <code>, detail, indicator}.
     """
+    if as_of or _is_fred_id(name):
+        return await _from_fred("macro_series", "economic_indicator", name=name, limit=limit, as_of=as_of)
     try:
         client = await get_fmp_client()
-    except Exception:  # noqa: BLE001
-        return make_error("client_unavailable", _CLIENT_UNAVAILABLE, indicator=name)
+    except Exception:  # noqa: BLE001 - no FMP key here
+        return await _from_fred("macro_series", "economic_indicator", name=name, limit=limit)
 
     try:
         fmp_name = _FMP_INDICATOR_NAMES.get(name, name)
@@ -222,6 +242,7 @@ _OUT_GET_ECONOMIC_CALENDAR = output_model(
             "from_date": NULLABLE_STR,
             "to_date": NULLABLE_STR,
             "truncated": TRUNCATED_LATEST,
+            "next_date_unknown": described(STR_LIST, "Releases whose next date is not published yet."),
         },
     ),
 )
@@ -242,18 +263,18 @@ async def get_economic_calendar(
         to_date: "YYYY-MM-DD" (default: 7 days after from_date).
 
     Returns:
-        dict: {count, data, source, data_type, timezone, from_date, to_date,
-        truncated?}. data is a list of events, oldest first: date, country, event,
-        currency, previous, estimate, actual, change, changePercentage, impact,
-        unit. actual is null before release; change and changePercentage (null
-        before release) compare actual with previous, not estimate. date is UTC
-        "YYYY-MM-DD HH:MM:SS". truncated: true if a size cap cut the latest dates.
+        dict: {count, data, source, data_type, from_date, to_date, truncated?,
+        next_date_unknown?}. data: events, oldest first. Source "fred": {date,
+        country, event, usual_time_new_york}, US only, no figures;
+        next_date_unknown names releases whose coming date is not out. Source
+        "fmp": {date (UTC), country, event, currency, previous, estimate, actual
+        (null before release), change, impact, unit}; change is against previous.
         On error: {error: <code>, detail}.
     """
     try:
         client = await get_fmp_client()
-    except Exception:  # noqa: BLE001
-        return make_error("client_unavailable", _CLIENT_UNAVAILABLE)
+    except Exception:  # noqa: BLE001 - no FMP key here
+        return await _from_fred("macro_calendar", "economic_calendar", from_date=from_date, to_date=to_date)
 
     try:
         lo, hi = upcoming_days(from_date, to_date)
@@ -323,8 +344,8 @@ async def get_treasury_rates(
     """
     try:
         client = await get_fmp_client()
-    except Exception:  # noqa: BLE001
-        return make_error("client_unavailable", _CLIENT_UNAVAILABLE)
+    except Exception:  # noqa: BLE001 - no FMP key here
+        return await _from_fred("macro_curve", "treasury_rates", from_date=from_date, to_date=to_date)
 
     try:
         lo, hi = rates_days(from_date, to_date)
