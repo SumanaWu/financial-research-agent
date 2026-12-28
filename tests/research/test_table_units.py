@@ -109,3 +109,12 @@ def test_a_heading_s_unit_ends_with_its_block_and_a_share_count_s_stays_with_sha
     assert [scales[i] for i in (1, 3, 5, 6)] == [1e9, 1e6, 1e3, 1e6]
     title = [["Outlook ($ in millions, except share and per share data)"], ["AFFO", "5,148"], ["Divided by weighted average shares outstanding", "466,200,000"]]
     assert row_scales(title, 1e6, 1.0)[1:] == [1e6, 1.0]
+
+
+def test_a_heading_right_under_a_unit_reads_in_it() -> None:
+    rows = [
+        ["Net charge-offs", "1", "2"], ["Client assets (in billions)"], ["Discretionary"], ["Private bank", "138", "129"], ["Total", "472", "421"],
+        ["Balance sheet"], ["Total assets", "14,548", "14,644"],
+    ]
+    scales = row_scales(rows, 1e6, 1e6)
+    assert [scales[i] for i in (0, 3, 4, 6)] == [1e6, 1e9, 1e9, 1e6]

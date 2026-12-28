@@ -173,9 +173,10 @@ def row_scales(rows: list[list[str]], scale: float, shares: float) -> list[float
     their own unit, and "Basic"/"Diluted" rows read under the heading above.
 
     A table may change its unit on the way. A row that is only a unit holds
-    until the next one, a heading that names one holds for its own block, and
-    a row that names one beside its figures speaks for itself."""
-    scales, heading, block = [], "", None
+    until the next one, a heading that names one holds for its own block (and
+    the headings right under it), and a row that names one beside its figures
+    speaks for itself."""
+    scales, heading, block, under = [], "", None, False
     for row in rows:
         label = str(row[0]).strip() if row else ""
         alone = len([c for c in row if str(c).strip()]) <= 1
@@ -187,8 +188,9 @@ def row_scales(rows: list[list[str]], scale: float, shares: float) -> list[float
         if unit and bare and not (alone and of_shares):
             scale, block, unit = unit, None, None
         elif alone and label:
-            block = None if of_shares else unit
+            block = None if of_shares else unit or (block if under else None)
             shares = unit if unit and of_shares else shares
+        under = alone and block is not None
         if alone and not bare:
             heading = label
         name = heading if _BASIC_OR_DILUTED.search(label) and not (_SHARE_ROW.search(label) or _PER_SHARE_ROW.search(label)) else label
