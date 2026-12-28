@@ -14,6 +14,8 @@ Fetch data from MCP financial data servers via Python, clean and transform it, a
 </workflow>
 
 <guidelines>
+- Ask a document all your questions at once: one script that looks for every term you need and prints the lines around each hit, instead of a search, a few lines, and the next search
+- Prepare what the task and the step after it need, and no more
 - Save as CSV (tabular) or JSON (nested/hierarchical)
 - Include metadata: date range, tickers, data source, fetch timestamp
 - Validate completeness: flag missing quarters, trading days with no data, unexpected NaN values
