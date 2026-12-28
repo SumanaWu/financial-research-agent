@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 732" width="1080" height="732" role="img" aria-labelledby="t d" font-family="'Helvetica Neue',Arial,'PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif">
 <title id="t">PTC：写一段代码取齐，而不是逐个调用工具</title>
-<desc id="d">上：逐个调用时每个结果都要经过模型；写代码时循环在沙箱里完成，模型只读摘要。下：两道题里两种做法算出的指标、调用次数、输入 token、时间和费用。</desc>
+<desc id="d">上：逐个调用时每个结果都要经过模型；写代码时循环在沙箱里完成，模型只读摘要。下：两道题里两种做法的对错、调用次数、输入 token、时间和费用。</desc>
 <defs><marker id="a" viewBox="0 0 10 10" refX="8.6" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 .8 9 5 0 9.2z" fill="#7C8B9A"/></marker><marker id="b" viewBox="0 0 10 10" refX="8.6" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 .8 9 5 0 9.2z" fill="#7C8B9A"/></marker></defs>
 <rect x=".7" y=".7" width="1078.6" height="730.6" rx="14" fill="#fff" stroke="#D5DCE4" stroke-width="1.4"/>
 <rect x="24" y="24" width="506" height="226" rx="12" fill="#FAFBFC" stroke="#D5DCE4" stroke-width="1.3"/>
@@ -48,7 +48,7 @@
 <text x="570" y="234" font-size="13" fill="#5A6878" text-anchor="start">密钥和 SEC 身份留在服务端，不进沙箱</text>
 <text x="40" y="292" font-size="16" font-weight="600" fill="#1E2A38" text-anchor="start">(c) 两道题的实测</text>
 <text x="180" y="292" font-size="14" fill="#5A6878" text-anchor="start">条形是中位数，下面小字是最低到最高；除注明外各跑 3 次</text>
-<text x="222" y="326" font-size="14" fill="#5A6878" text-anchor="start">算出的指标</text>
+<text x="222" y="326" font-size="14" fill="#5A6878" text-anchor="start">结果对不对</text>
 <text x="342" y="326" font-size="14" fill="#5A6878" text-anchor="start">模型调用</text>
 <text x="520" y="326" font-size="14" fill="#5A6878" text-anchor="start">输入 token</text>
 <text x="698" y="326" font-size="14" fill="#5A6878" text-anchor="start">总时间</text>
@@ -56,8 +56,8 @@
 <text x="44" y="360" font-size="14" font-weight="600" fill="#1E2A38" text-anchor="start">报表比率：8 家公司、4 个财年</text>
 <rect x="30" y="370" width="1020" height="46" rx="8" fill="#DDE7F4" fill-opacity=".55"/>
 <text x="44" y="398" font-size="14" font-weight="600" fill="#1E2A38" text-anchor="start">写代码（PTC）</text>
-<text x="222" y="390" font-size="14" font-weight="600" fill="#1E2A38" text-anchor="start">全部</text>
-<text x="222" y="408" font-size="12.5" fill="#5A6878" text-anchor="start">4 / 4 项</text>
+<text x="222" y="390" font-size="14" font-weight="600" fill="#1E2A38" text-anchor="start">全对</text>
+<text x="222" y="408" font-size="12.5" fill="#5A6878" text-anchor="start">124 个数都对</text>
 <path d="M342 379h29.4q4 0 4 4v7q0 4-4 4h-29.4z" fill="#2A5290"/>
 <text x="382.447" y="392" font-size="14" font-weight="600" fill="#1E2A38" text-anchor="start">31 次</text>
 <text x="348" y="410" font-size="12.5" fill="#5A6878" text-anchor="start">29–80</text>
@@ -71,8 +71,8 @@
 <text x="897.152" y="392" font-size="14" font-weight="600" fill="#1E2A38" text-anchor="start">$0.034</text>
 <text x="882" y="410" font-size="12.5" fill="#5A6878" text-anchor="start">0.028–0.065</text>
 <text x="44" y="450" font-size="14" fill="#5A6878" text-anchor="start">逐个调用（跑 6 次）</text>
-<text x="222" y="442" font-size="14" fill="#1E2A38" text-anchor="start">全部</text>
-<text x="222" y="460" font-size="12.5" fill="#5A6878" text-anchor="start">4 / 4 项</text>
+<text x="222" y="442" font-size="14" font-weight="600" fill="#1E2A38" text-anchor="start">1 次有错</text>
+<text x="222" y="460" font-size="12.5" fill="#5A6878" text-anchor="start">4 个比率算错</text>
 <path d="M342 431h78.0q4 0 4 4v7q0 4-4 4h-78.0z" fill="#A9BED6"/>
 <text x="431" y="444" font-size="14" fill="#1E2A38" text-anchor="start">76 次</text>
 <text x="348" y="462" font-size="12.5" fill="#5A6878" text-anchor="start">59–134</text>
@@ -88,8 +88,8 @@
 <text x="44" y="506" font-size="14" font-weight="600" fill="#1E2A38" text-anchor="start">行情计算：8 只股票、一年日线</text>
 <rect x="30" y="516" width="1020" height="46" rx="8" fill="#DDE7F4" fill-opacity=".55"/>
 <text x="44" y="544" font-size="14" font-weight="600" fill="#1E2A38" text-anchor="start">写代码（PTC）</text>
-<text x="222" y="536" font-size="14" font-weight="600" fill="#1E2A38" text-anchor="start">全部</text>
-<text x="222" y="554" font-size="12.5" fill="#5A6878" text-anchor="start">4 / 4 项</text>
+<text x="222" y="536" font-size="14" font-weight="600" fill="#1E2A38" text-anchor="start">全对</text>
+<text x="222" y="554" font-size="12.5" fill="#5A6878" text-anchor="start">4 项都算出</text>
 <path d="M342 525h78.0q4 0 4 4v7q0 4-4 4h-78.0z" fill="#2A5290"/>
 <text x="431" y="538" font-size="14" font-weight="600" fill="#1E2A38" text-anchor="start">13 次</text>
 <text x="348" y="556" font-size="12.5" fill="#5A6878" text-anchor="start">8–16</text>
@@ -104,7 +104,7 @@
 <text x="882" y="556" font-size="12.5" fill="#5A6878" text-anchor="start">0.013–0.016</text>
 <text x="44" y="596" font-size="14" fill="#5A6878" text-anchor="start">逐个调用</text>
 <text x="222" y="588" font-size="14" font-weight="600" fill="#1E2A38" text-anchor="start">只有一半</text>
-<text x="222" y="606" font-size="12.5" fill="#5A6878" text-anchor="start">2 / 4 项</text>
+<text x="222" y="606" font-size="12.5" fill="#5A6878" text-anchor="start">2 项算不出</text>
 <path d="M342 577h59.1q4 0 4 4v7q0 4-4 4h-59.1z" fill="#A9BED6"/>
 <text x="412.077" y="590" font-size="14" fill="#1E2A38" text-anchor="start">10 次</text>
 <text x="348" y="608" font-size="12.5" fill="#5A6878" text-anchor="start">8–17</text>
@@ -121,7 +121,7 @@
 <path d="M520 372V474M520 518V620" stroke="#7C8B9A" stroke-width="1"/>
 <path d="M698 372V474M698 518V620" stroke="#7C8B9A" stroke-width="1"/>
 <path d="M876 372V474M876 518V620" stroke="#7C8B9A" stroke-width="1"/>
-<text x="40" y="650" font-size="14" font-weight="600" fill="#1E2A38" text-anchor="start">报表题：两种做法都算对，写代码省下约六成调用和八成费用。行情题：代价相近，但逐个调用算不出最大回撤和相关系数。</text>
+<text x="40" y="650" font-size="14" font-weight="600" fill="#1E2A38" text-anchor="start">报表题：写代码没有出错，还省下约六成调用和八成费用。行情题：代价相近，但逐个调用算不出最大回撤和相关系数。</text>
 <path d="M24 672H1056" stroke="#D5DCE4"/>
 <rect x="300.95" y="683" width="26" height="26" rx="6" fill="#E3F2FB" stroke="#56ACDD" stroke-width="1.4"/>
 <g transform="translate(305.95 688) scale(.8)">
