@@ -486,3 +486,10 @@ def test_a_failed_research_is_reported_by_the_program_with_its_reason():
     assert "没有交付报告" in text and "资产负债表加总不平（2023-12-31、2024-12-31）" in text
     stopped = delivery_message({"state": None, "errors": [], "progress": {"status": "failed", "error": "SEC unavailable"}})
     assert "SEC unavailable" in stopped and "继续" in stopped
+
+
+def test_a_reading_keeps_its_mark_on_the_way_to_the_report() -> None:
+    from ptc_agent.agent.middleware.background_subagent.workflow.research_host import _clean_claims
+
+    cleaned = _clean_claims([{"text": "推断。", "sources": ["a"], "view": True, "other": 1}, {"text": "事实。", "sources": ["a"], "view": "yes"}])
+    assert cleaned == [{"text": "推断。", "sources": ["a"], "view": True}, {"text": "事实。", "sources": ["a"]}]

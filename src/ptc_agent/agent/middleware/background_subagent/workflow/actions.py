@@ -101,7 +101,8 @@ async def render_claims(run: "WorkflowDriver", frame: "RunFrame", opts: dict[str
         refs = "".join(f"[{n}]" for n in dict.fromkeys(marks))
         cell = cell_of(claim)
         if cell is None:
-            body.append(str(claim.get("text") or "").strip() + refs)
+            # The writer's own reading is told from what the sources say.
+            body.append(("【分析】" if claim.get("view") is True else "") + str(claim.get("text") or "").strip() + refs)
             continue
         if cell["table"] not in tables:
             tables[cell["table"]] = {"title": cell["table"], "cells": {}}

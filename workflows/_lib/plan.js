@@ -171,13 +171,13 @@
         goal: step.goal,
         inputs: material ? '上面的材料' : '没有前置材料',
         scope: closed ? '只用本消息里的材料（没有工具，不能打开文件），不联网' : '可以使用你自己的工具；只做这一步，不要重做前面步骤已经完成的工作',
-        deliverable: wants === 'claims' ? '{"status", "claims": [{"text", "sources"}], "open_questions", "needs"}'
+        deliverable: wants === 'claims' ? '{"status", "claims": [{"text", "sources", "view"?}], "open_questions", "needs"}'
           : wants === 'findings' ? '{"status", "summary", "findings", "files", "needs", "conflicts"}'
             : wants === 'text' ? '正文文字' : '符合下面 JSON Schema 的结果',
         acceptance: (step.acceptance || []).join('；') || (wants === 'claims' ? '每个数字和判断都引用上面材料里的编号；证据不够就写进 needs' : '每条事实都有真实来源；数字带单位、期间和数据时点'),
       })
       const rules = wants === 'claims'
-        ? 'Write in the language of the goal (Simplified Chinese when it is Chinese). Each claim is one or two plain sentences; put the IDs of the material that supports it in "sources", never inside the text. Every number must come from a cited ID.' + (mode === 'board' ? CELLS : '')
+        ? 'Write in the language of the goal (Simplified Chinese when it is Chinese). Each claim is one or two plain sentences; put the IDs of the material that supports it in "sources", never inside the text. Every number must come from a cited ID. ' + gate.VIEW + (mode === 'board' ? CELLS : '')
         : wants === 'findings' ? FINDINGS_NOTE : ''
       const prompt = [material, note, rules].filter(Boolean).join('\n')
       const label = step.title || step.id
@@ -196,7 +196,7 @@
           key: step.id, label, items: claims, needs, max: step.max || 14, evidence: material, write: () => prompt,
           writer: { agentType: role, phase: base.phase, ...(step.timeout ? { timeout: step.timeout } : {}) },
           verifier: { essential: true, phase: base.phase },
-          fields: mode === 'board' ? '"text", "sources", "calc" and "cell" (when it needs them)' : undefined,
+          fields: mode === 'board' ? '"text", "sources", "view"?, "calc" and "cell" (when it needs them)' : undefined,
           verifyContext: claims.some((c) => c.cell) ? 'A claim with "cell" is shown in a table at that row and column: it is also wrong when the row or column does not say what the sentence says.' : '',
           check: (items) => act('check_claims', { ...target, ...(id ? { id } : {}), claims: items }),
           lookup: async (u) => {

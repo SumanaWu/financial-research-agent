@@ -108,6 +108,7 @@ def _clean_claims(value: Any) -> list[dict[str, Any]] | None:
             {
                 "text": text[:MAX_CLAIM_CHARS],
                 "sources": _sources(refs),
+                **({"view": True} if claim.get("view") is True else {}),
             }
         )
     return claims
@@ -526,7 +527,7 @@ async def _write_memo(backend: Any, root: str, action: str, opts: dict[str, Any]
     claims = _clean_claims(raw)
     if not claims:
         raise WorkflowUsageError(f"research('{action}', {{title, claims}}) needs the memo's claims")
-    # Keep each claim's section; _clean_claims keeps only text and sources.
+    # Keep each claim's section; _clean_claims keeps only what every claim has.
     for claim, original in zip(claims, [c for c in raw if isinstance(c, dict) and isinstance(c.get("text"), str) and isinstance(c.get("sources"), list)]):
         section = original.get("section")
         claim["section"] = section if section in MEMO_SECTIONS else str(section)[:40]
