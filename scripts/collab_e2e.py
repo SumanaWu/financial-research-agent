@@ -115,7 +115,7 @@ def settle(thread_id: str, workspace: str, limit_s: float) -> dict:
     return {**status, "timed_out": True}
 
 
-NUMBER = re.compile(r"(?<![\w.])-?\d[\d,]*(?:\.\d+)?")
+NUMBER = re.compile(r"(?<![A-Za-z0-9_.])-?\d[\d,]*(?:\.\d+)?")
 
 
 def _figures(text: str) -> list[float]:
