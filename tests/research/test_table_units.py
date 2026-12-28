@@ -254,3 +254,63 @@ def test_a_measure_under_either_prefix_is_the_same_one() -> None:
                     for m, v in (("operating_cashflow", 9e9), ("capex", 4e9))]
     aliases = fact_aliases(observations, [{"period": "2025-12-31", "free_cashflow": 5e9}], [])
     assert aliases["fact:free_cashflow:FY2025"] == aliases["calc:free_cashflow:FY2025"]
+
+
+def test_a_row_cited_as_a_whole_stands_for_its_figures(tmp_path) -> None:
+    from src.company_research.check import check_and_repair
+
+    refs = _table(tmp_path, [["2026", "2025"], ["Cash flows:"], ["Accounts receivable", "(308)", "(153)"], ["Interest paid", "151", "167"]])
+    read = lambda text, *rows: check_and_repair(refs, "risks", [{"text": text, "sources": [f"a#table-p1:{r}" for r in rows]}])  # noqa: E731
+    issues, _, (claim,) = read("应收账款占用 3.08 亿（上年 1.53 亿），付息 1.51 亿", "r3", "r4")
+    assert not issues and claim["sources"] == [f"a#table-p1:{c}" for c in ("r3c2", "r3c3", "r4c2", "r4c3")]
+    assert read("付息 1.61 亿", "r4")[0]
+    # A row without figures, or one the table does not have, is still no source.
+    assert read("付息 1.51 亿", "r2")[0] and read("付息 1.51 亿", "r9")[0]
+
+
+def test_an_average_price_column_in_a_table_of_thousands_is_written_in_full(tmp_path) -> None:
+    refs = _table(tmp_path, [["Homes", "Dollar Value (In thousands)", "Average Sales Price"], ["2025", "2025", "2025"], ["Total", "82,583", "32,307,991", "391,000"]], "Deliveries:")
+    assert _wrong(refs, "均价 391,000 美元，金额 323.08 亿美元", ":r3c4", ":r3c3") == []
+    assert _wrong(refs, "均价 381,000 美元", ":r3c4") == ["381,000 美元"]
+
+
+def test_a_range_s_dash_is_no_minus() -> None:
+    from src.company_research.check import text_numbers
+
+    assert [round(n["value"], 4) for n in text_numbers("毛利率 15%-16%，收入 120.65亿-121.05亿，增速为-3%")] == [0.15, 0.16, 120.65e8, 121.05e8, -0.03]
+
+
+def test_a_plain_dollar_amount_in_a_paragraph_is_a_figure() -> None:
+    from src.company_research.check import paragraph_numbers
+
+    assert paragraph_numbers("The average policy is approximately $19,000 in annual premiums, for 12 agents.") == [19000.0]
+    assert -6.91e8 in paragraph_numbers("offset by (4) a decrease in accounts payable and other liabilities of $691 million")
+
+
+def test_a_table_that_leaves_its_unit_out_has_its_filing_s(tmp_path) -> None:
+    import json
+
+    from src.company_research.check import References
+
+    def table(n, heading, *row):
+        return {"id": f"a#notetable-p{n}", "heading": heading, "text": " | ".join(row), "rows": [list(row)]}
+
+    (tmp_path / "evidence").mkdir()
+    (tmp_path / "evidence" / "a.json").write_text(json.dumps({"report_date": "2026-08-31", "sections": {
+        "table": [table(8, "(In millions)", "Deliveries", "12")],
+        "notetable": [table(1, "(In thousands)", "Inventories", "5,000"), table(2, "(Unaudited)", "Repurchases", "(992,697)")]}}))
+    assert References(tmp_path).values["a#notetable-p2:r1c2"] == [-992_697_000.0, 992_697_000.0]
+
+
+def test_a_gain_taken_back_out_of_cash_flow_is_told_by_its_size(tmp_path) -> None:
+    refs = _table(tmp_path, [["Gain on short-term investment", "(3,254)", "—"], ["Gain (loss) on hedges", "(20)", "5"]])
+    assert _wrong(refs, "投资收益 32.54 亿", ":r1c2") == []
+    assert _wrong(refs, "对冲收益 0.20 亿", ":r2c2") == ["0.20 亿"]
+
+
+def test_a_sum_s_short_id_may_leave_its_ending_out() -> None:
+    from src.company_research.check import fact_aliases
+
+    quarters = [{"label": f"FY2026 Q{n}", "start": "2026-01-01", "end": "2026-03-31", "values": {"revenue": {"value": n * 1e9, "sources": [f"a:r:{n}"]}}} for n in (1, 2)]
+    aliases = fact_aliases([], [], quarters)
+    assert aliases["calc:revenue:FY2026Q1-Q2"] == aliases["calc:revenue:FY2026Q1-Q2:sum"]

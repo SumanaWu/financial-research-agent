@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from itertools import combinations, permutations
 from pathlib import Path
 
@@ -33,7 +34,7 @@ MAX_SHOWN = 6  # amounts of one sentence paired with each other
 # research can report in.
 _CURRENCY = "(?:" + "|".join(sorted(map(re.escape, set(CURRENCY_NAMES.values()) | {"元"}), key=len, reverse=True)) + ")"
 _CN_NUMBER = re.compile(
-    r"(?P<sign>[-−负])?\s*(?P<num>\d[\d,，]*(?:\.\d+)?)\s*(?P<unit>(?P<scale>万亿|亿)" + _CURRENCY + r"?|(?P<scale2>十亿|百万|千|万)?" + _CURRENCY
+    r"(?P<sign>(?<![\d%％亿万元倍])[-−负])?\s*(?P<num>\d[\d,，]*(?:\.\d+)?)\s*(?P<unit>(?P<scale>万亿|亿)" + _CURRENCY + r"?|(?P<scale2>十亿|百万|千|万)?" + _CURRENCY
     + r"|%|％|个百分点|倍|x|X)"
 )
 # English amounts inside evidence paragraphs: "$94.9 billion", "12%".
@@ -109,7 +110,7 @@ def paragraph_numbers(text: str) -> list[float]:
 
     def add(value: float, start: int, end: int) -> None:
         values.append(value)
-        around = re.split(r"[.;]\s", text[max(0, start - 40): start])[-1] + " " + re.split(r"[.;,]", text[end: end + 16])[0]
+        around = re.split(r"[.;]\s", text[max(0, start - 60): start])[-1] + " " + re.split(r"[.;,]", text[end: end + 16])[0]
         if value and _EN_FALL.search(around):
             values.append(-value)
 
@@ -117,6 +118,8 @@ def paragraph_numbers(text: str) -> list[float]:
     for match in _EN_NUMBER.finditer(text or ""):
         unit = (match.group("unit") or "").lower()
         if not unit:
+            if "$" in match[0]:  # "annual premiums of $19,000"
+                add(float(match.group("num").replace(",", "").rstrip(".")), match.start(), match.end())
             continue
         try:
             value = float(match.group("num").replace(",", ""))
@@ -136,8 +139,15 @@ _NUMERIC_CELL = re.compile(r"^[\(\-−—$€]*\s*[\d,]+(\.\d+)?\s*(?:[%\)]*|[x�
 _TABLE_NUMBER = re.compile(r"\(?-?[\d,]*\d(?:\.\d+)?(?:\)?%?|[x×])")
 
 
-def table_scale(caption: str) -> float:
-    """The unit a filing table states for its amounts; SEC tables default to millions.
+def usual_scale(captions: list[str]) -> float:
+    """The unit most tables of a filing state, for those that leave it to the
+    page's head; millions when none does."""
+    stated = Counter(table_scale(c) for c in captions if _UNIT_WORD.search(c))
+    return stated.most_common(1)[0][0] if stated else 1e6
+
+
+def table_scale(caption: str, usual: float = 1e6) -> float:
+    """The unit a filing table states for its amounts, or its filing's usual one.
 
     A caption may give a second unit for share counts ("In millions, except
     number of shares, which are reflected in thousands"), before or after the
@@ -149,7 +159,7 @@ def table_scale(caption: str) -> float:
         clause = re.split(r"[(,;:]", caption[: match.start()])[-1]
         if not re.search(r"\bshares?\b", clause, re.I):
             return _UNIT_SCALE[match.group(1).lower()]
-    return _UNIT_SCALE[found[0].group(1).lower()] if found else 1e6
+    return _UNIT_SCALE[found[0].group(1).lower()] if found else usual
 
 
 _UNIT_WORD = re.compile(r"\bin (thousands|millions|billions)\b", re.I)
@@ -224,6 +234,8 @@ def table_values(text: str, scale: float, shares: float) -> list[float]:
     rows = table_rows(text)
     values = [v for row, unit, rates in zip(rows, row_scales(rows, scale, shares), unsigned_rates(rows))
               for cell, rate in zip(row, rates) for v in with_magnitude(row, table_numbers(cell, unit) + rate)]
+    if has_price_column(rows):
+        values += [v for row in rows for cell in row if not cell.endswith(("%", "%)")) for v in table_numbers(cell, 1.0)]
     return values + price_cells(rows) + [v for row in rows for cell in row if not _NUMERIC_CELL.match(cell)
                                          for v in paragraph_numbers(cell)]
 
@@ -245,7 +257,9 @@ def with_magnitude(row: list[str], values: list[float]) -> list[float]:
     label = str(row[0])
     figures = [str(c).strip() for c in row[1:] if _NUMERIC_CELL.match(str(c).strip()) and re.search(r"\d", str(c))]
     cost = _COST_ROW.search(label) and len(figures) > 1 and all(c.lstrip("$ ").startswith(("(", "-")) for c in figures)
-    if not (cost or _OUTFLOW_ROW.search(label)) or _RESULT_ROW.search(label):
+    # A cash flow statement takes a gain back out of net income: "Gain on sale | (627)".
+    if not re.match(r"\W*(?:net )?gains? (?:on|from)\b", label, re.I) and (
+            not (cost or _OUTFLOW_ROW.search(label)) or _RESULT_ROW.search(label)):
         return values
     return values + [-v for v in values if v < 0]
 
@@ -293,6 +307,22 @@ def unsigned_rates(rows: list[list[str]], headed: bool = False) -> list[list[lis
 
 
 _PRICE = re.compile(r"\$?\s*\d{1,3}(?:,\d{3})?\.\d{2}")
+
+
+# "Average Sales Price", "Incentives Per Home Delivered": a column of what one
+# of something costs, written in full in a table of thousands.
+_PRICE_COLUMN = re.compile(r"\b[Aa]verage\b.{0,30}\b[Pp]rices?\b|\b[Pp]er(?:\s+|(?=[A-Z]))(?![Cc]ent|[Ss]hare|[Aa]nnum|[Yy]ear|[Qq]uarter|[Mm]onth|[Dd]ay)[A-Za-z]")
+
+
+def has_price_column(rows: list[list[str]]) -> bool:
+    """Whether a heading above the figures names a price. Evidence keeps no
+    column positions, so its table's amounts are read as printed too."""
+    for row in rows:
+        if sum(bool(_NUMERIC_CELL.match(str(c).strip())) and not re.fullmatch(r"(19|20)\d\d", str(c).strip()) for c in row):
+            return False
+        if any(_PRICE_COLUMN.search(str(c)) and len(str(c)) < 60 for c in row):
+            return True
+    return False
 
 
 def price_cells(rows: list[list[str]]) -> list[float]:
@@ -472,7 +502,9 @@ def fact_aliases(observations, metrics, quarters) -> dict[str, dict]:
     for alias, entry in list(out.items()):
         kind, _, rest = alias.partition(":")
         other = f"{'calc' if kind == 'fact' else 'fact'}:{rest}"
-        if other not in clash and not alias.endswith(":sum"):
+        if alias.endswith(":sum"):
+            out.setdefault(alias.removesuffix(":sum"), entry)
+        elif other not in clash:
             out.setdefault(other, entry)
     return out
 
@@ -484,6 +516,18 @@ def format_figure(entry, currency: str | None = None) -> str:
     if entry.get("ratio"):
         return f"{value * 100:.1f}%"
     return f"{value / 1e8:,.2f} {money_unit(currency)}"
+
+
+_ROW_REF = re.compile(r"(.+):r(\d+)")
+
+
+def _row_cells(refs: "References", ref: str) -> list[str]:
+    """The figures of a table's row cited as a whole ("…#table-p5:r12")."""
+    match = _ROW_REF.fullmatch(ref)
+    rows = getattr(refs, "tables", {}).get(match[1]) if match else None
+    if not rows or not 0 < int(match[2]) <= len(rows):
+        return []
+    return [cell for c in range(1, len(rows[int(match[2]) - 1]) + 1) if refs.exists(cell := f"{ref}c{c}")]
 
 
 def expand_claims(refs: "References", claims) -> tuple[list, list[dict]]:
@@ -499,8 +543,9 @@ def expand_claims(refs: "References", claims) -> tuple[list, list[dict]]:
         resolved = []
         for ref in sources:
             alias = refs.aliases.get(ref)
-            if alias:
-                resolved += alias["sources"]
+            row = _row_cells(refs, ref)
+            if alias or row:
+                resolved += alias["sources"] if alias else row
                 expanded.append(ref)
             else:
                 resolved.append(ref)
@@ -619,12 +664,17 @@ class References:
                 if path.name in ("index.json", "ids.json"):
                     continue
                 data = json.loads(path.read_text(encoding="utf-8"))
+                captions = {name: [p.get("heading", "") + " " + p["text"][:300] for p in paragraphs]
+                            for name, paragraphs in (data.get("sections") or {}).items() if name in ("table", "notetable", "presstable")}
+                whole = usual_scale([c for part in captions.values() for c in part])
                 for section, paragraphs in (data.get("sections") or {}).items():
+                    own = captions.get(section, [])
+                    usual = usual_scale(own) if any(map(_UNIT_WORD.search, own)) else whole
                     for p in paragraphs:
                         self.paragraphs[p["id"]] = p["text"]
                         if section in ("table", "notetable", "presstable"):
                             caption = p.get("heading", "") + " " + p["text"][:300]
-                            scale = table_scale(caption)
+                            scale = table_scale(caption, usual)
                             self.table_scale[p["id"]] = (scale, share_scale(caption, scale))
                             self.tables[p["id"]] = p.get("rows") or []
                             self._add_cells(p, data.get("report_date") or "")
@@ -636,7 +686,7 @@ class References:
         only its own value, so a claim citing a cell is checked against that
         one figure (scaled as the table says, a percentage as a ratio)."""
         rows = paragraph.get("rows") or []
-        prices = set(price_cells(rows))
+        prices, priced = set(price_cells(rows)), has_price_column(rows)
         rates = unsigned_rates(rows, headed=True)
         for r, (row, scale) in enumerate(zip(rows, row_scales(rows, *self.table_scale[paragraph["id"]])), 1):
             for c, cell in enumerate(row, 1):
@@ -653,6 +703,8 @@ class References:
                 values = table_numbers(text, 1.0 if text.endswith(("%", "%)")) else scale)
                 if _PRICE.fullmatch(text) and scale != 1.0:
                     values += [v for v in table_numbers(text.strip("$ "), 1.0) if v in prices]
+                if priced and scale != 1.0 and "%" not in text:
+                    values += table_numbers(text, 1.0)
                 for v in with_magnitude(row, values + rates[r - 1][c - 1]):
                     self.values.setdefault(ref, []).append(v)
                     self._fact(ref, str(row[0]).strip().casefold(), f"{paragraph['id']}:c{c}", v)
@@ -868,7 +920,7 @@ def year_on_year_sums(refs, known: list[str]) -> list[float]:
     return out
 
 
-_LOSS = re.compile(r"亏|负|赤字|逆差|缺口|流出|(?:扣除|减去|抵减|冲减).{0,12}$")
+_LOSS = re.compile(r"亏|负|赤字|逆差|缺口|流出|占用|损失|降幅|跌幅|净现金|(?:扣除|减去|抵减|冲减).{0,12}$")
 
 
 def _match_number(refs, known, number, values, worked):
