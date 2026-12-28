@@ -27,7 +27,6 @@ CAPABILITY_SEARCH = "search"
 CAPABILITY_FETCH = "fetch"
 CAPABILITY_CRAWL = "crawl"
 CAPABILITY_MAP = "map"
-CAPABILITY_RESEARCH = "research"
 
 
 @dataclass(frozen=True)
@@ -222,7 +221,7 @@ def search_levels(provider: Optional[str] = None) -> list[str]:
 @lru_cache(maxsize=1)
 def get_auxiliary_pricing() -> Mapping[str, Dict[str, Any]]:
     """Pricing entries for tools that aren't level-selectable capabilities
-    (image search, research) — consumed by the infrastructure billing table."""
+    (image search) — consumed by the infrastructure billing table."""
     return MappingProxyType(_load_manifest().get("auxiliary_tools", {}))
 
 

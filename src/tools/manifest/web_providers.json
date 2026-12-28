@@ -54,28 +54,6 @@
               "native_params": {}
             }
           ]
-        },
-        "research": {
-          "tracking_name": "TavilyResearchTool",
-          "default_level": "standard",
-          "levels": [
-            {
-              "name": "standard",
-              "display_name": "Standard",
-              "credits": 880,
-              "native_params": {
-                "model": "mini"
-              }
-            },
-            {
-              "name": "deep",
-              "display_name": "Deep",
-              "credits": 2000,
-              "native_params": {
-                "model": "pro"
-              }
-            }
-          ]
         }
       }
     },
@@ -161,28 +139,6 @@
               "native_params": {}
             }
           ]
-        },
-        "research": {
-          "tracking_name": "ExaResearchTool",
-          "default_level": "standard",
-          "levels": [
-            {
-              "name": "standard",
-              "display_name": "Standard",
-              "credits": 12,
-              "native_params": {
-                "search_type": "deep"
-              }
-            },
-            {
-              "name": "deep",
-              "display_name": "Deep",
-              "credits": 15,
-              "native_params": {
-                "search_type": "deep-reasoning"
-              }
-            }
-          ]
         }
       }
     },
@@ -230,44 +186,6 @@
               "display_name": "Standard",
               "credits": 1,
               "native_params": {}
-            }
-          ]
-        },
-        "research": {
-          "tracking_name": "ParallelResearchTool",
-          "default_level": "standard",
-          "levels": [
-            {
-              "name": "fast",
-              "display_name": "Fast",
-              "credits": 5,
-              "native_params": {
-                "processor": "lite"
-              }
-            },
-            {
-              "name": "standard",
-              "display_name": "Standard",
-              "credits": 10,
-              "native_params": {
-                "processor": "base"
-              }
-            },
-            {
-              "name": "deep",
-              "display_name": "Deep",
-              "credits": 25,
-              "native_params": {
-                "processor": "core"
-              }
-            },
-            {
-              "name": "pro",
-              "display_name": "Pro",
-              "credits": 100,
-              "native_params": {
-                "processor": "pro"
-              }
             }
           ]
         }
