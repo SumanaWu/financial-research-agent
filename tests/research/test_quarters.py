@@ -143,3 +143,12 @@ def test_trailing_year_figures_do_not_move_the_fiscal_year():
     series = quarterly_series(company, filings, datetime(2025, 12, 1, tzinfo=UTC), count=3, extra=("operating_income",))
     assert [q["label"] for q in series["quarters"]] == ["FY2025 Q1", "FY2025 Q2", "FY2025 Q3"]
     assert [q["values"]["operating_income"]["value"] for q in series["quarters"]] == [9, 9, 9]
+
+
+def test_two_lines_of_one_filing_are_not_a_revision():
+    data = facts()
+    group = data["facts"]["us-gaap"]
+    group["LongTermDebtNoncurrent"] = {"units": {"USD": [fact(None, Q2, 312, "q2")]}}
+    group["LongTermDebt"] = {"units": {"USD": [fact(None, Q2, 373, "q2")]}}
+    result = quarterly_series(data, FILINGS, datetime(2024, 12, 31, tzinfo=UTC))
+    assert {r["metric"] for r in result["revisions"]} == {"revenue"}

@@ -1141,6 +1141,9 @@ def quarterly_series(companyfacts, filings, end, count=DEFAULT_QUARTERS, start=N
     latest = {key: items[-1] for key, items in versions.items()}
     revisions = []
     for (metric, start, period_end), items in versions.items():
+        # A revision is a later figure for the same line: debt with and without
+        # its current portion are two lines of one filing, not two versions.
+        items = [item for item in items if item["tag"] == items[-1]["tag"]]
         distinct = {item["value"] for item in items}
         if len(distinct) > 1:
             revisions.append(
