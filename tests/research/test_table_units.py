@@ -280,6 +280,12 @@ def test_a_range_s_dash_is_no_minus() -> None:
     assert [round(n["value"], 4) for n in text_numbers("毛利率 15%-16%，收入 120.65亿-121.05亿，增速为-3%")] == [0.15, 0.16, 120.65e8, 121.05e8, -0.03]
 
 
+def test_a_year_s_multiples_are_no_multiple_of_the_year() -> None:
+    from src.company_research.check import text_numbers
+
+    assert [n["text"] for n in text_numbers("FY2024倍数：市盈率从33.04倍降至28.97倍")] == ["33.04倍", "28.97倍"]
+
+
 def test_a_plain_dollar_amount_in_a_paragraph_is_a_figure() -> None:
     from src.company_research.check import paragraph_numbers
 
@@ -287,19 +293,36 @@ def test_a_plain_dollar_amount_in_a_paragraph_is_a_figure() -> None:
     assert -6.91e8 in paragraph_numbers("offset by (4) a decrease in accounts payable and other liabilities of $691 million")
 
 
-def test_a_table_that_leaves_its_unit_out_has_its_filing_s(tmp_path) -> None:
-    import json
+def test_a_table_that_leaves_its_unit_out_has_the_one_known_figures_are_printed_in() -> None:
+    from src.company_research.check import printed_scale
 
-    from src.company_research.check import References
+    known = [34_186_796_000.0, 2_078_000_000.0]
+    assert printed_scale([[["Revenue", "$34,186,796"], ["Repurchases", "(992,697)"]]], known) == 1e3
+    assert printed_scale([[["Net income", "2,078"], ["Shares (in thousands)", "98,288"]]], known) == 1e6
+    assert printed_scale([[["Deliveries", "82,583"]]], known) == 1e6  # nothing known in it: millions, as before
 
-    def table(n, heading, *row):
-        return {"id": f"a#notetable-p{n}", "heading": heading, "text": " | ".join(row), "rows": [list(row)]}
 
-    (tmp_path / "evidence").mkdir()
-    (tmp_path / "evidence" / "a.json").write_text(json.dumps({"report_date": "2026-08-31", "sections": {
-        "table": [table(8, "(In millions)", "Deliveries", "12")],
-        "notetable": [table(1, "(In thousands)", "Inventories", "5,000"), table(2, "(Unaudited)", "Repurchases", "(992,697)")]}}))
-    assert References(tmp_path).values["a#notetable-p2:r1c2"] == [-992_697_000.0, 992_697_000.0]
+def test_a_range_s_unit_is_told_once_after_both_figures() -> None:
+    from src.company_research.check import paragraph_numbers
+
+    assert paragraph_numbers("revenues between $10.325 and $10.365 billion, up 14 - 15%") == pytest.approx([10.325e9, 10.365e9, 0.14, 0.15])
+
+
+def test_unit_costs_under_a_per_pound_heading_are_written_in_full(tmp_path) -> None:
+    refs = _table(tmp_path, [["Net cash costs", "2,925"], ["Gross profit per pound of copper:"], ["Unit net cash costs", "3.01"], ["Reconciliation"], ["Total costs", "3,562"]], "(In millions)")
+    assert _wrong(refs, "单位成本 3.01 美元，总成本 35.62 亿美元", ":r3c2", ":r5c2") == []
+    assert _wrong(refs, "单位成本 3.11 美元", ":r3c2") == ["3.11 美元"]
+
+
+def test_figures_of_a_total_row_without_a_name_are_put_right(tmp_path) -> None:
+    from src.company_research.check import check_and_repair
+
+    refs = _table(tmp_path, [["(in millions)", "Media", "Studios"], ["External", "22,168", "8,080"], ["27,090", "11,286"]])
+    read = lambda text, cell: check_and_repair(refs, "business", [{"text": text, "sources": [f"a#table-p1:{cell}"]}])  # noqa: E731
+    issues, _, (claim,) = read("媒体收入 270.90 亿美元", "r3c2")
+    assert not issues and claim["sources"] == ["a#table-p1:r3c1"]
+    # A named row's cell is not moved, nor one whose claim would still not pass.
+    assert read("媒体收入 221.68 亿美元", "r2c3")[0] and read("媒体收入 280.90 亿美元", "r3c2")[0]
 
 
 def test_a_gain_taken_back_out_of_cash_flow_is_told_by_its_size(tmp_path) -> None:

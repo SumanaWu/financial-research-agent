@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import json
 import re
-from collections import Counter
 from itertools import combinations, permutations
 from pathlib import Path
 
@@ -37,7 +36,7 @@ _CN_NUMBER = re.compile(
     r"(?P<sign>(?<![\d%％亿万元倍])[-−负])?\s*(?P<num>\d[\d,，]*(?:\.\d+)?)\s*(?P<unit>(?P<scale>万亿|亿)" + _CURRENCY + r"?|(?P<scale2>十亿|百万|千|万)?" + _CURRENCY
     # Without a currency a million may count people or tons: read only where no noun follows.
     + r"|(?P<scale3>十亿|百万)(?=\s*(?:[，。、；：,;（(）)和与及升降增减至]|$))"
-    + r"|%|％|个百分点|倍|x|X)"
+    + r"|%|％|个百分点|倍(?!数)|x|X)"
 )
 # English amounts inside evidence paragraphs: "$94.9 billion", "12%".
 _EN_NUMBER = re.compile(
@@ -48,6 +47,8 @@ _EN_NUMBER = re.compile(
 _EN_WORD_RATIO = re.compile(r"\b(one|two|three|four|five|six|seven|eight|nine|ten)[ -](?:percent(?:age)?)\b", re.IGNORECASE)
 _EN_WORDS = {w: i for i, w in enumerate("one two three four five six seven eight nine ten".split(), 1)}
 _EN_FALL = re.compile(r"decreas|declin|down\b|fell\b|lower|reduc|drop", re.IGNORECASE)
+_EN_RANGE = re.compile(
+    r"(?P<first>\$?\d[\d,]*(?:\.\d+)?)(?P<to>\s*(?:-|–|—|to|and)\s*)(?P<second>\$?\d[\d,]*(?:\.\d+)?)\s*(?P<unit>trillion|billion|million|%)", re.IGNORECASE)
 # "a decrease in accounts payable and other liabilities of $691 million"
 _EN_FALL_OF = re.compile(r"\b(?:decrease|decline|reduction)s? in [^.;,$]{1,90} of\s*$", re.IGNORECASE)
 _CN_SCALE = {"万亿": 1e12, "十亿": 1e9, "亿": 1e8, "百万": 1e6, "万": 1e4, "千": 1e3, None: 1.0}
@@ -113,6 +114,9 @@ def paragraph_numbers(text: str) -> list[float]:
     text = re.sub(r"(?<![\d.,])\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?=[ \u00a0](?:million|billion|thousand)\b)",
                   lambda m: re.sub(r"\D", "", m[0]), text or "")
 
+    # "between $10.325 and $10.365 billion": the unit is told once, after both.
+    text = _EN_RANGE.sub(lambda m: f"{m['first']} {m['unit']}{m['to']}{m['second']} {m['unit']}", text)
+
     def add(value: float, start: int, end: int) -> None:
         values.append(value)
         around = re.split(r"[.;]\s", text[max(0, start - 40): start])[-1] + " " + re.split(r"[.;,]", text[end: end + 16])[0]
@@ -145,11 +149,14 @@ _NUMERIC_CELL = re.compile(r"^[\(\-−—+$€£]*\s*[\d,]+(\.\d+)?\s*(?:[%\)]*|
 _TABLE_NUMBER = re.compile(r"[$€£]?\s*[(\-−+]?\s*[$€£]?\s*[\d,]*\d(?:\.\d+)?\s*(?:%?\)?%{0,2}|[x×])")
 
 
-def usual_scale(captions: list[str]) -> float:
-    """The unit most tables of a filing state, for those that leave it to the
-    page's head; millions when none does."""
-    stated = Counter(table_scale(c) for c in captions if _UNIT_WORD.search(c))
-    return stated.most_common(1)[0][0] if stated else 1e6
+def printed_scale(tables: list[list[list[str]]], known: list[float]) -> float:
+    """The unit a filing prints its amounts in, for tables that leave it to the
+    page's head: the one its already known figures are found in. A revenue of
+    9,217 million is printed 9,217 in one filing and 9,217,000 in another."""
+    cells = {str(cell).strip().strip("$() ") for rows in tables for row in rows for cell in row}
+    found = {scale: sum(f"{abs(v) / scale:,.0f}" in cells for v in known if abs(v) >= 1e8 and v % scale == 0 and (scale == 1e6 or v % 1e6))
+             for scale in (1e6, 1e3)}
+    return 1e3 if found[1e3] > found[1e6] else 1e6
 
 
 def table_scale(caption: str, usual: float = 1e6) -> float:
@@ -174,7 +181,7 @@ _SHARES_IN = re.compile(r"\bshares?\b[^()]{0,40}?\bin (thousands|millions|billio
 _SHARE_ROW = re.compile(r"\bshares (?:used|outstanding)|\bweighted.average.*\bshares\b|\bnumber of shares\b|^(?:diluted |basic )?shares\b", re.I)
 _PER_SHARE_ROW = re.compile(r"\bper\b.{0,40}\b(?:shares?|units?|ads|adss)\b|/\s*share\b|\bEPS\b", re.I)
 # "Average sales price per ton": what one of something costs is written in full.
-_PER_UNIT_ROW = re.compile(r"\b(?:price|cost|revenue|rent|yield|margin)s?\b.{0,60}?\bper\s+(?!cent\b|annum\b|year\b|quarter\b|month\b|day\b)[a-z]", re.I)
+_PER_UNIT_ROW = re.compile(r"\b(?:price|cost|revenue|rent|yield|margin|profit)s?\b.{0,60}?\bper\s+(?!cent\b|annum\b|year\b|quarter\b|month\b|day\b)[a-z]", re.I)
 # "Adjusted net income and adjusted EPS": the row holds amounts, and prices beside them.
 _BOTH_ROW = re.compile(r"\b(?:income|earnings|loss|profit)\b(?! per\b)(?!.{0,12}\bper share and\b).*\band\b.*(?:\bper\b|\bEPS\b)", re.I)
 _BASIC_OR_DILUTED = re.compile(r"\b(?:basic|dilut)", re.I)
@@ -214,7 +221,8 @@ def row_scales(rows: list[list[str]], scale: float, shares: float) -> list[float
         if unit and bare and not (alone and of_shares):
             scale, block, unit = unit, None, None
         elif alone and label:
-            block = None if of_shares else unit or (block if under else None)
+            # "Gross profit per pound of copper:" heads the unit costs under it.
+            block = None if of_shares else unit or (1.0 if _PER_UNIT_ROW.search(label) else block if under else None)
             shares = unit if unit and of_shares else shares
         under = alone and block is not None
         if alone and not bare:
@@ -302,6 +310,8 @@ def unsigned_rates(rows: list[list[str]], headed: bool = False) -> list[list[lis
         named, read = bool(_RATIO_ROW.search(str(row[0]))) if row else False, []
         for c, cell in enumerate(row):
             text = str(cell).strip()
+            if c and re.fullmatch(r"[—–-]\s*%", text):
+                signed[c] = True
             in_points = str(row[c + 1]).strip().lower() in ("bp", "bps", "pts") if c + 1 < len(row) else False
             if c and _NUMERIC_CELL.match(text):
                 if "%" in text:
@@ -667,17 +677,15 @@ class References:
         for source in self.sources:
             self.kind_of.setdefault(source["id"], "filing")
         folder = root / "evidence"
+        known = [v for values in list(self.values.values()) for v in values[:1]]
         if folder.is_dir():
             for path in sorted(folder.glob("*.json")):
                 if path.name in ("index.json", "ids.json"):
                     continue
                 data = json.loads(path.read_text(encoding="utf-8"))
-                captions = {name: [p.get("heading", "") + " " + p["text"][:300] for p in paragraphs]
-                            for name, paragraphs in (data.get("sections") or {}).items() if name in ("table", "notetable", "presstable")}
-                whole = usual_scale([c for part in captions.values() for c in part])
-                for section, paragraphs in (data.get("sections") or {}).items():
-                    own = captions.get(section, [])
-                    usual = usual_scale(own) if any(map(_UNIT_WORD.search, own)) else whole
+                sections = data.get("sections") or {}
+                usual = printed_scale([p.get("rows") or [] for name in ("table", "notetable", "presstable") for p in sections.get(name, [])], known)
+                for section, paragraphs in sections.items():
                     for p in paragraphs:
                         self.paragraphs[p["id"]] = p["text"]
                         if section in ("table", "notetable", "presstable"):
@@ -1354,6 +1362,24 @@ def check_claims(refs, section, claims):
 _CELL_REF = re.compile(r"((.+):r\d+c)(\d+)")
 
 
+def _counted_a_missing_name(refs: References, claim: dict, sources: list[str]) -> dict | None:
+    """A total row often has no name, and evidence keeps no empty cell: its
+    figures start in column 1. A writer who counted the empty name is one too
+    far to the right; moved only when the whole claim then passes."""
+    replaced = {}
+    for s in sources:
+        m = _CELL_REF.fullmatch(s)
+        row = refs.tables.get(m[2]) if m else None
+        r = int(m[1][len(m[2]) + 2:-1]) if m else 0
+        if row and 0 < r <= len(row) and int(m[3]) > 1 and _NUMERIC_CELL.match(str(row[r - 1][0]).strip()):
+            replaced[s] = f"{m[1]}{int(m[3]) - 1}"
+    repaired = list(dict.fromkeys(replaced.get(s, s) for s in sources))
+    if not replaced or not any(_check_text(refs, 0, text, sources) for _field, text in _fields(claim)) or any(
+            _check_text(refs, 0, text, repaired) for _field, text in _fields(claim)):
+        return None
+    return {"sources": repaired, "replaced": replaced}
+
+
 def _counted_without_names(refs: References, claim: dict, sources: list[str]) -> dict | None:
     """A citation of column 1, the row's name, shows a writer who counted the
     figures only: the cells it cites in that table move one to the right, and
@@ -1383,7 +1409,7 @@ def repair_citations(refs: References, claims) -> list[dict]:
         if not isinstance(claim, dict) or not isinstance(claim.get("sources"), list):
             continue
         sources = [s for s in claim["sources"] if isinstance(s, str)]
-        moved = _counted_without_names(refs, claim, sources)
+        moved = _counted_without_names(refs, claim, sources) or _counted_a_missing_name(refs, claim, sources)
         if moved:
             fixes.append({"claim": index, **moved})
             continue
