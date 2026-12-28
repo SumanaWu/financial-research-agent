@@ -294,6 +294,26 @@ def restart_backend() -> None:
 
 
 ONE_AT_A_TIME = threading.Lock()
+MEMORY = "local-dev-user.memory"
+
+
+def user_memory() -> dict[str, str]:
+    return dict(psql(f"select key, value::text from store where prefix = '{MEMORY}'"))
+
+
+def restore_memory(before: dict[str, str], thread_id: str) -> list[str]:
+    """Put back the user's memory files this scenario wrote: what a scenario
+    asks for is not what the user wants from now on."""
+    wrote = {str((tool.get("args") or {}).get("file_path")).rsplit("/", 1)[-1]
+             for name, data in replay(thread_id) if name == "tool_calls" for tool in data.get("tool_calls") or []
+             if tool.get("name") in ("Write", "Edit") and "user/memory/" in str((tool.get("args") or {}).get("file_path"))}
+    quote = lambda text: "'" + text.replace("'", "''") + "'"  # noqa: E731
+    for key in wrote:
+        if key in before:
+            psql(f"update store set value = {quote(before[key])}::jsonb where prefix = '{MEMORY}' and key = {quote(key)}")
+        else:
+            psql(f"delete from store where prefix = '{MEMORY}' and key = {quote(key)}")
+    return sorted(wrote)
 
 
 def run_one(scenario: dict, args, workspaces: dict) -> dict:
@@ -395,8 +415,10 @@ def main() -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
 
     def go(scenario):
+        before = user_memory()
         try:
             row = run_one(scenario, args, workspaces)
+            row["memory_restored"] = restore_memory(before, row["thread_id"])
         except Exception as error:  # noqa: BLE001 - a failed scenario is a result
             row = {"tag": args.tag, "id": scenario["id"], "kind": scenario["kind"], "error": f"{type(error).__name__}: {error}"}
         with out.open("a", encoding="utf-8") as handle:
