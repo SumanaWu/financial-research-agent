@@ -71,6 +71,29 @@ def test_filing_text_keeps_a_table_row_on_one_line_and_finds_the_passage() -> No
     assert sec._passages(text, "zebra") == []
 
 
+def _summary(*reports: tuple[str, str]) -> bytes:
+    rows = "".join(f"<Report><HtmlFileName>R{i}.htm</HtmlFileName><ShortName>{n}</ShortName><MenuCategory>{c}</MenuCategory></Report>" for i, (n, c) in enumerate(reports, 1))
+    return f"<FilingSummary><MyReports>{rows}</MyReports></FilingSummary>".encode()
+
+
+@pytest.mark.parametrize(
+    ("names", "income", "balance", "cash"),
+    [
+        (["Consolidated Statements of Comprehensive Income", "Consolidated Statements of Income", "Consolidated Balance Sheets (Parenthetical)", "Consolidated Balance Sheets", "Consolidated Statements of Cash Flows"], "R2.htm", "R4.htm", "R5.htm"),
+        (["CONSOLIDATED STATEMENTS OF FINANCIAL POSITION", "CONSOLIDATED STATEMENTS OF PROFIT OR LOSS AND OTHER COMPREHENSIVE INCOME", "CONSOLIDATED STATEMENTS OF CHANGES IN EQUITY", "CONSOLIDATED STATEMENTS OF CASH FLOWS"], "R2.htm", "R1.htm", "R4.htm"),
+    ],
+)
+def test_a_statement_is_found_by_what_it_is_called(names, income, balance, cash) -> None:
+    summary = _summary(*((n, "Statements") for n in names), ("Income Taxes", "Notes"))
+    assert [sec._statement_file(summary, s) for s in ("income", "balance", "cash_flow")] == [income, balance, cash]
+    assert sec._statement_file(_summary(("Income Taxes", "Notes")), "income") is None
+
+
+def test_a_statement_comes_without_the_definitions_below_it() -> None:
+    body = b"<html><table class='report'><tr><th>12 Months Ended</th></tr><tr><td>Hardware</td><td>[1]</td><td>$ 868</td></tr></table><table class='authRefData'><tr><td>Definition</td></tr></table></html>"
+    assert sec._statement_text(body) == "12 Months Ended\nHardware | [1] | $ 868"
+
+
 def test_only_choices_to_trade_look_like_it() -> None:
     form = b"""junk<ownershipDocument><aff10b5One>1</aff10b5One><reportingOwner><reportingOwnerId><rptOwnerName>DOE J</rptOwnerName></reportingOwnerId>
       <reportingOwnerRelationship><isDirector>1</isDirector></reportingOwnerRelationship></reportingOwner><nonDerivativeTable><nonDerivativeTransaction>

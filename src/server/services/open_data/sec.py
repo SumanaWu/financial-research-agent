@@ -487,8 +487,40 @@ def _passages(text: str, query: str, most: int = 8, size: int = 1500) -> list[di
     return [{"at": at, "text": chunk.strip()} for _, at, chunk in sorted(best, key=lambda s: s[1])]
 
 
+#: What each statement is called, whoever files it. A company that has both an
+#: income statement and one of comprehensive income means the first.
+_STATEMENTS = {
+    "income": r"operations|income|earnings|profit|loss",
+    "balance": r"balance sheet|financial (?:position|condition)",
+    "cash_flow": r"cash flow",
+}
+
+
+def _statement_file(summary: bytes, statement: str) -> str | None:
+    """The page of a filing's own index (FilingSummary.xml) that holds a statement."""
+    named = []
+    for report in ElementTree.fromstring(summary).iter("Report"):
+        name, file = (report.findtext("ShortName") or "").lower(), report.findtext("HtmlFileName")
+        if report.findtext("MenuCategory") == "Statements" and file and "parenthetical" not in name:
+            named.append((name, file))
+    other = [w for k, w in _STATEMENTS.items() if k != statement]
+    fits = [(n, f) for n, f in named if re.search(_STATEMENTS[statement], n)
+            and not (statement == "income" and re.search("|".join([*other, "equity"]), n))]
+    return min(fits, key=lambda x: "comprehensive" in x[0], default=("", None))[1]
+
+
+def _statement_text(body: bytes) -> str:
+    """The table alone: SEC's page goes on to define every tag in it."""
+    from lxml import etree, html
+
+    table = next(iter(html.fromstring(body).xpath("//table[contains(@class,'report')]")), None)
+    return _plain_text(etree.tostring(table, method="html", with_tail=False)) if table is not None else ""
+
+
 async def filing_text(args: dict[str, Any], user_id: str | None) -> dict[str, Any]:
-    symbol, accession = str(args.get("symbol") or ""), args.get("accession")
+    symbol, accession, statement = str(args.get("symbol") or ""), args.get("accession"), args.get("statement")
+    if statement and statement not in _STATEMENTS:
+        raise SourceError("invalid_argument", f"statement must be one of {', '.join(_STATEMENTS)}")
     form = str(args.get("form") or "10-K").upper()
     query = str(args.get("query") or "").strip()[:300]
     cik, _ = await _company(symbol, user_id)
@@ -502,8 +534,20 @@ async def filing_text(args: dict[str, Any], user_id: str | None) -> dict[str, An
         body = await SOURCE.get(url, headers=await _headers(user_id, archive=True))
         return await asyncio.to_thread(_plain_text, body)
 
-    text = await remembered("sec", f"text:{match['accessionNumber']}", 7 * DAY_S, make)
+    async def make_statement() -> str:
+        headers = await _headers(user_id, archive=True)
+        summary = await SOURCE.get(_url(cik, match["accessionNumber"], "FilingSummary.xml"), headers=headers)
+        file = _statement_file(summary, statement)
+        text = _statement_text(await SOURCE.get(_url(cik, match["accessionNumber"], file), headers=headers)) if file else ""
+        if not text:
+            raise SourceError("not_found", f"{symbol}'s {match['form']} carries no {statement} statement; read its text instead")
+        return text
+
     about = {"symbol": symbol.strip().upper(), "form": match["form"], "filed": match["filingDate"], "period_end": match.get("reportDate"), "accession": match["accessionNumber"], "source_url": url}
+    if statement:
+        text = await remembered("sec", f"statement:{match['accessionNumber']}:{statement}", 7 * DAY_S, make_statement)
+        return {**about, "data": [{"at": 0, "text": text}], "chars": len(text)}
+    text = await remembered("sec", f"text:{match['accessionNumber']}", 7 * DAY_S, make)
     if query:
         return {**about, "data": _passages(text, query), "chars": len(text)}
     return {**about, "data": [{"at": 0, "text": text}], "chars": len(text)}

@@ -123,16 +123,19 @@ _OUT_GET_FILING_TEXT = output_model(
 
 
 @mcp.tool()
-def get_filing_text(symbol: str, form: str = "10-K", query: Optional[str] = None, accession: Optional[str] = None) -> _OUT_GET_FILING_TEXT:
-    """The text of a company's SEC filing: the passages on a question, or all of
-    it for code to search. For what management said and why figures moved.
+def get_filing_text(symbol: str, form: str = "10-K", query: Optional[str] = None, accession: Optional[str] = None, statement: Optional[str] = None) -> _OUT_GET_FILING_TEXT:
+    """A company's SEC filing: passages on a question, one financial statement
+    or all of its text. For what management said, why figures moved, and lines
+    get_financials lacks (not_tagged).
 
     Args:
         symbol: One ticker.
         form: The newest of this form: 10-K, 10-Q, 8-K, 20-F, DEF 14A.
-        query: Words to find, in the filing's language. Omit for the whole text,
-            300,000 characters or more; keep it in a variable, do not print it.
-        accession: One particular filing instead, from get_company_events.
+        query: Words to find, in the filing's language. Without it or statement,
+            the whole text, 300,000 characters or more: do not print it.
+        accession: A particular filing, from get_company_events or a
+            get_financials row.
+        statement: income, balance or cash_flow: every line as filed.
 
     Returns:
         dict: {symbol, form, filed, period_end, accession, source_url, count, data,
@@ -140,7 +143,7 @@ def get_filing_text(symbol: str, form: str = "10-K", query: Optional[str] = None
         item with everything. A table row is one line, cells separated by " | ".
         On error: {error, detail}.
     """
-    return call("sec_filing_text", symbol=symbol, form=form, query=query, accession=accession)
+    return call("sec_filing_text", symbol=symbol, form=form, query=query, accession=accession, statement=statement)
 
 
 _OUT_GET_INSIDER_TRADES = output_model(
