@@ -6,7 +6,7 @@ the management discussion or the notes, and the reports were thin for it.
 
 import pytest
 
-from src.company_research.evidence import _headings, split_sections
+from src.company_research.evidence import _headings, split_sections, unread_sections
 
 PROSE = [f"Sentence {n} explains in enough words why the figure of the year moved." for n in range(80)]
 STUB = ["The text appears on the pages that follow and is incorporated by reference."]
@@ -56,3 +56,35 @@ def test_an_item_that_holds_its_own_text_keeps_it():
         "Management's Discussion and Analysis", *PROSE, *PROSE,
     ]
     assert len(split_sections(blocks, "10-K")["mdna"]) == 80
+
+
+def test_a_contents_page_that_lists_the_discussion_s_parts_leads_to_it():
+    parts = ["Executive Overview", "Consolidated Balance Sheets Analysis", "Capital Risk Management"]
+    blocks = [
+        "Item 1.", "Financial Statements", "Item 2.", "Management's Discussion and Analysis", *parts, "Item 3.", "Item 6.", "Exhibits.",
+        "EXECUTIVE OVERVIEW (unaudited)", *PROSE, "CONSOLIDATED BALANCE SHEETS ANALYSIS", "Cash", "1,234", *PROSE,
+        "Consolidated balance sheets (unaudited)", "Cash", "1,234", "NOTES TO CONSOLIDATED FINANCIAL STATEMENTS", *[f"Note: {p}" for p in PROSE],
+        "Item 3. Quantitative and Qualitative Disclosures About Market Risk.",
+    ]
+    tables = [_table(i + 1) for i, b in enumerate(blocks) if b.lower().startswith("consolidated balance sheets") and blocks[i + 1] == "Cash"]
+    sections = split_sections(blocks, "10-Q", tables)
+    assert len(sections["mdna"]) == 160 and sum(p["text"].startswith("Note: ") for p in sections["notes"]) == 80
+    assert unread_sections("10-Q", sections) == []
+
+
+def test_what_could_not_be_read_is_told_and_is_no_failure():
+    from src.company_research.core import fold_delivery
+    from src.company_research.report import gap_text
+
+    assert unread_sections("10-K", {"mdna": [{"text": "See the annual report."}], "notes": [{"text": "x" * 5000}]}) == ["business", "mdna"]
+    assert unread_sections("8-K", {}) == []
+    out = fold_delivery({"state": "partial", "errors": [], "gaps": []}, analysis={}, snapshot={"unread_filings": ["10-K 2025-12-31", "10-Q 2026-03-31"]})
+    assert out["state"] == "partial" and out["gaps"] == ["Filing sections not read: 10-K 2025-12-31, 10-Q 2026-03-31"]
+    assert "10-K 2025-12-31、10-Q 2026-03-31" in gap_text(out["gaps"][0])
+
+
+def test_a_table_s_unit_is_taken_from_the_lines_above_it():
+    long = "The following table reconciles the measure to net income for the quarter and the forecast for the year, as the release explains at some length " * 2
+    blocks = ["Consolidated Adjusted EBITDA", long + "(in billions):", "Consolidated Adjusted EBITDA", "6.04"]
+    table = {"at": 2, "rows": [["Consolidated Adjusted EBITDA", "6.04"]]}
+    assert split_sections(blocks, "8-K", [table])["presstable"][0]["heading"] == "Consolidated Adjusted EBITDA (in billions)"

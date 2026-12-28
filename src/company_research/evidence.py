@@ -265,29 +265,53 @@ def _titled_headings(blocks):
 STUB_CHARS = 4000
 _MDNA_TITLE = re.compile(r"^\W*(?:management.s discussion and analysis|financial review)\b", re.I)
 _STATEMENT_TITLE = re.compile(
-    r"^\W*(?:notes to (?:the )?|(?:un)?audited |condensed |interim )*consolidated (?:balance sheets?|statements? of|financial statements|income statements?)\b", re.I)
+    r"^\W*(?:notes to (?:the )?|(?:un)?audited |condensed |interim )*consolidated (?:balance sheets?|statements? of|financial statements|income statements?)\b(?!.*\b(?:analysis|review|highlights)\b)", re.I)
+_NOTES_TITLE = re.compile(r"^\W*notes to (?:the )?(?:(?:un)?audited |condensed |consolidated )*financial statements\b", re.I)
 _AUDITOR_TITLE = re.compile(r"^\W*report of independent registered\b", re.I)
 
 
-def _placed_after(name: str, blocks: list[str], items: list[int], tables: list[dict]) -> tuple | None:
+def _placed_after(name: str, blocks: list[str], items: list[int], tables: list[dict], stub: list[str]) -> tuple | None:
     """(size, body, start, end) of the longest stretch under the title of
-    ``name`` ("mdna" or "notes"), up to the next item."""
+    ``name`` ("mdna" or "notes"), up to the next item. ``stub`` is what the
+    item itself says: a contents page that lists the parts of the discussion
+    leads to it when no title of its own does."""
     short = [(i, b) for i, b in enumerate(blocks) if len(b) <= 160]
     figures = {t["at"] for t in tables}
     # A list of the statements names them too, with no figures under them.
     statements = [i for i, b in short if _STATEMENT_TITLE.match(b) and any(at in figures for at in range(i + 1, i + 13))]
     if name == "mdna":
-        starts = [i for i, b in short if _MDNA_TITLE.match(b)]
+        parts = {_plain(b) for b in stub if 10 < len(b) <= 160}
+        starts = [[i for i, b in short if _MDNA_TITLE.match(b)], [i for i, b in short if _plain(b) in parts]]
         stops = sorted({*items, *(i for i, b in short if _AUDITOR_TITLE.match(b)), *(i for i in statements if re.search("balance sheet", blocks[i], re.I))})
     else:
-        starts, stops = statements, items
-    best = None
-    for start in starts:
-        end = next((i for i in stops if i > start), len(blocks))
-        size = sum(len(b) for b in blocks[start + 1 : end])
-        if best is None or size > best[0]:
-            best = (size, blocks[start + 1 : end], start, end)
-    return best
+        starts, stops = [statements, [i for i, b in short if _NOTES_TITLE.match(b)]], items
+    for tried in starts:
+        best = None
+        for start in tried:
+            end = next((i for i in stops if i > start), len(blocks))
+            size = sum(len(b) for b in blocks[start + 1 : end])
+            if best is None or size > best[0]:
+                best = (size, blocks[start + 1 : end], start, end)
+        if best and best[0] > STUB_CHARS:
+            return best
+    return None
+
+
+def _plain(title: str) -> str:
+    return re.sub(r"\(.*?\)|\W", "", title).lower()
+
+
+_UNIT_NOTE = re.compile(r"\([^()]*\bin (?:thousands|millions|billions)\b[^()]*\)", re.I)
+
+
+def _with_unit(caption: str, blocks: list[str], at: int) -> str:
+    """The caption, with the unit the lines above the table give when it has
+    none: "The following table reconciles ... (in billions):" is too long to
+    be a caption itself."""
+    if _UNIT_NOTE.search(caption):
+        return caption
+    note = next((m[0] for b in reversed(blocks[max(0, at - 3): at]) if (m := _UNIT_NOTE.search(b))), "")
+    return f"{caption} {note}".strip()
 
 
 def _context(blocks, at) -> str:
@@ -313,7 +337,7 @@ def split_sections(blocks: list[str], form: str, tables: list[dict] | None = Non
         # Past the first ones only the reconciliations are kept: they often
         # stand last, and the earlier tables' IDs stay what they were.
         press_tables = [
-            {"heading": next((b for b in reversed(blocks[max(0, t["at"] - 3): t["at"]]) if len(b) < 200), ""),
+            {"heading": _with_unit(next((b for b in reversed(blocks[max(0, t["at"] - 3): t["at"]]) if len(b) < 200), ""), blocks, t["at"]),
              "text": table_text(t["rows"]), "rows": t["rows"][:80], "within": "press", **_placed(t, blocks)}
             for n, t in enumerate(tables or [])
             if n < MAX_PRESS_TABLES or n < MAX_PRESS_TABLES * 4 and is_candidate(t, _context(blocks, t["at"]))
@@ -339,8 +363,8 @@ def split_sections(blocks: list[str], form: str, tables: list[dict] | None = Non
             best[item] = (size, body, start, end)
     for item, name in wanted.items():
         if wanted is not TITLED_SECTIONS and name in ("mdna", "notes") and best.get(item, (0,))[0] < STUB_CHARS:
-            after = _placed_after(name, blocks, [i for i, _ in headings], tables or [])
-            if after and after[0] > max(STUB_CHARS, best.get(item, (0,))[0]):
+            after = _placed_after(name, blocks, [i for i, _ in headings], tables or [], best.get(item, (0, []))[1])
+            if after:
                 best[item] = after
     # Two items read into one section (a 20-F's 18 and 19): the longer one.
     by_name = {}
@@ -362,7 +386,7 @@ def split_sections(blocks: list[str], form: str, tables: list[dict] | None = Non
                     "",
                 )
                 into.append(
-                    {"heading": caption, "text": table_text(table["rows"]), "rows": table["rows"][:80], "within": wanted[item], **_placed(table, blocks)}
+                    {"heading": _with_unit(caption, blocks, table["at"]), "text": table_text(table["rows"]), "rows": table["rows"][:80], "within": wanted[item], **_placed(table, blocks)}
                 )
     for item, (_size, body, _start, _end) in best.items():
         name = wanted[item]
@@ -434,11 +458,21 @@ def evidence_sources(sources: list[dict]) -> list[dict]:
     return kept
 
 
+def unread_sections(form: str, sections: dict[str, list[dict]]) -> list[str]:
+    """The sections every report of this form has that came out empty or as a
+    stub: what the analysis can then not explain, and the reader is told."""
+    if not form.startswith(("10-K", "10-Q", "20-F")):
+        return []
+    wanted = ("mdna", "notes") if form.startswith("10-Q") else ("business", "mdna", "notes")
+    return [name for name in wanted if sum(len(p["text"]) for p in sections.get(name, [])) < STUB_CHARS]
+
+
 def build_evidence(root: Path) -> dict:
     """Write evidence/<accession>.json and evidence/index.json from raw filings."""
     sources = evidence_sources(json.loads((root / "sources.json").read_text()))
     out = root / "evidence"
     out.mkdir(exist_ok=True)
+    unread: list[str] = []
     index, tabled = [], []
     for source in sources:
         path = root / "raw" / (source["id"] + ".html")
@@ -454,6 +488,8 @@ def build_evidence(root: Path) -> dict:
             "url": source.get("url"),
             "sections": {},
         }
+        if unread_sections(form, sections):
+            unread.append(f"{form} {source.get('reportDate') or source['id']}")
         for name, paragraphs in sections.items():
             payload["sections"][name] = [
                 {"id": f"{source['id']}#{name}-p{n}", **paragraph}
@@ -477,6 +513,11 @@ def build_evidence(root: Path) -> dict:
                 "sections": {k: len(v) for k, v in payload["sections"].items()},
             }
         )
+    snapshot = root / "snapshot.json"
+    if snapshot.is_file():
+        kept = json.loads(snapshot.read_text(encoding="utf-8"))
+        kept["unread_filings"] = unread
+        snapshot.write_text(json.dumps(kept, ensure_ascii=False, indent=2), encoding="utf-8")
     calls = earnings_calls(root)
     for call in calls:
         # Filed with the filing whose period the call reports, as its "call" section.
