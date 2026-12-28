@@ -321,9 +321,9 @@ def test_a_cost_named_by_every_column_is_written_as_a_size(tmp_path) -> None:
 
 
 def test_money_put_into_receivables_is_a_minus_of_the_cash_flow_statement(tmp_path) -> None:
-    rows = [["Cash Flows from Operating Activities"], ["Receivables", "(7,000)", "(2,155)"], ["Inventories", "310", "(2,507)"]]
+    rows = [["Cash Flows from Operating Activities"], ["Receivables", "(7,000)", "(2,155)"], ["Inventories", "310", "(2,507)"], ["Other current and non-current assets", "(11,731)", "(5,684)"]]
     refs = _table(tmp_path, rows, "(In millions)")
-    assert _wrong(refs, "应收账款增加 70.00 亿美元", "") == []
+    assert _wrong(refs, "应收账款增加 70.00 亿美元，其他流动及非流动资产增 117.31 亿美元", "") == []
     assert _wrong(refs, "存货增加 3.10 亿美元，应收账款带来 70.00 亿美元", "") == ["70.00 亿美元"]
     (tmp_path / "other").mkdir()
     refs = _table(tmp_path / "other", rows[1:], "(In millions)")

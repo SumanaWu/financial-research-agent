@@ -953,7 +953,7 @@ _LOSS = re.compile(r"亏|负|赤字|逆差|缺口|流出")
 _LOSS_BESIDE = re.compile(r"占用|损失|降幅|跌幅|净现金|扣除|减去|抵减|冲减")
 
 
-_ASSET_ROSE = re.compile(r"(?:应收|存货|库存|预付)[^，、,；;。]{0,16}(?:增加|净增|上升)(?:了|约)?\s*$")
+_ASSET_ROSE = re.compile(r"(?:应收|存货|库存|预付|其他[^，、,；;。]{0,10}资产)[^，、,；;。]{0,16}(?:增加|净增|上升|增)(?:了|约)?\s*$")
 
 
 def _cash_flow_table(refs, ref: str) -> bool:
