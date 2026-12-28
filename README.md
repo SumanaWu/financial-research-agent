@@ -142,4 +142,4 @@ open http://localhost:5173
 
 ## 许可
 
-Apache-2.0，见 [LICENSE](LICENSE)；对原始源码的改动说明见 [MODIFICATIONS.md](MODIFICATIONS.md)。研究结果不构成投资建议。
+Apache-2.0，见 [LICENSE](LICENSE)。研究结果不构成投资建议。
