@@ -144,6 +144,8 @@ def paragraph_numbers(text: str) -> list[float]:
             add(value * _EN_SCALE[unit], match.start(), match.end())
         else:
             add(value / (1e4 if unit.startswith(("basis", "bps")) else 100), match.start(), match.end())
+    # "midpoint growth rates of (3.0)%": a minus set in brackets, in prose too.
+    values += [-float(m[1]) / 100 for m in re.finditer(r"\((\d{1,3}(?:\.\d+)?)\)\s?%", text)]
     for match in _EN_WORD_RATIO.finditer(text):
         add(_EN_WORDS[match.group(1).lower()] / 100, match.start(), match.end())
     return values

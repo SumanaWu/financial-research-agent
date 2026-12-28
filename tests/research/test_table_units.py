@@ -330,6 +330,13 @@ def test_money_put_into_receivables_is_a_minus_of_the_cash_flow_statement(tmp_pa
     assert _wrong(refs, "应收账款增加 70.00 亿美元", "") == ["70.00 亿美元"]  # a change column, not a cash flow
 
 
+def test_a_rate_in_brackets_is_a_minus_in_prose_too() -> None:
+    from src.company_research.check import paragraph_numbers
+
+    read = paragraph_numbers("midpoint growth rates of (3.0)%, 11.0% and 16.2%; margin rose (12%)")
+    assert -0.03 in read and 0.11 in read and -0.11 not in read and -0.12 not in read
+
+
 def test_a_slide_s_unit_is_told_once() -> None:
     from src.company_research.check import paragraph_numbers
 
