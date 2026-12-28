@@ -88,6 +88,7 @@ make research-bench THREADS="<线程ID>:aapl"                                  #
 | 沙箱目录布局 `src/ptc_agent/core/paths.py` | `.venv/bin/python scripts/gen_agent_paths.py` |
 | 前端文案 | `zh-CN.json` 和 `en-US.json` 一起改 |
 | 数据库结构 | 新增一个迁移，不改旧的 |
+| 流程步骤、角色、协作方式 | `docs/images/` 里对应的图（SVG，直接改文字；颜色固定表示由谁做：深蓝程序、浅蓝 Agent、绿色核验、沙色用户） |
 | 新的聊天事件类型 | 先登记回放来源，见 `src/server/AGENTS.md` |
 
 ## 容易踩的坑
