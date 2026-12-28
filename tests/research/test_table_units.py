@@ -90,3 +90,22 @@ def test_a_rate_in_a_rows_name_is_one_of_its_numbers():
 
     values = table_values("Millions | 2024\nNotes and debentures, 2.2% to 7.1% due through February 14, 2072 | 32,044", 1e6, 1e6)
     assert {0.071, 0.022} <= {round(v, 6) for v in values} and 32044e6 in values
+
+
+def test_a_table_that_changes_its_unit_on_the_way() -> None:
+    rows = [
+        ["In millions", "3Q26", "2Q26"], ["Earnings", "128", "135"],
+        ["In billions"], ["Client assets", "499", "503"], ["Net charge-offs In millions", "(1)", "1"], ["Average loans", "14.8", "14.6"],
+    ]
+    assert row_scales(rows, 1e6, 1e6)[1:2] + row_scales(rows, 1e6, 1e6)[3:] == [1e6, 1e9, 1e6, 1e9]
+
+
+def test_a_heading_s_unit_ends_with_its_block_and_a_share_count_s_stays_with_shares() -> None:
+    rows = [
+        ["Client assets (in billions)"], ["Total", "499"], ["Balance sheet"], ["Total assets", "627,816"],
+        ["Weighted average common shares outstanding (in thousands):"], ["Basic", "465,323"], ["Net income", "766"],
+    ]
+    scales = row_scales(rows, 1e6, 1.0)
+    assert [scales[i] for i in (1, 3, 5, 6)] == [1e9, 1e6, 1e3, 1e6]
+    title = [["Outlook ($ in millions, except share and per share data)"], ["AFFO", "5,148"], ["Divided by weighted average shares outstanding", "466,200,000"]]
+    assert row_scales(title, 1e6, 1.0)[1:] == [1e6, 1.0]

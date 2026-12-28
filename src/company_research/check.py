@@ -163,16 +163,41 @@ def share_scale(caption: str, scale: float) -> float:
     return 1.0 if re.search(r"except (?:for )?(?:number of )?shares?\b", caption, re.I) else scale
 
 
+# "In billions" or "Dollars in millions, except per share data": a row that
+# only says the unit of what follows.
+_ONLY_A_UNIT = re.compile(r"^\W*(?:(?:u\.?s\.? )?dollars |amounts |\$ )?in (?:thousands|millions|billions)\b(?:$|\W*$|\W+except\b)", re.I)
+
+
 def row_scales(rows: list[list[str]], scale: float, shares: float) -> list[float]:
     """Each row's unit: per-share amounts are never scaled, share counts have
-    their own unit, and "Basic"/"Diluted" rows read under the heading above."""
-    scales, heading = [], ""
+    their own unit, and "Basic"/"Diluted" rows read under the heading above.
+
+    A table may change its unit on the way. A row that is only a unit holds
+    until the next one, a heading that names one holds for its own block, and
+    a row that names one beside its figures speaks for itself."""
+    scales, heading, block = [], "", None
     for row in rows:
         label = str(row[0]).strip() if row else ""
-        if len([c for c in row if str(c).strip()]) <= 1:
+        alone = len([c for c in row if str(c).strip()]) <= 1
+        stated = _UNIT_WORD.search(label)
+        unit = _UNIT_SCALE[stated.group(1).lower()] if stated else None
+        bare = bool(_ONLY_A_UNIT.match(label))
+        # "Weighted average shares outstanding (in thousands):", in one row or two.
+        of_shares = bool(_SHARES_IN.search(label) or _SHARE_ROW.search(heading if bare else label))
+        if unit and bare and not (alone and of_shares):
+            scale, block, unit = unit, None, None
+        elif alone and label:
+            block = None if of_shares else unit
+            shares = unit if unit and of_shares else shares
+        if alone and not bare:
             heading = label
         name = heading if _BASIC_OR_DILUTED.search(label) and not (_SHARE_ROW.search(label) or _PER_SHARE_ROW.search(label)) else label
-        scales.append(shares if _SHARE_ROW.search(name) else 1.0 if _PER_SHARE_ROW.search(name) else scale)
+        if _PER_SHARE_ROW.search(name) and not _SHARE_ROW.search(name):
+            scales.append(1.0)
+        elif unit and not alone:
+            scales.append(unit)
+        else:
+            scales.append(shares if _SHARE_ROW.search(name) else block or scale)
     return scales
 
 
