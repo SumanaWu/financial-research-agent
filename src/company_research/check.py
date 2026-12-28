@@ -156,7 +156,9 @@ _UNIT_WORD = re.compile(r"\bin (thousands|millions|billions)\b", re.I)
 _UNIT_SCALE = {"thousands": 1e3, "millions": 1e6, "billions": 1e9}
 _SHARES_IN = re.compile(r"\bshares?\b[^()]{0,40}?\bin (thousands|millions|billions)\b", re.I)
 _SHARE_ROW = re.compile(r"\bshares (?:used|outstanding)|\bweighted.average.*\bshares\b|\bnumber of shares\b|^(?:diluted |basic )?shares\b", re.I)
-_PER_SHARE_ROW = re.compile(r"\bper\b.{0,40}\b(?:shares?|units?|ads|adss)\b|/\s*share\b", re.I)
+_PER_SHARE_ROW = re.compile(r"\bper\b.{0,40}\b(?:shares?|units?|ads|adss)\b|/\s*share\b|\bEPS\b", re.I)
+# "Average sales price per ton": what one of something costs is written in full.
+_PER_UNIT_ROW = re.compile(r"\b(?:price|cost|revenue|rent|yield|margin)s?\b.{0,60}?\bper\s+(?!cent\b|annum\b|year\b|quarter\b|month\b|day\b)[a-z]", re.I)
 _BASIC_OR_DILUTED = re.compile(r"\b(?:basic|dilut)", re.I)
 
 
@@ -204,6 +206,8 @@ def row_scales(rows: list[list[str]], scale: float, shares: float) -> list[float
             scales.append(1.0)
         elif unit and not alone:
             scales.append(unit)
+        elif _PER_UNIT_ROW.search(name):
+            scales.append(1.0)
         else:
             scales.append(shares if _SHARE_ROW.search(name) else block or scale)
     return scales
@@ -219,7 +223,7 @@ def table_values(text: str, scale: float, shares: float) -> list[float]:
     the highlights a release sets beside its figures."""
     rows = table_rows(text)
     values = [v for row, unit, rates in zip(rows, row_scales(rows, scale, shares), unsigned_rates(rows))
-              for cell, rate in zip(row, rates) for v in with_magnitude(row[0], table_numbers(cell, unit) + rate)]
+              for cell, rate in zip(row, rates) for v in with_magnitude(row, table_numbers(cell, unit) + rate)]
     return values + price_cells(rows) + [v for row in rows for cell in row if not _NUMERIC_CELL.match(cell)
                                          for v in paragraph_numbers(cell)]
 
@@ -230,13 +234,18 @@ def table_values(text: str, scale: float, shares: float) -> list[float]:
 _OUTFLOW_ROW = re.compile(
     r"\b(?:re)?payments?\b|\bretirements?\b|\b(?:re)?purchases?\b|\bexpenditures?\b|\bused (?:in|for|by)\b|\bdividends?\b"
     r"|\bdistributions? to\b|\bacquisitions?\b|\binvestments? (?:in|of)\b|\badditions? to\b|\bless\b|\bcapital spending\b", re.I)
+# A cost is a minus only where the table writes its costs so: in every period.
+_COST_ROW = re.compile(r"\b(?:costs?|expenses?|charges?|eliminations?)\b", re.I)
 _RESULT_ROW = re.compile(r"\bproceeds\b|\bgains?\b|\bincome\b|\bprofit\b|\bearnings\b|\bnet (?:change|decrease|increase)\b", re.I)
 
 
-def with_magnitude(label: str, values: list[float]) -> list[float]:
+def with_magnitude(row: list[str], values: list[float]) -> list[float]:
     """A filing writes an outflow in parentheses; a sentence that names it
     ("capital spending of 7,992") writes the amount alone."""
-    if not _OUTFLOW_ROW.search(label) or _RESULT_ROW.search(label):
+    label = str(row[0])
+    figures = [str(c).strip() for c in row[1:] if _NUMERIC_CELL.match(str(c).strip()) and re.search(r"\d", str(c))]
+    cost = _COST_ROW.search(label) and len(figures) > 1 and all(c.lstrip("$ ").startswith(("(", "-")) for c in figures)
+    if not (cost or _OUTFLOW_ROW.search(label)) or _RESULT_ROW.search(label):
         return values
     return values + [-v for v in values if v < 0]
 
@@ -245,24 +254,39 @@ def with_magnitude(label: str, values: list[float]) -> list[float]:
 # too ("Common equity tier 1 (CET1) capital ratio | 9.8 | 9.9").
 _RATIO_ROW = re.compile(r"\b(?:ratio|margin|yield|efficiency|return on|rate|percent(?:age)?)\b|\bto total\b|%", re.I)
 _BARE_RATE = re.compile(r"\(?-?\d{1,3}(?:\.\d+)?\)?")
+_RATE_COLUMN = re.compile(r"(?:%|\bpercent(?:age)?)\s*(?:of\s+)?(?:change|increase|inc\b|chg)|\b(?:change|increase|chg)\W*(?:%|percent)|percentchange", re.I)
 
 
-def unsigned_rates(rows: list[list[str]]) -> list[list[list[float]]]:
+def _corner(row: list[str]) -> bool:
+    """Whether a heading row starts with the table's corner, not its first column."""
+    return bool(re.search(r"\b(?:in )?(?:thousands|millions|billions)\b|\bexcept\b", str(row[0]), re.I)) or not str(row[0]).strip()
+
+
+def unsigned_rates(rows: list[list[str]], headed: bool = False) -> list[list[list[float]]]:
     """What each cell without a unit says as a percentage, beside its amount.
     Filings print the sign on the first row of a column and leave it out below
     ("Comparable sales change | (3.8)%", "Number of transactions | (2.4)"); an
-    amount written as one ("$", thousands) ends that."""
-    out, signed = [], {}
+    amount written as one ("$", thousands) ends that. A column headed "Percent
+    change" leaves it out all the way down (``headed``: read for a cell cited
+    on its own, as a whole table holds too many of them to tell a wrong one);
+    rows that lack a cell are not read so, since their columns cannot be told."""
+    out, signed, changes, width = [], {}, set(), 0
     for row in rows:
+        heads = {c for c, cell in enumerate(row) if _RATE_COLUMN.search(str(cell)) and len(str(cell)) < 40}
+        if len(row) > 1 and heads and not any(_NUMERIC_CELL.match(str(c).strip()) and not re.fullmatch(r"(19|20)\d\d", str(c).strip()) for c in row):
+            # The corner above the row names is empty and dropped, or names the unit.
+            corner = 0 if heads and _corner(row) else 1
+            changes, width = {c + corner for c in heads}, len(row) + corner
         named, read = bool(_RATIO_ROW.search(str(row[0]))) if row else False, []
         for c, cell in enumerate(row):
             text = str(cell).strip()
+            in_points = str(row[c + 1]).strip().lower() in ("bp", "bps", "pts") if c + 1 < len(row) else False
             if c and _NUMERIC_CELL.match(text):
                 if "%" in text:
                     signed[c] = True
                 elif "$" in text or "," in text:
                     signed[c] = False
-            value = float(text.strip("()-")) if c and (named or signed.get(c)) and _BARE_RATE.fullmatch(text) else None
+            value = float(text.strip("()-")) if c and (named or signed.get(c) or (headed and c in changes and len(row) == width)) and not in_points and _BARE_RATE.fullmatch(text) else None
             read.append([] if value is None or value > 200 else [(-value if text[0] in "(-" else value) / 100])
         out.append(read)
     return out
@@ -303,7 +327,7 @@ def table_numbers(text: str, scale: float) -> list[float]:
         if cell.endswith(("x", "×")):  # "4.9x": a multiple has no unit
             values.append(value)
             continue
-        if re.fullmatch(r"(19|20)\d\d", raw):
+        if re.fullmatch(r"(19|20)\d\d", cell):  # not "2,000" or "(2000)"
             continue
         values.append((-value if negative else value) * scale)
     return values
@@ -443,7 +467,14 @@ def fact_aliases(observations, metrics, quarters) -> dict[str, dict]:
                 if all(isinstance(v, (int, float)) for v in values):
                     sources = [s for n in range(1, last + 1) for s in by_number[n].get("sources") or []]
                     put(f"calc:{metric}:FY{year}Q1-Q{last}:sum", sum(values), sources, metric)
-    return {k: v for k, v in out.items() if k not in clash}
+    out = {k: v for k, v in out.items() if k not in clash}
+    # "fact:free_cashflow:FY2026" can only mean the calculated one.
+    for alias, entry in list(out.items()):
+        kind, _, rest = alias.partition(":")
+        other = f"{'calc' if kind == 'fact' else 'fact'}:{rest}"
+        if other not in clash and not alias.endswith(":sum"):
+            out.setdefault(other, entry)
+    return out
 
 
 def format_figure(entry, currency: str | None = None) -> str:
@@ -606,7 +637,7 @@ class References:
         one figure (scaled as the table says, a percentage as a ratio)."""
         rows = paragraph.get("rows") or []
         prices = set(price_cells(rows))
-        rates = unsigned_rates(rows)
+        rates = unsigned_rates(rows, headed=True)
         for r, (row, scale) in enumerate(zip(rows, row_scales(rows, *self.table_scale[paragraph["id"]])), 1):
             for c, cell in enumerate(row, 1):
                 text = str(cell).strip()
@@ -622,7 +653,7 @@ class References:
                 values = table_numbers(text, 1.0 if text.endswith(("%", "%)")) else scale)
                 if _PRICE.fullmatch(text) and scale != 1.0:
                     values += [v for v in table_numbers(text.strip("$ "), 1.0) if v in prices]
-                for v in with_magnitude(str(row[0]), values + rates[r - 1][c - 1]):
+                for v in with_magnitude(row, values + rates[r - 1][c - 1]):
                     self.values.setdefault(ref, []).append(v)
                     self._fact(ref, str(row[0]).strip().casefold(), f"{paragraph['id']}:c{c}", v)
                 self.kind_of[ref] = "cell"
@@ -837,7 +868,7 @@ def year_on_year_sums(refs, known: list[str]) -> list[float]:
     return out
 
 
-_LOSS = re.compile(r"亏|负|赤字|逆差|缺口|流出")
+_LOSS = re.compile(r"亏|负|赤字|逆差|缺口|流出|(?:扣除|减去|抵减|冲减).{0,12}$")
 
 
 def _match_number(refs, known, number, values, worked):
@@ -1342,7 +1373,7 @@ def _check_text(refs: References, index, text, sources):
     values = refs.cited_values(known)
     numeric = any(refs.values.get(s) for s in known)
     checked = match_text(refs, known, text)
-    whole = "若是由表里的两个数算出来的，改引那两个单元格。" if any(s in refs.tables for s in known) else ""
+    whole = "若是表里的变动率，引它所在的单元格；若是由表里的两个数算出来的，改引那两个单元格。" if any(s in refs.tables for s in known) else ""
     where = _only_place(refs, sources, [number for number, matched, _ in checked if not matched])
     for number, matched, _ in checked:
         if not values:
@@ -1356,6 +1387,15 @@ def _check_text(refs: References, index, text, sources):
                 )
             continue
         if not matched:
+            if matches({**number, "value": -number["value"]}, values):
+                issues.append(
+                    {
+                        "claim": index,
+                        "problem": f"数字「{number['text']}」与所引用的数值对不上，正负号相反",
+                        "fix": "来源里这个数的正负号与句子相反（括号表示减项）：写明它是支出、亏损、减项还是下降，或核对方向",
+                    }
+                )
+                continue
             issues.append(
                 {
                     "claim": index,

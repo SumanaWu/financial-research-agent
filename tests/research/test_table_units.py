@@ -191,3 +191,66 @@ def test_what_is_left_and_a_flow_named_further_on(monkeypatch) -> None:
     monkeypatch.setattr(check, "quarter_totals", lambda *a, **k: [])
     assert all(ok for _, ok, _ in check.match_text(_Refs([11e8, 8.64e8]), [], "总额度 11 亿美元，已募资 8.64 亿美元，年末仅剩约 2.36 亿美元"))
     assert all(ok for _, ok, _ in check.match_text(_Refs([-3.47e8]), [], "按当年 3.47 亿美元的经营现金流出速度"))
+
+
+def _table(tmp_path, rows, heading="(In millions, except per share data)"):
+    import json
+
+    from src.company_research.check import References
+
+    (tmp_path / "evidence").mkdir()
+    paragraph = {"id": "a#table-p1", "heading": heading, "text": "\n".join(" | ".join(r) for r in rows), "rows": rows}
+    (tmp_path / "evidence" / "a.json").write_text(json.dumps({"report_date": "2026-05-31", "sections": {"table": [paragraph]}}))
+    return References(tmp_path)
+
+
+def _wrong(refs, text, *cells):
+    from src.company_research.check import match_text
+
+    return [n["text"] for n, ok, _ in match_text(refs, [f"a#table-p1{c}" for c in cells], text) if not ok]
+
+
+def test_a_percent_change_column_prints_its_figures_bare(tmp_path) -> None:
+    refs = _table(tmp_path, [["2026", "2025", "Percent Change"], ["Ground segment", "5,912", "4,885", "21"],
+                             ["Freight segment", "616", "1,489", "(59)"], ["Ground margin", "7.2%", "6.5%", "70", "bp"]])
+    assert _wrong(refs, "地面业务增长 21%，货运下降 59%", ":r2c4", ":r3c4") == []
+    assert _wrong(refs, "地面业务增长 24%，货运增长 59%", ":r2c4", ":r3c4") == ["24%", "59%"]
+    # Seventy basis points are no 70%, and an amount beside the column is no rate.
+    assert _wrong(refs, "利润率提高 70%", ":r4c4") == ["70%"]
+
+
+def test_a_corner_that_names_the_unit_keeps_the_columns_in_place(tmp_path) -> None:
+    refs = _table(tmp_path, [["In millions, except per share amounts", "2026", "2025", "PercentChange"], ["Total Revenue", "22,855", "20,432", "12"],
+                             ["Restructuring", "44", "45", "(2)"], ["Shares held", "239", "237"]])
+    assert _wrong(refs, "收入增长 12%", ":r2c4") == []
+    assert _wrong(refs, "重组支出为收入的 45%", ":r3c3") == ["45%"]
+
+
+def test_prices_per_share_and_per_ton_are_written_in_full(tmp_path) -> None:
+    refs = _table(tmp_path, [["Diluted EPS", "Diluted EPS"], ["Net earnings", "1,744", "7.52", "2,027", "8.46"], ["Average Sales Price per Ton", "1,493", "1,367"]])
+    assert _wrong(refs, "每股收益由 8.46 美元降至 7.52 美元，均价 1,493 美元", ":r2c5", ":r2c3", ":r3c2") == []
+    assert _wrong(refs, "每股收益 7.62 美元", ":r2c3") == ["7.62 美元"]
+
+
+def test_two_thousand_with_a_comma_is_no_year(tmp_path) -> None:
+    refs = _table(tmp_path, [["2026", "2025"], ["Purchases of common stock", "(2,000)", "(776)"]])
+    assert _wrong(refs, "回购 20.00 亿", "") == []
+
+
+def test_a_cost_the_table_writes_as_a_minus_is_told_by_its_size(tmp_path) -> None:
+    from src.company_research.check import _check_text
+
+    refs = _table(tmp_path, [["2026", "2025"], ["Spin-off costs", "(738)", "(38)"], ["Restructuring costs", "(12)", "45"], ["Segment result", "(300)", "20"]])
+    assert _wrong(refs, "分拆成本 7.38 亿", ":r2c2") == []
+    # A cost that is a minus in one year only is a reversal, and a result's sign is the finding.
+    assert _wrong(refs, "重组费用 0.12 亿", ":r3c2") == ["0.12 亿"]
+    assert "正负号" in _check_text(refs, 0, "分部利润 3.00 亿", ["a#table-p1:r4c2"])[0]["problem"]
+
+
+def test_a_measure_under_either_prefix_is_the_same_one() -> None:
+    from src.company_research.check import fact_aliases
+
+    observations = [{"metric": m, "start": "2025-01-01", "end": "2025-12-31", "value": v, "source_id": f"a:{m}:2025-12-31"}
+                    for m, v in (("operating_cashflow", 9e9), ("capex", 4e9))]
+    aliases = fact_aliases(observations, [{"period": "2025-12-31", "free_cashflow": 5e9}], [])
+    assert aliases["fact:free_cashflow:FY2025"] == aliases["calc:free_cashflow:FY2025"]
