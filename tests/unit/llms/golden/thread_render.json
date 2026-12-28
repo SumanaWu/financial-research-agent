@@ -203,7 +203,7 @@
         },
         "content": [
          {
-          "text": "# Charts\nUse draw_chart.",
+          "text": "# Charts\nUse draw_chart.\n\n[Now in your tools, call them directly: draw_chart]",
           "type": "text"
          }
         ],
@@ -400,7 +400,7 @@
      {
       "content": [
        {
-        "content": "# Charts\nUse draw_chart.",
+        "content": "# Charts\nUse draw_chart.\n\n[Now in your tools, call them directly: draw_chart]",
         "is_error": false,
         "tool_use_id": "toolu_01",
         "type": "tool_result"
@@ -641,7 +641,7 @@
      {
       "content": [
        {
-        "content": "# Charts\nUse draw_chart.",
+        "content": "# Charts\nUse draw_chart.\n\n[Now in your tools, call them directly: draw_chart]",
         "is_error": false,
         "tool_use_id": "toolu_01",
         "type": "tool_result"
@@ -933,7 +933,7 @@
      {
       "content": [
        {
-        "content": "# Charts\nUse draw_chart.",
+        "content": "# Charts\nUse draw_chart.\n\n[Now in your tools, call them directly: draw_chart]",
         "is_error": false,
         "tool_use_id": "toolu_01",
         "type": "tool_result"
@@ -1297,7 +1297,7 @@
      {
       "content": [
        {
-        "content": "# Charts\nUse draw_chart.",
+        "content": "# Charts\nUse draw_chart.\n\n[Now in your tools, call them directly: draw_chart]",
         "is_error": false,
         "tool_use_id": "toolu_01",
         "type": "tool_result"
@@ -1705,7 +1705,7 @@
      {
       "content": [
        {
-        "content": "# Charts\nUse draw_chart.",
+        "content": "# Charts\nUse draw_chart.\n\n[Now in your tools, call them directly: draw_chart]",
         "is_error": false,
         "tool_use_id": "toolu_01",
         "type": "tool_result"
@@ -2387,7 +2387,7 @@
         },
         "content": [
          {
-          "text": "# Charts\nUse draw_chart.",
+          "text": "# Charts\nUse draw_chart.\n\n[Now in your tools, call them directly: draw_chart]",
           "type": "text"
          }
         ],
@@ -2554,7 +2554,7 @@
      {
       "content": [
        {
-        "content": "# Charts\nUse draw_chart.",
+        "content": "# Charts\nUse draw_chart.\n\n[Now in your tools, call them directly: draw_chart]",
         "is_error": false,
         "tool_use_id": "toolu_01",
         "type": "tool_result"
@@ -2755,7 +2755,7 @@
      {
       "content": [
        {
-        "content": "# Charts\nUse draw_chart.",
+        "content": "# Charts\nUse draw_chart.\n\n[Now in your tools, call them directly: draw_chart]",
         "is_error": false,
         "tool_use_id": "toolu_01",
         "type": "tool_result"
@@ -2993,7 +2993,7 @@
      {
       "content": [
        {
-        "content": "# Charts\nUse draw_chart.",
+        "content": "# Charts\nUse draw_chart.\n\n[Now in your tools, call them directly: draw_chart]",
         "is_error": false,
         "tool_use_id": "toolu_01",
         "type": "tool_result"
@@ -3262,7 +3262,7 @@
      {
       "content": [
        {
-        "content": "# Charts\nUse draw_chart.",
+        "content": "# Charts\nUse draw_chart.\n\n[Now in your tools, call them directly: draw_chart]",
         "is_error": false,
         "tool_use_id": "toolu_01",
         "type": "tool_result"
@@ -3553,7 +3553,7 @@
      {
       "content": [
        {
-        "content": "# Charts\nUse draw_chart.",
+        "content": "# Charts\nUse draw_chart.\n\n[Now in your tools, call them directly: draw_chart]",
         "is_error": false,
         "tool_use_id": "toolu_01",
         "type": "tool_result"

@@ -449,6 +449,21 @@ class SkillsMiddleware(AgentMiddleware):
             if any(p == md_path or p.endswith("/" + md_path) for p in paths)
         ]
 
+    def _say_what_it_unlocked(self, result: ToolMessage, read: list[str], state: Any) -> ToolMessage:
+        """The result with the tools this read added named at its end.
+
+        They only appear in the next request's tool list, and an agent that has
+        already looked for one and not found it does not look again.
+        """
+        before = set((state.get(LOADED_SKILLS_KEY) if hasattr(state, "get") else None) or [])
+        new = [tool for tool, owners in self._tool_to_skills.items() if owners & set(read) and not owners & before]
+        if not new or getattr(result, "status", None) == "error":
+            return result
+        note = f"[Now in your tools, call them directly: {', '.join(new)}]"
+        content = result.content
+        content = f"{content}\n\n{note}" if isinstance(content, str) else [*content, {"type": "text", "text": note}]
+        return result.model_copy(update={"content": content})
+
     def wrap_tool_call(
         self,
         request: Any,
@@ -483,7 +498,7 @@ class SkillsMiddleware(AgentMiddleware):
             return Command(
                 update={
                     LOADED_SKILLS_KEY: read,
-                    "messages": [result],  # preserve original result
+                    "messages": [self._say_what_it_unlocked(result, read, request.state)],
                 },
             )
         return result

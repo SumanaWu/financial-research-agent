@@ -121,9 +121,23 @@ async def test_reading_the_skill_md_unlocks_its_tools(tool, args, loads):
         return ToolMessage(content="...", tool_call_id="c1")
 
     out = await middleware.awrap_tool_call(
-        SimpleNamespace(tool_call={"name": tool, "args": args, "id": "c1"}), handler
+        SimpleNamespace(tool_call={"name": tool, "args": args, "id": "c1"}, state={}), handler
     )
     assert (out.update["loaded_skills"] if isinstance(out, Command) else []) == loads
+    said = (out.update["messages"][0] if isinstance(out, Command) else out).content
+    assert (TOOL_NAME in said) == bool(loads)
+
+
+@pytest.mark.asyncio
+async def test_a_tool_already_there_is_not_announced_again():
+    async def handler(_):
+        return ToolMessage(content="...", tool_call_id="c1")
+
+    out = await SkillsMiddleware().awrap_tool_call(SimpleNamespace(
+        tool_call={"name": "Read", "args": {"file_path": ".agents/skills/investment-review/SKILL.md"}, "id": "c1"},
+        state={"loaded_skills": [SKILL_NAME]},
+    ), handler)
+    assert out.update["messages"][0].content == "..."
 
 
 def test_a_skill_that_runs_a_workflow_unlocks_the_tool_itself():
