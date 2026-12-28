@@ -36,7 +36,8 @@ _BLOCK_TAGS = {
     "table", "section", "article", "ul", "ol", "td", "th", "title",
 }
 _SKIP_TAGS = {"script", "style", "head", "ix:header"}
-_ITEM_RE = re.compile(r"^\s*item[\s ]*(\d{1,2}[a-c]?)\s*[\.\:\-–—]?(?:\s|$)", re.IGNORECASE)
+# "Items 1. and 2. Business and Properties" is read as its first item.
+_ITEM_RE = re.compile(r"^\s*(?:item[\s\u00a0]*|items[\s\u00a0]+)(\d{1,2}[a-c]?)\s*(?:[\.\:\-–—]|\s|$)", re.IGNORECASE)
 
 
 _VOID_TAGS = {"br", "hr", "img", "meta", "link", "input", "col", "area", "base", "wbr"}
@@ -259,6 +260,36 @@ def _titled_headings(blocks):
     return found
 
 
+# An item may only say "see the pages that follow Item 15": its text stands
+# there, under its title.
+STUB_CHARS = 4000
+_MDNA_TITLE = re.compile(r"^\W*(?:management.s discussion and analysis|financial review)\b", re.I)
+_STATEMENT_TITLE = re.compile(
+    r"^\W*(?:notes to (?:the )?|(?:un)?audited |condensed |interim )*consolidated (?:balance sheets?|statements? of|financial statements|income statements?)\b", re.I)
+_AUDITOR_TITLE = re.compile(r"^\W*report of independent registered\b", re.I)
+
+
+def _placed_after(name: str, blocks: list[str], items: list[int], tables: list[dict]) -> tuple | None:
+    """(size, body, start, end) of the longest stretch under the title of
+    ``name`` ("mdna" or "notes"), up to the next item."""
+    short = [(i, b) for i, b in enumerate(blocks) if len(b) <= 160]
+    figures = {t["at"] for t in tables}
+    # A list of the statements names them too, with no figures under them.
+    statements = [i for i, b in short if _STATEMENT_TITLE.match(b) and any(at in figures for at in range(i + 1, i + 13))]
+    if name == "mdna":
+        starts = [i for i, b in short if _MDNA_TITLE.match(b)]
+        stops = sorted({*items, *(i for i, b in short if _AUDITOR_TITLE.match(b)), *(i for i in statements if re.search("balance sheet", blocks[i], re.I))})
+    else:
+        starts, stops = statements, items
+    best = None
+    for start in starts:
+        end = next((i for i in stops if i > start), len(blocks))
+        size = sum(len(b) for b in blocks[start + 1 : end])
+        if best is None or size > best[0]:
+            best = (size, blocks[start + 1 : end], start, end)
+    return best
+
+
 def _context(blocks, at) -> str:
     return " / ".join(b for b in blocks[max(0, at - 3): at] if len(b) < 300)
 
@@ -306,6 +337,11 @@ def split_sections(blocks: list[str], form: str, tables: list[dict] | None = Non
         size = sum(len(b) for b in body)
         if size > best.get(item, (0, []))[0]:
             best[item] = (size, body, start, end)
+    for item, name in wanted.items():
+        if wanted is not TITLED_SECTIONS and name in ("mdna", "notes") and best.get(item, (0,))[0] < STUB_CHARS:
+            after = _placed_after(name, blocks, [i for i, _ in headings], tables or [])
+            if after and after[0] > max(STUB_CHARS, best.get(item, (0,))[0]):
+                best[item] = after
     # Two items read into one section (a 20-F's 18 and 19): the longer one.
     by_name = {}
     for item, value in best.items():
