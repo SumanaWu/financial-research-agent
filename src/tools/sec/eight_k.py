@@ -9,7 +9,6 @@ Provides functions to:
 
 import asyncio
 import logging
-import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from typing import Any, Dict, List, Optional
@@ -19,20 +18,8 @@ logger = logging.getLogger(__name__)
 # Thread pool for running blocking edgartools calls
 _executor = ThreadPoolExecutor(max_workers=3)
 
-# SEC EDGAR identity (required by SEC)
-SEC_IDENTITY = "OpenSource user@example.com"
-
 # Default time range for 8-K listings (90 days = ~3 months)
 DEFAULT_8K_DAYS = 90
-
-
-def _init_edgar():
-    """Initialize edgartools with SEC identity and SSL settings."""
-    if os.getenv("EDGAR_VERIFY_SSL", "true").lower() == "false":
-        os.environ["EDGAR_VERIFY_SSL"] = "false"
-
-    from edgar import set_identity
-    set_identity(SEC_IDENTITY)
 
 
 def _get_press_release_markdown(obj: Any) -> Optional[str]:
@@ -83,7 +70,6 @@ def _fetch_8k_filings_blocking(
         List of dicts with: filing_date, items, source_url, cik, has_press_release, press_release
     """
     try:
-        _init_edgar()
         from edgar import Company
         from .types import FORM_8K_ITEMS
 
@@ -246,7 +232,6 @@ def _find_recent_8k_filings_blocking(
     Simplified version that doesn't fetch full press release content.
     """
     try:
-        _init_edgar()
         from edgar import Company
 
         company = Company(symbol)
@@ -406,7 +391,6 @@ def _find_nearby_8k_filings_blocking(
     Blocking implementation for finding nearby 8-K filings.
     """
     try:
-        _init_edgar()
         from edgar import Company
 
         company = Company(symbol)

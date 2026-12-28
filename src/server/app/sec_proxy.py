@@ -13,15 +13,15 @@ import httpx
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import Response
 
+from src.server.utils.api import OptionalUserId
+from src.tools.sec.identity import NO_IDENTITY, saved_identity
+
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/sec-proxy", tags=["SEC Proxy"])
 
 # Allowed SEC domains for security
 ALLOWED_HOSTS = {"www.sec.gov", "sec.gov", "efts.sec.gov"}
-
-# SEC requires a User-Agent with contact info
-SEC_USER_AGENT = "PTC-Agent contact@example.com"
 
 # The viewer frames a filing in a rounded panel, and a filing rarely styles a
 # scrollbar of its own, so the browser's would run flush against that panel's
@@ -63,6 +63,7 @@ def _with_filing_scrollbars(body: bytes) -> bytes:
 
 @router.get("/document")
 async def proxy_sec_document(
+    user_id: OptionalUserId,
     url: str = Query(..., description="SEC EDGAR document URL"),
 ):
     """Proxy SEC EDGAR documents to bypass CORS for iframe embedding."""
@@ -82,7 +83,7 @@ async def proxy_sec_document(
         async with httpx.AsyncClient(timeout=30.0) as client:
             resp = await client.get(
                 url,
-                headers={"User-Agent": SEC_USER_AGENT},
+                headers={"User-Agent": await saved_identity(user_id) or NO_IDENTITY},
                 follow_redirects=True,
             )
             resp.raise_for_status()

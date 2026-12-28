@@ -18,12 +18,11 @@ from xml.etree import ElementTree
 
 from src.company_research import core
 from src.server.services.open_data.source import Source, SourceError, day, remembered
+from src.tools.sec.identity import NO_IDENTITY, saved_identity
 
 ARCHIVE = "https://www.sec.gov"
 API = "https://data.sec.gov"
 SOURCE = Source("SEC EDGAR", interval_s=0.13, hosts=frozenset({"www.sec.gov", "data.sec.gov"}))
-#: For a caller without a saved identity. The API host accepts it.
-_NO_IDENTITY = "FinWorkbench/1.0 (personal research client)"
 
 MAX_SYMBOLS = 20
 MAX_PERIODS = 10
@@ -49,30 +48,22 @@ _EVENT_ITEMS = {
 # --- reading ------------------------------------------------------------------
 
 
-async def _identity(user_id: str | None) -> str | None:
-    if not user_id:
-        return None
-    from src.server.database.conversation.threads_read import latest_research_identity
-
-    return await latest_research_identity(user_id)
-
-
 async def _headers(user_id: str | None, *, archive: bool = False) -> dict[str, str]:
-    identity = await _identity(user_id)
+    identity = await saved_identity(user_id)
     if archive and not identity:
         raise SourceError(
             "client_unavailable",
             "SEC's filing archive answers only a caller who gives a name and email. Save them once with a company research; "
             "get_financials works without.",
         )
-    return {"User-Agent": identity or _NO_IDENTITY}
+    return {"User-Agent": identity or NO_IDENTITY}
 
 
 async def _companies(user_id: str | None) -> dict[str, list[Any]]:
     """Ticker -> [cik, name]."""
 
     async def make() -> dict[str, list[Any]]:
-        rows = await SOURCE.json(f"{ARCHIVE}/files/company_tickers.json", headers={"User-Agent": await _identity(user_id) or _NO_IDENTITY})
+        rows = await SOURCE.json(f"{ARCHIVE}/files/company_tickers.json", headers={"User-Agent": await saved_identity(user_id) or NO_IDENTITY})
         return {r["ticker"].upper(): [f"{int(r['cik_str']):010d}", r["title"]] for r in rows.values()}
 
     return await remembered("sec", "tickers", DAY_S, make)
@@ -89,15 +80,32 @@ async def _company(symbol: str, user_id: str | None) -> tuple[str, str]:
     return found[0], found[1]
 
 
+def _filing_rows(listed: dict[str, list[Any]]) -> list[dict[str, Any]]:
+    keys = ("accessionNumber", "form", "filingDate", "acceptanceDateTime", "reportDate", "items", "primaryDocument", "primaryDocDescription")
+    return [dict(zip(keys, row, strict=True)) for row in zip(*(listed.get(k) or [""] * len(listed["form"]) for k in keys), strict=True)]
+
+
 async def _filings(cik: str, user_id: str | None) -> dict[str, Any]:
     async def make() -> dict[str, Any]:
         data = await SOURCE.json(f"{API}/submissions/CIK{cik}.json", headers=await _headers(user_id))
-        recent = data["filings"]["recent"]
-        keys = ("accessionNumber", "form", "filingDate", "acceptanceDateTime", "reportDate", "items", "primaryDocument", "primaryDocDescription")
-        rows = [dict(zip(keys, row, strict=True)) for row in zip(*(recent.get(k) or [""] * len(recent["form"]) for k in keys), strict=True)]
-        return {"name": data.get("name"), "sic": data.get("sicDescription"), "filings": rows}
+        older = [f["name"] for f in data["filings"].get("files") or []]
+        return {"name": data.get("name"), "sic": data.get("sicDescription"), "filings": _filing_rows(data["filings"]["recent"]), "older": older}
 
-    return await remembered("sec", f"filings:{cik}", 600, make)
+    return await remembered("sec", f"filings:v2:{cik}", 600, make)
+
+
+async def _older_filing(listed: dict[str, Any], accession: str, user_id: str | None) -> dict[str, Any] | None:
+    """A filing from before the list SEC sends first, which for a heavy filer
+    goes back only a few years."""
+    for name in listed["older"]:
+
+        async def make(name: str = name) -> list[dict[str, Any]]:
+            return _filing_rows(await SOURCE.json(f"{API}/submissions/{name}", headers=await _headers(user_id)))
+
+        rows = await remembered("sec", f"older:{name}", DAY_S, make)
+        if match := next((f for f in rows if f["accessionNumber"] == accession), None):
+            return match
+    return None
 
 
 def _url(cik: str, accession: str, name: str = "") -> str:
@@ -493,6 +501,14 @@ def _statement_text(body: bytes) -> str:
     return _plain_text(etree.tostring(table, method="html", with_tail=False)) if table is not None else ""
 
 
+async def _press_exhibits(cik: str, accession: str, headers: dict[str, str]) -> list[tuple[str, str]]:
+    """(type, file) of the releases a current report brings: its own page only
+    says that they are attached."""
+    index = (await SOURCE.get(_url(cik, accession, f"{accession}-index-headers.html"), headers=headers)).decode("utf-8", "replace")
+    files = re.findall(r"&lt;TYPE&gt;([^\s&<]+)[\s\S]*?&lt;FILENAME&gt;([^\s&<]+)", index)
+    return [(kind, name) for kind, name in files if kind.upper().startswith("EX-99") and name.lower().endswith((".htm", ".html"))][:4]
+
+
 async def filing_text(args: dict[str, Any], user_id: str | None) -> dict[str, Any]:
     symbol, accession, statement = str(args.get("symbol") or ""), args.get("accession"), args.get("statement")
     if statement and statement not in _STATEMENTS:
@@ -502,13 +518,21 @@ async def filing_text(args: dict[str, Any], user_id: str | None) -> dict[str, An
     cik, _ = await _company(symbol, user_id)
     listed = await _filings(cik, user_id)
     match = next((f for f in listed["filings"] if (f["accessionNumber"] == accession if accession else f["form"] == form)), None)
+    if match is None and accession:
+        match = await _older_filing(listed, str(accession), user_id)
     if match is None:
-        raise SourceError("not_found", f"{symbol} has no recent filing {accession or form}")
+        raise SourceError("not_found", f"{symbol} has no filing {accession or form}")
+    current = match["form"] in _GROUPS["event"]
     url = _url(cik, match["accessionNumber"], match["primaryDocument"])
 
     async def make() -> str:
-        body = await SOURCE.get(url, headers=await _headers(user_id, archive=True))
-        return await asyncio.to_thread(_plain_text, body)
+        headers = await _headers(user_id, archive=True)
+        parts = [await asyncio.to_thread(_plain_text, await SOURCE.get(url, headers=headers))]
+        if current:
+            for kind, name in await _press_exhibits(cik, match["accessionNumber"], headers):
+                body = await SOURCE.get(_url(cik, match["accessionNumber"], name), headers=headers)
+                parts.append(f"[{kind}: {_url(cik, match['accessionNumber'], name)}]\n{await asyncio.to_thread(_plain_text, body)}")
+        return "\n\n".join(parts)
 
     async def make_statement() -> str:
         headers = await _headers(user_id, archive=True)
@@ -523,7 +547,7 @@ async def filing_text(args: dict[str, Any], user_id: str | None) -> dict[str, An
     if statement:
         text = await remembered("sec", f"statement:{match['accessionNumber']}:{statement}", 7 * DAY_S, make_statement)
         return {**about, "data": [{"at": 0, "text": text}], "chars": len(text)}
-    text = await remembered("sec", f"text:{match['accessionNumber']}", 7 * DAY_S, make)
+    text = await remembered("sec", f"text:{'exhibits:' if current else ''}{match['accessionNumber']}", 7 * DAY_S, make)
     if query:
         return {**about, "data": _passages(text, query), "chars": len(text)}
     return {**about, "data": [{"at": 0, "text": text}], "chars": len(text)}

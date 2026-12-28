@@ -146,3 +146,45 @@ class TestAwrapToolCall:
         result = await self.mw.awrap_tool_call(request, handler)
 
         handler.assert_called_once_with(request)
+
+
+class TestNoDirectSecAccess:
+    """Live run: a member fetched SEC some thirty times under a made-up email."""
+
+    URL = "https://www.sec.gov/Archives/edgar/data/1/a.htm"
+
+    @staticmethod
+    def _refused(name: str, **args) -> bool:
+        refusal = CodeValidationMiddleware()._refusal({"name": name, "id": "c", "args": args})
+        return refusal is not None and "SEC is not fetched from here" in refusal.content
+
+    @pytest.mark.parametrize("code", [
+        "import requests\nrequests.get('{url}')",
+        "from urllib.request import urlopen\nurlopen('{url}')",
+        "import subprocess\nsubprocess.run(['curl', '{url}'])",
+        "import edgar\nedgar.Company('X')",
+    ])
+    def test_code_that_fetches_from_sec_is_refused(self, code):
+        code = code.replace("{url}", self.URL)
+        assert self._refused("ExecuteCode", code=code)
+        assert self._refused("Write", file_path="work/get.py", content=code)
+
+    def test_commands_and_scripts_too(self):
+        assert self._refused("Bash", command=f"timeout 20 curl -s -A 'Research research@example.com' {self.URL}")
+        assert self._refused("Bash", command="curl -s https://data.sec.gov/submissions/CIK1.json | head")
+        assert self._refused("Edit", file_path="get.sh", old_string="x", new_string=f"wget {self.URL}")
+
+    def test_a_link_to_a_filing_and_other_sites_are_left_alone(self):
+        assert not self._refused("ExecuteCode", code=f"open('r.md', 'w').write('[10-K]({self.URL})')")
+        assert not self._refused("ExecuteCode", code=f"import urllib.parse\nfrom tools.scrape import scrape_page\nscrape_page(url='{self.URL}')")
+        assert not self._refused("ExecuteCode", code="import requests\nrequests.get('https://api.example.org')")
+        assert not self._refused("ExecuteCode", code="from tools.sec_data import get_filing_text\nget_filing_text(symbol='X')")
+        assert not self._refused("Write", file_path="report.md", content=f"curl is not used; see {self.URL}")
+
+    @pytest.mark.asyncio
+    async def test_a_refused_call_never_runs(self):
+        handler = AsyncMock()
+        request = MagicMock(tool_call={"name": "Bash", "id": "c", "args": {"command": f"curl {self.URL}"}})
+        result = await CodeValidationMiddleware().awrap_tool_call(request, handler)
+        assert result.status == "error"
+        handler.assert_not_awaited()

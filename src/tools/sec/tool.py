@@ -11,8 +11,10 @@ import logging
 from concurrent.futures import ThreadPoolExecutor
 from typing import Annotated, Any, Dict, List, Optional, Tuple
 
+from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 
+from .identity import IDENTITY_NEEDED, saved_identity, use_in_edgartools
 from .types import (
     FilingType,
     DEFAULT_10K_SECTIONS,
@@ -284,6 +286,7 @@ async def get_sec_filing(
     filing_type: Annotated[str, "Type of SEC filing: '10-K' (annual), '10-Q' (quarterly), or '8-K' (event-driven)"] = "10-K",
     include_financials: Annotated[bool, "Include financial statements and key metrics (10-K/10-Q only)"] = True,
     include_earnings_call: Annotated[bool, "Include matching earnings call transcript (10-K/10-Q only)"] = True,
+    config: RunnableConfig = None,  # type: ignore[assignment]
 ) -> Tuple[str, Dict[str, Any]]:
     """Fetch an SEC filing (10-K, 10-Q or 8-K) with its financial statements,
     essential sections and the matching earnings call.
@@ -310,6 +313,10 @@ async def get_sec_filing(
     filing, so the user can verify each figure against SEC.gov instead of taking
     it on trust.
     """
+    identity = await saved_identity(((config or {}).get("configurable") or {}).get("user_id"))
+    if not identity:
+        return IDENTITY_NEEDED, {}
+    use_in_edgartools(identity)
     return await get_sec_filing_async(
         symbol=symbol,
         filing_type=filing_type,

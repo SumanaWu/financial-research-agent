@@ -259,7 +259,9 @@ async def _research(
     # be told apart from chat turns, which share the project.
     metadata = get_langsmith_metadata(user_id=requested_by, workflow_type="market_insight")
     metadata.update(origin="user" if requested_by else "system", insight_type=insight_type)
-    run_config = with_run_tracer({"metadata": metadata, "tags": ["workflow:insight"]})
+    run_config = with_run_tracer(
+        {"metadata": metadata, "tags": ["workflow:insight"], "configurable": {"user_id": user_id}}
+    )
     result = await asyncio.create_task(
         graph.ainvoke(input_state, run_config), context=run_context,
     )

@@ -15,11 +15,11 @@ from typing import Any, Dict, List, Optional, TypedDict
 
 import httpx
 
+from src.tools.sec.identity import NO_IDENTITY
+
 logger = logging.getLogger(__name__)
 
 _SEARCH_URL = "https://efts.sec.gov/LATEST/search-index"
-# SEC refuses requests without a contact User-Agent.
-_USER_AGENT = "OpenSource user@example.com"
 _FORMS = ("10-Q", "10-K")
 # Long enough to always hold a 10-K and three 10-Qs, whatever the fiscal year.
 _WINDOW_DAYS = 450
@@ -95,7 +95,7 @@ async def _search(cik: str) -> List[PeriodicFiling]:
     }
     verify = os.getenv("EDGAR_VERIFY_SSL", "true").lower() != "false"
     async with httpx.AsyncClient(
-        timeout=_DEADLINE_S, headers={"User-Agent": _USER_AGENT}, verify=verify
+        timeout=_DEADLINE_S, headers={"User-Agent": NO_IDENTITY}, verify=verify
     ) as client:
         resp = await client.get(_SEARCH_URL, params=params)
         resp.raise_for_status()

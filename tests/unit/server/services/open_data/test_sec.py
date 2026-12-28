@@ -130,7 +130,7 @@ def edgar(monkeypatch):
         return "Jane jane@real.com" if user_id else None
 
     monkeypatch.setattr(Source, "json", fake)
-    monkeypatch.setattr(sec, "_identity", identity)
+    monkeypatch.setattr(sec, "saved_identity", identity)
     monkeypatch.setattr(source, "_redis", lambda: None)
     return asked
 
@@ -143,6 +143,39 @@ async def test_financials_answer_for_the_companies_that_exist_and_name_the_one_t
     assert row["source_url"].endswith("/data/7/000126000001/") and "operating_income" in out["not_tagged"]["CO"]
     assert list(out["failed"]) == ["NOPE"] and out["count"] == 1
     assert "jane" not in str(out).lower()
+
+
+@pytest.mark.asyncio
+async def test_a_current_report_brings_its_release_and_an_old_filing_is_found(monkeypatch) -> None:
+    """Live runs fetched both from SEC themselves, under a made-up email."""
+    keys = ("accessionNumber", "form", "filingDate", "acceptanceDateTime", "reportDate", "items", "primaryDocument", "primaryDocDescription")
+
+    def listed(accession, form, document):
+        return {k: [v] for k, v in zip(keys, (accession, form, "2026-01-01", "2026-01-01T21:00:00.000Z", "2025-12-31", "2.02", document, form), strict=True)}
+
+    pages = {
+        "company_tickers.json": {"0": {"cik_str": 7, "ticker": "CO", "title": "Co Inc"}},
+        "CIK0000000007.json": {"name": "Co", "filings": {"recent": listed("0001-26-000002", "8-K", "cover.htm"), "files": [{"name": "old.json"}]}},
+        "old.json": listed("0001-13-000009", "10-K", "old.htm"),
+        "cover.htm": b"<p>Exhibit 99.1 is attached.</p>", "ex99.htm": b"<p>Comparable sales rose 4%.</p>", "old.htm": b"<p>Equity income in 2013.</p>",
+        "0001-26-000002-index-headers.html": b"&lt;TYPE&gt;8-K\n&lt;FILENAME&gt;cover.htm\n&lt;TYPE&gt;EX-99.1\n&lt;FILENAME&gt;ex99.htm\n&lt;TYPE&gt;EX-10.1\n&lt;FILENAME&gt;deal.htm",
+    }
+
+    async def fake(self, url, *, params=None, headers=None):
+        return pages[url.rsplit("/", 1)[-1]]
+
+    async def identity(user_id):
+        return "Jane jane@real.com"
+
+    monkeypatch.setattr(Source, "json", fake)
+    monkeypatch.setattr(Source, "get", fake)
+    monkeypatch.setattr(sec, "saved_identity", identity)
+    monkeypatch.setattr(source, "_redis", lambda: None)
+    (release,) = (await open_data.call("sec_filing_text", {"symbol": "CO", "form": "8-K"}, "u"))["data"]
+    assert "is attached" in release["text"] and "Comparable sales rose 4%" in release["text"] and "/ex99.htm]" in release["text"]
+    old = await open_data.call("sec_filing_text", {"symbol": "CO", "accession": "0001-13-000009"}, "u")
+    assert old["form"] == "10-K" and "2013" in old["data"][0]["text"]
+    assert (await open_data.call("sec_filing_text", {"symbol": "CO", "accession": "0009-13-000009"}, "u"))["error"] == "not_found"
 
 
 @pytest.mark.asyncio

@@ -67,7 +67,8 @@ FastAPI 服务：Agent 运行、对话和线程管理、工作区的 REST 与 SS
 
 ### 公开数据、模拟账户和费用
 
-- **沙箱里没有任何数据源的 key。** MCP 工具经 `POST /api/v1/open-data/{call}` 向服务端取数（`services/open_data/`，登记在 `CALLS`）；key、SEC 身份、限速、缓存和熔断都在这一处。新数据源写成一个 `Source`，失败返回带代码的 `SourceError`，不返回空表。
+- **访问 SEC 只用用户保存的身份**（`src/tools/sec/identity.py`）；没有保存时如实报上程序名，不编姓名和邮箱。
+- **沙箱里没有任何数据源的 key。** MCP 工具经 `POST /api/v1/open-data/{call}` 向服务端取数（`services/open_data/`，登记在 `CALLS`）；key、限速、缓存和熔断都在这一处。新数据源写成一个 `Source`，失败返回带代码的 `SourceError`，不返回空表。
 - **模拟账户沿用券商订单的账本**（`order_attempts`，vendor 为 `simulated`）：审批、一次性授权和回执都一样，不另写一套。账户本身是只追加的 `sim_ledger`，余额和持仓每次由流水重算，不存第二份。限额在 `db.locked(account_id)` 之内检查；只有账户页的接口能改限额，工具不能。
 - **每天的费用上限只管带 `sim_account` 标记的运行**（`services/sim_account/spend.py`），即账户自己定时启动的运行和它们派出的子任务。用户发的消息，即使在同一线程，也不计入、不受限。不要把这个闸门接到别的运行上。
 - **模型断供时任务等待，不失败**：等待期间写 `waiting_since`，界面显示已等多久，恢复后从断点继续。等待不计入任务自己的时限。

@@ -1,10 +1,16 @@
-"""Code validation middleware — blocks ExecuteCode access to protected platform paths.
+"""Code validation middleware: what an agent's own code may not reach.
 
-Prevents agent-generated code from reading _internal/, .mcp_tokens, or
-.mcp_secrets files in the sandbox.
+``ExecuteCode`` may not read the platform's files (_internal/, .mcp_tokens,
+.mcp_secrets). And no code an agent writes, runs or saves as a script may
+fetch from SEC itself: SEC wants the caller's real name and email, which the
+server sends and an agent never sees. A live run made one up and sent it
+again and again, which can get this machine's address shut out, and every
+research with it.
 """
 
 from __future__ import annotations
+
+import re
 
 import structlog
 from langchain.agents.middleware import AgentMiddleware
@@ -22,12 +28,42 @@ _INTERNAL_PATH_PATTERNS = (
     ".vault_secrets",
 )
 
+_SEC_HOST = re.compile(r"(?<![\w-])sec\.gov\b", re.IGNORECASE)
+# A report may link to a filing; only code that also fetches is stopped.
+_FETCHES = re.compile(
+    r"\b(?:curl|wget|aria2c|lynx|w3m|requests|httpx|aiohttp|urllib3|urllib\.request|urlopen|urlretrieve|http\.client|HTTPSConnection|"
+    r"pycurl|playwright|selenium|puppeteer|axios|set_identity|read_html|company_research\.cli)\b|\bfetch\(",
+)
+_EDGAR_LIBRARY = re.compile(r"^\s*(?:from|import)\s+(?:edgar|sec_edgar\w*|sec_api)\b", re.MULTILINE)
+_SCRIPT = re.compile(r"\.(?:py|sh|bash|js|mjs|ts|rb|pl|ipynb)$", re.IGNORECASE)
+
+_SEC_REFUSAL = (
+    "<system_warning>Not run: SEC is not fetched from here. It answers only a caller who gives a real name and email; "
+    "the server sends the user's, and a made-up one can get every research shut out. Take filings, their text, "
+    "statements and dates from the sec_data tools in ExecuteCode (get_filing_text also reads an older filing by its "
+    "accession number) or from get_sec_filing. What they do not have is a gap: report it as one.</system_warning>"
+)
+
+
+def _code_of(call: dict) -> str:
+    """The code a call would run, or save as a script; empty for any other call."""
+    args = call.get("args") or {}
+    name = call.get("name", "")
+    if name == "ExecuteCode":
+        code = args.get("code")
+    elif name == "Bash":
+        code = args.get("command")
+    elif name in ("Write", "Edit") and _SCRIPT.search(str(args.get("file_path") or "")):
+        code = args.get("content") if name == "Write" else args.get("new_string")
+    else:
+        code = None
+    return code if isinstance(code, str) else ""
+
 
 class CodeValidationMiddleware(AgentMiddleware):
-    """Blocks ExecuteCode calls that reference protected platform paths.
+    """Refuses calls whose code reaches the platform's files or SEC directly.
 
-    Scans code for _internal/, .mcp_tokens, .mcp_secrets references.
-    Returns a system_warning so the LLM can explain the restriction
+    Returns a system_warning so the model can go another way or explain,
     rather than hard-failing silently.
     """
 
@@ -44,30 +80,18 @@ class CodeValidationMiddleware(AgentMiddleware):
                 )
         return None
 
+    def _refusal(self, call: dict) -> ToolMessage | None:
+        code = _code_of(call)
+        warning = self._check_code(code) if call.get("name") == "ExecuteCode" else None
+        if warning is None and (_EDGAR_LIBRARY.search(code) or (_SEC_HOST.search(code) and _FETCHES.search(code))):
+            logger.warning("Direct SEC access in code", tool=call.get("name"))
+            warning = _SEC_REFUSAL
+        if warning is None:
+            return None
+        return ToolMessage(content=warning, tool_call_id=call["id"], status="error")
+
     def wrap_tool_call(self, request, handler):
-        tool_name = request.tool_call.get("name", "")
-        if tool_name == "ExecuteCode":
-            args = request.tool_call.get("args", {})
-            code = args.get("code", "")
-            warning = self._check_code(code)
-            if warning:
-                return ToolMessage(
-                    content=warning,
-                    tool_call_id=request.tool_call["id"],
-                    status="error",
-                )
-        return handler(request)
+        return self._refusal(request.tool_call) or handler(request)
 
     async def awrap_tool_call(self, request, handler):
-        tool_name = request.tool_call.get("name", "")
-        if tool_name == "ExecuteCode":
-            args = request.tool_call.get("args", {})
-            code = args.get("code", "")
-            warning = self._check_code(code)
-            if warning:
-                return ToolMessage(
-                    content=warning,
-                    tool_call_id=request.tool_call["id"],
-                    status="error",
-                )
-        return await handler(request)
+        return self._refusal(request.tool_call) or await handler(request)

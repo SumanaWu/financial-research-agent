@@ -130,11 +130,11 @@ def get_filing_text(symbol: str, form: str = "10-K", query: Optional[str] = None
 
     Args:
         symbol: One ticker.
-        form: The newest of this form: 10-K, 10-Q, 8-K, 20-F, DEF 14A.
+        form: The newest 10-K, 10-Q, 8-K (with attached releases), 20-F, DEF 14A.
         query: Words to find, in the filing's language. Without it or statement,
             the whole text, 300,000 characters or more: do not print it.
-        accession: A particular filing, from get_company_events or a
-            get_financials row.
+        accession: A particular filing, of any year, from get_company_events
+            or a get_financials row.
         statement: income, balance or cash_flow: every line as filed.
 
     Returns:

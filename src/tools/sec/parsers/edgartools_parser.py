@@ -26,9 +26,6 @@ SUBTOTAL_PATTERNS = [
     r"(?:current|non-current)\s.*total$",
 ]
 
-# Identity for SEC EDGAR access (required by SEC)
-SEC_IDENTITY = "OpenSource user@example.com"
-
 
 class EdgarToolsParser(BaseSECParser):
     """
@@ -43,11 +40,10 @@ class EdgarToolsParser(BaseSECParser):
     """
 
     def __init__(self):
-        """Initialize edgartools with SEC identity."""
+        """Whether edgartools is there; the caller has told it who asks."""
         try:
-            from edgar import set_identity
+            import edgar  # noqa: F401
 
-            set_identity(SEC_IDENTITY)
             self._initialized = True
         except ImportError:
             logger.warning("edgartools not installed")
