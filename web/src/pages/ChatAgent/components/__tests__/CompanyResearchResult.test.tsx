@@ -244,7 +244,7 @@ it('shows the measures that fit the kind of company', async () => {
   vi.mocked(getResearchDelivery).mockResolvedValue({
     ...delivery, company: 'Apple Inc.', files: ['report.html'], industry: 'general',
     valuation: { price_date: '2024-12-31', market_cap: 3.78e12, pe: 40.38, ps: 9.68, fcf_yield: 0.0287 },
-    fundamentals: { period: '2024-09-28', gross_margin: 0.462, operating_margin: 0.315, net_debt: 4.4e10, net_debt_basis: '长期债务 + 短期借款或商业票据 − 现金及等价物 + 短期投资' },
+    fundamentals: { period: '2024-09-28', gross_margin: 0.462, operating_margin: 0.315, net_debt: 4.4e10, net_debt_basis: '长期债务 + 商业票据 − （现金及等价物 + 短期投资）' },
   });
   renderCard();
   const card = await screen.findByTestId('research-fundamentals');

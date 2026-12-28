@@ -175,7 +175,8 @@ def money(value):
     if value is None:
         return "—"
     amount = value / 1e8
-    return f"{amount:,.0f}" if abs(amount) >= 1000 else f"{amount:,.1f}"
+    digits = 0 if abs(amount) >= 1000 else 1 if abs(amount) >= 10 else 2
+    return f"{amount:,.{digits}f}"
 
 
 def value_text(key, value):
@@ -708,14 +709,17 @@ def trend_figures(rows, quarters, kind):
     def percent(value):
         return f"{value:.1f}%"
 
+    def shown(value):
+        return money(value * 1e8)
+
     rates = [(_short(k), [None if r.get(k) is None else r[k] * 100 for r in rows], i) for i, k in enumerate(RATE_LINES.get(kind, RATE_LINES["general"]), 1)]
     found = [
-        charts.columns("营业收入", f"{unit()}，按财年", years, amounts(rows, "revenue"), show=lambda v: f"{v:,.1f}"),
+        charts.columns("营业收入", f"{unit()}，按财年", years, amounts(rows, "revenue"), show=shown),
         charts.lines("利润率" if kind == "general" else "主要比率", "按财年", years, rates, unit="%", show=percent),
     ]
     if kind == "general":
-        found.append(charts.lines("现金流", f"{unit()}，按财年", years, [(_short(k), amounts(rows, k), i) for i, k in enumerate(("operating_cashflow", "capex", "free_cashflow"), 1)], zero=True))
-        found.append(charts.lines("净债务", f"{unit()}，财年末，负数为净现金", years, [(_short("net_debt"), amounts(rows, "net_debt"), 1)], zero=True))
+        found.append(charts.lines("现金流", f"{unit()}，按财年", years, [(_short(k), amounts(rows, k), i) for i, k in enumerate(("operating_cashflow", "capex", "free_cashflow"), 1)], show=shown, zero=True))
+        found.append(charts.lines("净债务", f"{unit()}，财年末，负数为净现金", years, [(_short("net_debt"), amounts(rows, "net_debt"), 1)], show=shown, zero=True))
     recent = (quarters or {}).get("quarters") or []
     if len(recent) >= 4:
         flat = [{k: (v or {}).get("value") for k, v in q["values"].items()} for q in recent]
@@ -723,7 +727,7 @@ def trend_figures(rows, quarters, kind):
         # Every other quarter is named, counted back from the latest.
         axis = [label[2:].replace(" ", "") if (len(labels) - 1 - i) % 2 == 0 else "" for i, label in enumerate(labels)]
         for key in ("revenue", "net_income"):
-            found.append(charts.lines(f"季度{_short(key)}", f"{unit()}，最近 {len(recent)} 个财季", labels, [(_short(key), amounts(flat, key), 1)], axis=axis))
+            found.append(charts.lines(f"季度{_short(key)}", f"{unit()}，最近 {len(recent)} 个财季", labels, [(_short(key), amounts(flat, key), 1)], show=shown, axis=axis))
     return _figures(found)
 
 

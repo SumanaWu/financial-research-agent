@@ -532,9 +532,8 @@ def _debt_total(values, tags):
         if tags.get("short_borrowings") == "CommercialPaper" and values.get("other_short_borrowings") is not None:
             total += values["other_short_borrowings"]
             parts.append("其他短期借款")
-    if noncurrent and values.get("debt_current") is None:
-        parts.append("（未披露一年内到期部分）")
-    return total, " + ".join(parts)
+    unsaid = "（未披露一年内到期部分）" if noncurrent and values.get("debt_current") is None else ""
+    return total, " + ".join(parts) + unsaid
 
 
 def _cash_total(values, tags):
@@ -544,7 +543,7 @@ def _cash_total(values, tags):
     if (tags or {}).get("cash") == "CashCashEquivalentsAndShortTermInvestments":
         return cash, "现金、等价物及短期投资合计"
     if values.get("short_investments") is not None:
-        return cash + values["short_investments"], "现金及等价物 + 短期投资"
+        return cash + values["short_investments"], "（现金及等价物 + 短期投资）"
     return cash, "现金及等价物（未单独披露短期投资）"
 
 
