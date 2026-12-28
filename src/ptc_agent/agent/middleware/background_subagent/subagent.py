@@ -1,6 +1,7 @@
 """Middleware for providing subagents to an agent via a `Task` tool."""
 
 import time
+import uuid
 from collections.abc import Awaitable, Callable, Iterable, Iterator, Sequence
 from contextlib import aclosing, contextmanager
 from typing import Annotated, Any, Literal, NotRequired, TypedDict, cast
@@ -41,6 +42,7 @@ from ptc_agent.agent.middleware.background_subagent.registry import (
 from ptc_agent.agent.middleware.background_subagent.task_budget import (
     CALL_LIMIT_KEY,
     DEFAULT_SIZE,
+    RUN_KEY,
     SIZES,
     size_of,
 )
@@ -328,6 +330,7 @@ def _with_own_deadline(config: dict, limit: float | None = None, calls: int | No
     configurable.pop(TURN_DEADLINE_KEY, None)
     configurable.pop(TURN_TIME_LIMIT_KEY, None)
     configurable[CALL_LIMIT_KEY] = calls or SIZES[DEFAULT_SIZE][1]
+    configurable[RUN_KEY] = uuid.uuid4().hex
     bounds = [
         bound
         for bound in (get_workflow_timeout(), limit)

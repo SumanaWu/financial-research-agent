@@ -1,53 +1,62 @@
-"""A subagent's run ends within the calls its size allows."""
+"""A subagent's run ends within the calls its size allows.
+
+Run on a real graph: a stubbed config once kept one ``checkpoint_ns`` for every
+step, which no real run does, and hid that the limit never came."""
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
-from langchain_core.messages import ToolMessage
+from langchain.agents import create_agent
+from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.tools import tool
 
 from ptc_agent.agent.limits import is_refusal
-from ptc_agent.agent.middleware.background_subagent import task_budget
 from ptc_agent.agent.middleware.background_subagent.subagent import _with_own_deadline
 from ptc_agent.agent.middleware.background_subagent.task_budget import CALL_LIMIT_KEY, SIZES, TaskBudgetMiddleware, size_of
 
 
-@pytest.fixture
-def running(monkeypatch):
-    config = {"configurable": {CALL_LIMIT_KEY: 10, "turn_deadline": 1000.0, "checkpoint_ns": "task:a"}}
-    monkeypatch.setattr(task_budget, "get_config", lambda: config)
-    return config["configurable"]
+class _Model(GenericFakeChatModel):
+    def bind_tools(self, *_args, **_kwargs):
+        return self
 
 
-async def _tool(middleware):
-    async def handler(_request):
-        return ToolMessage(content="ran", tool_call_id="t")
+def _agent(calls: int, middleware: TaskBudgetMiddleware):
+    ran = []
 
-    return await middleware.awrap_tool_call(SimpleNamespace(tool_call={"id": "t", "name": "Bash"}), handler)
+    @tool
+    def look() -> str:
+        """Look something up."""
+        ran.append(1)
+        return "found"
+
+    asks = [AIMessage("", tool_calls=[{"name": "look", "args": {}, "id": str(i)}]) for i in range(calls)]
+    return create_agent(_Model(messages=iter([*asks, AIMessage("done")])), [look], middleware=[middleware]), ran
 
 
-@pytest.mark.asyncio
-async def test_told_once_at_seven_tenths_and_tools_stop_at_the_last_call(running) -> None:
-    middleware = TaskBudgetMiddleware()
-    told = []
-    for call in range(1, 11):
-        if await middleware.abefore_model({"messages": []}):
-            told.append(call)
-        result = await _tool(middleware)
-        assert is_refusal(result) == (call == 10), call
-    assert told == [8]
+async def _run(agent, limit: int | None):
+    config = _with_own_deadline({"configurable": {"thread_id": "t"}, "recursion_limit": 200}, 60, limit)
+    return (await agent.ainvoke({"messages": [("user", "go")]}, config))["messages"]
 
 
 @pytest.mark.asyncio
-async def test_a_run_has_its_own_count(running) -> None:
-    middleware = TaskBudgetMiddleware()
-    for _ in range(10):
-        await middleware.abefore_model({"messages": []})
-    assert is_refusal(await _tool(middleware))
-    running["turn_deadline"] = 2000.0  # resumed: a new run on a new clock
-    await middleware.abefore_model({"messages": []})
-    assert not is_refusal(await _tool(middleware))
+async def test_told_once_at_seven_tenths_and_tools_stop_at_the_last_call() -> None:
+    agent, ran = _agent(11, TaskBudgetMiddleware())
+    messages = await _run(agent, 10)
+    told = [m.content for m in messages if "<task-budget>" in str(m.content)]
+    assert len(told) == 1 and "used 7 of its 10" in told[0]
+    # The tenth call's tool is refused, and the answer follows from what there is.
+    assert len(ran) == 9 and [is_refusal(m) for m in messages if isinstance(m, ToolMessage)] == [False] * 9 + [True] * 2
+    assert messages[-1].content == "done"
+
+
+@pytest.mark.asyncio
+async def test_a_run_has_its_own_count() -> None:
+    middleware = TaskBudgetMiddleware()  # one instance serves every run of a role
+    for _ in range(2):
+        agent, ran = _agent(4, middleware)
+        await _run(agent, 6)
+        assert len(ran) == 4
 
 
 def test_every_run_has_a_limit_and_the_launcher_s_is_not_inherited() -> None:

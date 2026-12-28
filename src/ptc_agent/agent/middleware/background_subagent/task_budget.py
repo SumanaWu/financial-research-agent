@@ -35,6 +35,9 @@ DEFAULT_SIZE = "standard"
 HELP_CALLS = 30
 ASK_AT = 0.7
 CALL_LIMIT_KEY = "task_call_limit"
+#: Names the run being counted. The graph's own ``checkpoint_ns`` cannot: inside
+#: a step it carries that step's id, so a count kept by it never passes one.
+RUN_KEY = "task_budget_run"
 CALLS_REFUSAL_TAG = "time_up"
 
 _REFUSAL = (
@@ -56,25 +59,22 @@ class TaskBudgetMiddleware(AgentMiddleware):
     """Counts a run's model calls against its ``CALL_LIMIT_KEY``.
 
     One instance serves every run of its role in this process, and a run lives
-    and ends in one process, so the counts are kept here by the run's own
-    deadline, which no other run shares."""
+    and ends in one process, so the counts are kept here by its ``RUN_KEY``."""
 
     def __init__(self) -> None:
         super().__init__()
-        self._used: OrderedDict[tuple[str, float], int] = OrderedDict()
+        self._used: OrderedDict[str, int] = OrderedDict()
 
     @staticmethod
-    def _run() -> tuple[tuple[str, float], int] | None:
-        from ptc_agent.agent.middleware.runtime_context.turn import TURN_DEADLINE_KEY
-
+    def _run() -> tuple[str, int] | None:
         try:
             configurable = get_config().get("configurable") or {}
         except RuntimeError:
             return None
-        limit = configurable.get(CALL_LIMIT_KEY)
-        if not isinstance(limit, int) or limit <= 0:
+        run, limit = configurable.get(RUN_KEY), configurable.get(CALL_LIMIT_KEY)
+        if not run or not isinstance(limit, int) or limit <= 0:
             return None
-        return (str(configurable.get("checkpoint_ns") or ""), float(configurable.get(TURN_DEADLINE_KEY) or 0)), limit
+        return str(run), limit
 
     async def abefore_model(self, state: Any, runtime: Any = None) -> dict[str, Any] | None:
         run = self._run()
