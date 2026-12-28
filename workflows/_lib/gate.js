@@ -143,7 +143,8 @@
   // A sentence marked "view": true is the writer's own reading of the facts it
   // cites: free to infer and weigh, never to invent a premise. Its figures and
   // citations go through the program like any other sentence's.
-  const VIEW = 'A claim marked "view": true is your own interpretation, the part a reader cannot get from the tables: what drives a result, which facts confirm or strain each other, what matters most, what would show it wrong. It may infer, weigh and take a side; the mark already says it is yours, so go straight to the point, in one or two sentences. Cite every fact it rests on, keep its figures to those sources, never put it in the mouth of the company or a filing, and do not forecast a price. In a claim without the mark, state no cause the evidence does not state.'
+  const VIEW = 'A claim marked "view": true is your own interpretation, the part a reader cannot get from the tables: what drives a result, which facts confirm or strain each other, what matters most, what would show it wrong. It may infer, weigh and take a side; the mark already says it is yours, so open with the point itself, not with a label such as "view" or "analysis", in one or two sentences. Cite every fact it rests on, keep its figures to those sources, never put it in the mouth of the company or a filing, and do not forecast a price. In a claim without the mark, state no cause the evidence does not state.'
+  const EMPTY_LABEL = /^(?:我的|研究员)?(?:视角|看法|解读|读数|观点|分析|判断|推断)[：:]\s*/
   const VERIFY_VIEW = 'A claim marked "view": true is the writer\'s own interpretation and is held to another standard: pass it when the facts it rests on are supported and the conclusion reasonably follows, even though no source states that conclusion. Fail it when a premise is wrong or uncited, when the evidence gives a different reason or contradicts it, when it presents a guess as something the company said, when it takes a part for the whole, or when the conclusion does not follow. A claim without the mark gets none of this latitude: its figures, period, scope (which company, segment or part) and direction must all be what its sources say.'
 
   const VERIFY_ASK = (label) => `Check the draft "${label}" below claim by claim: does each cited paragraph or value really support the sentence; does any sentence go beyond the evidence (causes, forecasts, comparisons without a source); does any number disagree with the evidence above; does any sentence contradict the passed sentences listed as context? The program has already found the problems listed; confirm or add to them.`
@@ -249,7 +250,11 @@
     const q = unit.q
     const field = unit.field || 'text'
     const passed = unit.onFirstPass || (() => {})
-    const normalize = () => { if (unit.normalize) unit.normalize(unit) }
+    const normalize = () => {
+      if (unit.normalize) unit.normalize(unit)
+      // "看法：……" says what the mark already says.
+      for (const item of unit.items) if (item && item.view === true && typeof item[field] === 'string') item[field] = item[field].replace(EMPTY_LABEL, '')
+    }
     normalize()
     q.original = unit.items.length
 

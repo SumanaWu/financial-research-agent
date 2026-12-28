@@ -113,6 +113,9 @@ async def test_a_reading_is_judged_as_reasoning_and_no_claim_changes_its_kind() 
     out = await _run(body, host)
     assert [c.get("view") for c in out["items"]] == [True, None]  # a failed fact is not passed off as a reading
     assert "held to another standard" in host.prompts[0] and "held to another standard" in host.prompts[2]
+    labelled = Host([gives({"results": [{"claim": 0, "ok": True}, {"claim": 1, "ok": True}]})])
+    out = await _run(body.replace("'one'", "'看法：one'"), labelled)
+    assert [c["text"] for c in out["items"]] == ["one", "two"]  # the mark already says it
     plain = Host([gives({"results": [{"claim": 0, "ok": True}, {"claim": 1, "ok": True}]})])
     await _run(GATE, plain)
     assert "held to another standard" not in plain.prompts[0]
