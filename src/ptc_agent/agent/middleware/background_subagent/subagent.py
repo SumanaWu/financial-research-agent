@@ -40,7 +40,7 @@ from ptc_agent.agent.middleware.background_subagent.registry import (
     TransportLostError,
 )
 from ptc_agent.agent.middleware.background_subagent.task_budget import (
-    CALL_LIMIT_KEY,
+    USUAL_CALLS_KEY,
     DEFAULT_SIZE,
     RUN_KEY,
     SIZES,
@@ -202,11 +202,11 @@ Args:
         match is sent back once for correction, then the task fails);
         acceptance lists checks the answer must pass. Use deliverable when
         you will act on the answer's fields rather than read it.
-    size: What it may spend, on "init" and "resume". "small": 20 model calls,
-        10 minutes, for one lookup, check or rewrite. "standard" (default): 60
-        calls, 30 minutes. "large": 120 calls, 60 minutes, for many companies
-        or documents in one task. At the end of it the subagent returns what
-        it has and says what is left.
+    size: How much work it is, on "init" and "resume". "small": about 20 model
+        calls, for one lookup, check or rewrite. "standard" (default): about
+        60. "large": about 120, for many companies or documents in one task.
+        Past that the subagent is asked to take stock, not stopped; it ends
+        at 10, 30 or 60 minutes and says what is left.
 
 Returns:
     A task ID immediately, not the subagent's work. The subagent runs
@@ -329,7 +329,7 @@ def _with_own_deadline(config: dict, limit: float | None = None, calls: int | No
     configurable = dict(config.get("configurable") or {})
     configurable.pop(TURN_DEADLINE_KEY, None)
     configurable.pop(TURN_TIME_LIMIT_KEY, None)
-    configurable[CALL_LIMIT_KEY] = calls or SIZES[DEFAULT_SIZE][1]
+    configurable[USUAL_CALLS_KEY] = calls or SIZES[DEFAULT_SIZE][1]
     configurable[RUN_KEY] = uuid.uuid4().hex
     bounds = [
         bound
@@ -391,7 +391,7 @@ async def arun_subagent_streaming(
     ``tool_call_id`` identifies the BackgroundTask for event forwarding;
     when omitted it falls back to the ContextVar set by the Task-tool
     interception path. ``time_limit`` caps the run's own clock and
-    ``call_limit`` its model calls (``task_budget.py``).
+    ``call_limit`` is its usual number of model calls (``task_budget.py``).
     """
     last_state: dict | None = None
     forwarder: _SubagentTokenForwarder | None = None

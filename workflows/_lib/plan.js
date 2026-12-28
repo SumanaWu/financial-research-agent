@@ -64,6 +64,7 @@
         `步骤“${step.title || step.id}”已经完成，但还有下面的问题。只补这些，不重做那一步。那一步的目标是：${clip(text(step.goal || ''), 600)}`,
         g.needs.length ? `缺少：\n${g.needs.map((n) => `- ${n}`).join('\n')}` : '',
         g.conflicts.length ? `来源不一致，去查原始来源（公司申报优先于数据商），用正确的一条否定错误的一条：\n${g.conflicts.map((c) => `- ${c}`).join('\n')}` : '',
+        '前一位已经找过。去本该写明它的来源看一次：写了就取来，没写就记“未披露”，这就是结果，不要用更早的年份或别的网站去推断。',
       ].filter(Boolean).join('\n\n'),
     }))
   }
