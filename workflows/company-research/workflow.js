@@ -371,8 +371,8 @@ const editorRun = async () => {
   const late = editorStage ? '' : await listen()
   const edited = editorStage ? editorStage.edited : rowsOf.size ? await timed('editor', () => ask(
     `${common}\n${envelope(
-      'Read the whole research below as its editor. (1) List sentences that repeat another (keep the better-sourced one) and sentences that contradict another (keep the one the evidence supports better) in drop with kind "duplicate" or "conflict", by their ref such as "trends:3". (2) List core judgments (J1...) or reviews (by base_id) that the analysis does not support or contradicts, in judgment_conflicts. When a narrow correction is possible, include replacement with the corrected statement and sources (for reviews: verdict, reason, proposed_statement, sources). Do not invent evidence. (3) Write a 3-5 sentence executive summary that only restates what the analysis and judgments already say: lead with what matters most to an investor, and carry the most important readings (claims marked "view": true) as well as the facts. For each sentence give basis: the refs of the claims or judgments it restates (such as "trends:3" or "J2", never one you drop); cite only the source IDs those claims cite, and write every number exactly as they write it. A sentence that keeps to this is accepted by the program without another check.' + (prepared.focus ? ` (4) In focus, answer the research focus "${prepared.focus}" in one or two cited sentences, from the analysis only, each with its basis.` : ''),
-      '{"summary": [{"text", "sources", "basis"}], "focus": [{"text", "sources", "basis"}], "drop": [{"ref", "kind", "reason"}], "judgment_conflicts": [{"id", "reason"}]}',
+      'Read the whole research below as its editor. (1) List sentences that repeat another (keep the better-sourced one) and sentences that contradict another (keep the one the evidence supports better) in drop with kind "duplicate" or "conflict", by their ref such as "trends:3". (2) List core judgments (J1...) or reviews (by base_id) that the analysis does not support or contradicts, in judgment_conflicts. When a narrow correction is possible, include replacement with the corrected statement and sources (for reviews: verdict, reason, proposed_statement, sources). Do not invent evidence. (3) Write a 3-5 sentence executive summary that only restates what the analysis and judgments already say: lead with what matters most to an investor, and carry the most important readings (claims marked "view": true) as well as the facts. Set "view": true on a sentence that states a conclusion or an opinion, not on one that reports figures. For each sentence give basis: the refs of the claims or judgments it restates (such as "trends:3" or "J2", never one you drop); cite only the source IDs those claims cite, and write every number exactly as they write it. A sentence that keeps to this is accepted by the program without another check.' + (prepared.focus ? ` (4) In focus, answer the research focus "${prepared.focus}" in one or two cited sentences, from the analysis only, each with its basis.` : ''),
+      '{"summary": [{"text", "sources", "basis", "view"?}], "focus": [{"text", "sources", "basis", "view"?}], "drop": [{"ref", "kind", "reason"}], "judgment_conflicts": [{"id", "reason"}]}',
       '摘要不引入新事实；删除建议必须说明理由',
     )}${added}${late}\n## 全文（已通过核对的句子）\n${listing}\n${CITE}`,
     roleOf('research-editor', { label: 'Editor', schema: EDIT, timeout: TIMEOUT.edit, essential: true }),
@@ -510,8 +510,10 @@ const editorRun = async () => {
     const k = pending.indexOf(i)
     if (k >= 0 && !okAt(proposed.length + k)) rejected.set(i, reasonAt(proposed.length + k))
   })
-  // A sentence that restates a reading is a reading too.
-  const keep = (item) => ({ text: item.text, sources: item.sources, ...((basisOf(item) || []).some((r) => r.item.view === true) ? { view: true } : {}) })
+  // The editor says which sentences are conclusions; one that rests on
+  // readings alone is a reading whatever it says.
+  const isView = (item) => item.view === true || Boolean((basisOf(item) || []).length && basisOf(item).every((r) => r.unit.kind === 'claims' && r.item.view === true))
+  const keep = (item) => ({ text: item.text, sources: item.sources, ...(isView(item) ? { view: true } : {}) })
   return {
     edited, rowsOf, listing, dropped, conflicts, corrected, editorStage,
     summary: items.slice(0, n).filter((_, i) => !rejected.has(i)).map(keep),
@@ -653,14 +655,14 @@ if (wantSummary || wantFocus || gaps.length) {
       const program = await research('check', { unit: 'fillsummary', analysis: { summary: rows.map(([, x]) => x) } })
       const sec = program.sections && program.sections.summary
       const bad = new Set(((sec && sec.issues) || []).map((x) => x.claim))
-      const candidates = rows.map(([where, x], i) => [where, { text: x.text, sources: x.sources, basis: x.basis }, i]).filter(([, , i]) => !bad.has(i))
+      const candidates = rows.map(([where, x], i) => [where, { text: x.text, sources: x.sources, basis: x.basis, ...(x.view === true ? { view: true } : {}) }, i]).filter(([, , i]) => !bad.has(i))
       if (!candidates.length) return
       const receipt = await verify({ label: 'Fill-in summary', verifier: { timeout: TIMEOUT.verify }, evidence: `${common}\n## 定稿正文（只能转述这里的内容）\n${finalListing}` },
         candidates.map(([where, x], k) => [k, { text: x.text, sources: x.sources, check: where === 'focus' ? `Answer to the research focus "${prepared.focus}": must answer it and only restate the final text.` : 'Executive summary sentence: may only restate the final text.' }]), [], 1, { essential: true })
       if (!receipt) return
       candidates.forEach(([where, x], k) => {
         if (!receipt.confirmed.has(k) || receipt.issues.some((r) => r.claim === k || r.claim == null)) return
-        analysis[where] = [...(analysis[where] || []), { text: x.text, sources: x.sources }]
+        analysis[where] = [...(analysis[where] || []), { text: x.text, sources: x.sources, ...(x.view ? { view: true } : {}) }]
       })
       fillIn.push({ part: 'summary', summary: (analysis.summary || []).length, focus: (analysis.focus || []).length })
     })
