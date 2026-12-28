@@ -428,19 +428,19 @@ _RENDERED = {
         "69cd8e0589fcd728d6632dcfa9b0a261e5749e701cda981bd6b0265953999621"
     ),
     ("https://finworkbench.example.com", True): (
-        "2ae8f1ac0a836d9e5d6698b34c482509df5f6812e3a7ef28a6221ef8fe9a4aa7"
+        "a37822249bcc1343312979b27cc21de8515419a2b49de5db351631a39dd8fd98"
     ),
     ("http://127.0.0.1:8000", False): (
         "83072cd6342e8df13dea26bc1c0d03a421d6e6f0a5d8498ff9076384aeead8ff"
     ),
     ("http://127.0.0.1:8000", True): (
-        "37c35d68fdc3244a6bb5095b5139fa0ba8fb0512bb97e4e1ebc4de9f52cea14c"
+        "00bd3f5947de74926fbac80e98c90f58528daa2fe736fce59f9990990d1b8006"
     ),
     ("http://[::1]:8000", False): (
         "5315aeb67ceba071518baa1d028ce614bf0e3fceed04dd7351916466e60745a2"
     ),
     ("http://[::1]:8000", True): (
-        "df71a004a37d9cfd8139b6b2189c5e18a83d44147b06724dfaba43f51f4d0b67"
+        "c312d15527fd8d0047fc96ba59275889bba25d1895356e62884f58d7288497cd"
     ),
     (None, False): "6a948f216ecd11ff25d39dcec71eabfb920f561a588e8ce4700db30eb1389399",
 }
