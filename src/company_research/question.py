@@ -13,7 +13,7 @@ import json
 import re
 from pathlib import Path
 
-from .briefs import _paragraphs, fit, focus_terms as question_terms, load_evidence
+from .briefs import CELL_NOTE, _paragraphs, evidence_entry, fit, focus_terms as question_terms, load_evidence
 from .check import References, check_and_repair
 
 QUESTION_CHARS = 60_000
@@ -80,9 +80,9 @@ def question_brief(root: Path, qid: str) -> dict:
             if brief.is_file():
                 out.append(brief.read_text(encoding="utf-8")[: QUESTION_CHARS // 2])
     for p in kept:
-        heading = f"〔{p['heading']}〕" if p.get("heading") else ""
-        label = "表格" if p.get("rows") else ""
-        out.append(f"[{p['id']}] {p.get('form')} {p.get('report_date') or ''} {label}{heading}{p['text']}")
+        out.append(evidence_entry(p, f"{p.get('form')} {p.get('report_date') or ''} "))
+    if any(p.get("rows") for p in kept):
+        out += ["", CELL_NOTE]
     if left:
         out += ["", f"（另有 {len(left)} 个相关段落因篇幅未收录。）"]
     text = "\n".join(out) + "\n"

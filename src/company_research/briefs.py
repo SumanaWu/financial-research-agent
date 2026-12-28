@@ -735,6 +735,21 @@ TASK_TITLES = {
 }
 
 
+def evidence_entry(p: dict, prefix: str = "") -> str:
+    """One piece of evidence as a writer reads it. A table is its caption, then
+    one numbered row per line, so one cell can be cited (<ID>:r<row>c<column>)."""
+    heading = f"〔{p['heading']}〕" if p.get("heading") else ""
+    if not p.get("rows"):
+        return f"[{p['id']}] {prefix}{heading}{p['text']}"
+    rows = [f"r{r}: " + " | ".join(row) for r, row in enumerate(p["rows"][:MAX_BRIEF_ROWS], 1)]
+    if len(p["rows"]) > MAX_BRIEF_ROWS:
+        rows.append(f"（后面还有 {len(p['rows']) - MAX_BRIEF_ROWS} 行未列出）")
+    return f"[{p['id']}] {prefix}表格{heading}\n" + "\n".join(rows)
+
+
+CELL_NOTE = "表格里的单个数字可以按单元格引用：表格 ID 后加 :r行c列（行号见每行开头，列按“|”分隔从 1 数），例如 …#notetable-p3:r2c4。"
+
+
 def task_brief(task, title, paragraphs, left, common_ids, checklist=()):
     out = [f"# 本段证据：{title}", ""]
     applicable = [item["label"] for item in checklist if item["applicable"]]
@@ -753,14 +768,7 @@ def task_brief(task, title, paragraphs, left, common_ids, checklist=()):
         if group != current:
             current = group
             out += ["", f"## {p.get('form')} {p.get('report_date') or ''}（{p['accession']}）", ""]
-        heading = f"〔{p['heading']}〕" if p.get("heading") else ""
-        if p.get("rows"):
-            # A table: its caption, then one numbered row per line, so a
-            # writer can cite one cell (<table ID>:r<row>c<column>).
-            rows = "\n".join(f"r{r}: " + " | ".join(row) for r, row in enumerate(p["rows"][:MAX_BRIEF_ROWS], 1))
-            out.append(f"[{p['id']}] 表格{heading}\n{rows}")
-        else:
-            out.append(f"[{p['id']}] {heading}{p['text']}")
+        out.append(evidence_entry(p))
     if left:
         out += ["", "## 未收录（篇幅所限；需要其中内容时写进 needs，程序会补给你）", ""] + _omitted_summary(left)
     ids = sorted({p["id"] for p in paragraphs})
@@ -769,7 +777,7 @@ def task_brief(task, title, paragraphs, left, common_ids, checklist=()):
     out.append("")
     out.append("共用简报表格里的数字 ID（含短 ID）和申报 accession 同样可以引用。不要引用两份简报里都没有出现的 ID。")
     if any(p.get("rows") for p in paragraphs):
-        out.append("表格里的单个数字可以按单元格引用：表格 ID 后加 :r行c列（行号见每行开头，列按“|”分隔从 1 数），例如 …#notetable-p3:r2c4。")
+        out.append(CELL_NOTE)
     return "\n".join(out) + "\n", set(ids) | common_ids
 
 
@@ -889,8 +897,7 @@ def supplement(root: Path, task: str, needs) -> dict:
     if not kept:
         lines.append("研究文件夹里找不到与所缺内容相关的其他段落。仍缺的部分写进 open_questions，不要猜。")
     for p in kept:
-        heading = f"〔{p['heading']}〕" if p.get("heading") else ""
-        lines.append(f"[{p['id']}] {p.get('form')} {p.get('report_date') or ''} {heading}{p['text']}")
+        lines.append(evidence_entry(p, f"{p.get('form')} {p.get('report_date') or ''} "))
     if kept:
-        lines += ["", "以上段落 ID 都可以引用。"]
+        lines += ["", "以上段落 ID 都可以引用。" + (CELL_NOTE if any(p.get("rows") for p in kept) else "")]
     return {"task": task, "paragraphs": len(kept), "text": "\n".join(lines) + "\n"}
