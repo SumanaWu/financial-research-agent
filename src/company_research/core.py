@@ -134,6 +134,7 @@ LSE_TAG = "LiabilitiesAndStockholdersEquity"
 # Equity attributable to the parent leaves out minority holders, so assets
 # balance against liabilities, equity and this.
 NCI_TAG = "MinorityInterest"
+ALL_EQUITY_TAG = "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"
 # Interests the holder can put back to the company stand between liabilities and
 # equity on the balance sheet ("mezzanine"), and are in neither total.
 MEZZANINE_TAGS = [
@@ -141,6 +142,10 @@ MEZZANINE_TAGS = [
     "TemporaryEquityCarryingAmountIncludingPortionAttributableToNoncontrollingInterests",
     "TemporaryEquityCarryingAmountAttributableToParent",
     "RedeemableNoncontrollingInterestEquityCommonCarryingAmount",
+    "RedeemableNoncontrollingInterestEquityPreferredCarryingAmount",
+    "RedeemableNoncontrollingInterestEquityOtherCarryingAmount",
+    "RedeemableNoncontrollingInterestEquityRedemptionValue",
+    "RedeemableNoncontrollingInterestEquityFairValue",
 ]
 # More line items, shown when the company tags them. A missing one is not a
 # data gap: banks, for instance, report no gross profit. The tag a value came
@@ -250,8 +255,9 @@ def _tag_table(taxonomy):
     return _SELECT_TAGS
 # Measures that mean nothing for a bank or insurer, shown as "not applicable".
 NOT_FOR_FINANCIALS = ("gross_profit", "gross_margin", "operating_margin", "ebitda", "cost_of_revenue")
-_SELECT_TAGS = {**TAGS, **EXTRA_TAGS, "_lse": [LSE_TAG], "noncontrolling_interest": [NCI_TAG], "mezzanine_equity": MEZZANINE_TAGS}
-_INSTANT = ("assets", "liabilities", "equity", "_lse", "noncontrolling_interest", "mezzanine_equity", *EXTRA_INSTANT)
+_SELECT_TAGS = {**TAGS, **EXTRA_TAGS, "_lse": [LSE_TAG], "_all_equity": [ALL_EQUITY_TAG],
+                "noncontrolling_interest": [NCI_TAG], "mezzanine_equity": MEZZANINE_TAGS}
+_INSTANT = ("assets", "liabilities", "equity", "_lse", "_all_equity", "noncontrolling_interest", "mezzanine_equity", *EXTRA_INSTANT)
 
 
 # What customers' contracts bring in is not the revenue of a company that also
@@ -285,7 +291,6 @@ def _contracts_only(companyfacts, taxonomy, currency, eligible):
 
 
 _ALL_NET_INCOME = "ProfitLoss"
-_ALL_EQUITY = "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"
 _OTHERS_INCOME = "NetIncomeLossAttributableToNoncontrollingInterest"
 _OTHERS_INCOME_PARTS = ("NetIncomeLossAttributableToNonredeemableNoncontrollingInterest", "NetIncomeLossAttributableToRedeemableNoncontrollingInterest")
 
@@ -324,7 +329,7 @@ def with_own_share(companyfacts, currency="USD"):
     filled = {}
     for own, sources in (
         ("NetIncomeLoss", ((_ALL_NET_INCOME, net_income), ("NetIncomeLossAvailableToCommonStockholdersBasic", lambda key: 0))),
-        ("StockholdersEquity", (("PartnersCapital", lambda key: 0), (_ALL_EQUITY, equity))),
+        ("StockholdersEquity", (("PartnersCapital", lambda key: 0), (ALL_EQUITY_TAG, equity))),
     ):
         known, more = set(by_period(own)), []
         for tag, others in sources:
@@ -339,10 +344,48 @@ def with_own_share(companyfacts, currency="USD"):
     return {**companyfacts, "facts": {**companyfacts["facts"], "us-gaap": {**group, **filled}}} if filled else companyfacts
 
 
+# What the company's own total covers and no standard tag names may be this
+# share of its assets; more is a misread figure, not an item left out.
+UNNAMED_SHARE = 0.05
+
+
+def rounding(*values) -> float:
+    """What a sum of figures may be off by because each was rounded: three of
+    the unit they are all written in."""
+    return 3 * next((unit for unit in (1e6, 1e5, 1e3) if all(v % unit == 0 for v in values)), 0)
+
+
+def _name_the_rest(result):
+    """Annual observations: what stands between liabilities and the parent's
+    equity where the filing gives it no standard tag of its own. The minority
+    share is total equity less the parent's; anything else is read from the
+    company's own total, only where that total equals its assets."""
+    at = {(r["metric"], r["end"]): r for r in result}
+    out = [r for r in result if r["metric"] not in ("_lse", "_all_equity")]
+    for end in sorted({r["end"] for r in result}):
+        found = [at.get((m, end)) for m in ("assets", "liabilities", "equity", "_lse")]
+        if not all(found) or len({r["accession"] for r in found}) > 1:
+            continue
+        assets, liabilities, equity, total = (r["value"] for r in found)
+        others, held = at.get(("noncontrolling_interest", end)), at.get(("mezzanine_equity", end))
+        rest = assets - liabilities - equity - sum(r["value"] for r in (others, held) if r)
+        slack = max(1, assets * 1e-6, rounding(assets, liabilities, equity))
+        everyone = at.get(("_all_equity", end))
+        share = everyone["value"] - equity if everyone and everyone["accession"] == found[0]["accession"] else 0
+        if not others and abs(rest) > slack and abs(rest - share) < abs(rest):
+            rest -= share
+            out.append({**everyone, "metric": "noncontrolling_interest", "value": share, "derived": f"{ALL_EQUITY_TAG} − {found[2]['tag']}"})
+        if total == assets and slack < rest <= assets * UNNAMED_SHARE:
+            out = [r for r in out if r is not held]
+            out.append({**found[3], "metric": "mezzanine_equity", "value": rest + (held["value"] if held else 0),
+                        "derived": f"{LSE_TAG} − liabilities − equity"})
+    return out
+
+
 def _derive_liabilities(result):
     """Annual observations: add liabilities = L&SE - equity where none is tagged."""
     totals = {r["end"]: r for r in result if r["metric"] == "_lse"}
-    result = [r for r in result if r["metric"] != "_lse"]
+    result = _name_the_rest(result)
     tagged = {r["end"] for r in result if r["metric"] == "liabilities"}
     derived = set()
     for equity in [r for r in result if r["metric"] == "equity"]:
@@ -642,7 +685,7 @@ def validate_bundle(spec, observations, rows):
     for row in rows:
         if all(k in row for k in ("assets", "liabilities", "equity")):
             delta = abs(row["assets"] - row["liabilities"] - row["equity"] - other_interests(row))
-            if delta > max(1, abs(row["assets"]) * 1e-6):
+            if delta > max(1, abs(row["assets"]) * 1e-6, rounding(row["assets"], row["liabilities"], row["equity"])):
                 errors.append("balance_sheet_mismatch:" + row["period"])
     gaps = [
         f"{row.get('period', 'unknown')}:{key}"
@@ -650,6 +693,8 @@ def validate_bundle(spec, observations, rows):
         for key in TAGS
         if key not in row
     ]
+    gaps += ["Balance sheet item without a standard tag:" + o["end"] for o in observations
+             if o["metric"] == "mezzanine_equity" and o.get("derived") and any(o["end"] == row["period"] for row in rows)]
     for row in rows:
         if row.get("capex", 0) < 0:
             gaps.append("Unsupported capital expenditure sign:" + row["period"])

@@ -24,6 +24,7 @@ const RULES: ReadonlyArray<[RegExp, string, (m: RegExpMatchArray) => Record<stri
   [/^Fewer than two fiscal years in the research range$/, 'fewYearsRange', () => ({})],
   [/^Quarterly data starts after the research start: (.*)$/, 'quarterStart', m => ({ date: m[1] })],
   [/^Unsupported capital expenditure sign:(.*)$/, 'capexSign', m => ({ period: m[1] })],
+  [/^Balance sheet item without a standard tag:(.*)$/, 'balanceItem', m => ({ period: m[1] })],
   [/^workbook_formula_errors$/, 'formulaErrors', () => ({})],
   [/^file_changed:(.*)$/, 'fileChanged', m => ({ name: m[1] })],
   [/^scope_mismatch/, 'scopeMismatch', () => ({})],

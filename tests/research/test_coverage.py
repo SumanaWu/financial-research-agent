@@ -130,3 +130,43 @@ def test_a_utility_s_revenue_and_redeemable_interests_are_read() -> None:
     rows = calculate(observations)
     assert rows[-1]["revenue"] == 400 and rows[-1]["mezzanine_equity"] == 20
     assert not any(e.startswith("balance_sheet_mismatch") for e in validate_bundle(spec, observations, rows)["errors"])
+
+
+def _balance(**values):
+    """validate_bundle and the observations of one 10-K's balance sheet."""
+    from src.company_research.core import ResearchRequest, calculate, cutoff, select_facts, validate_bundle
+
+    def unit(value):
+        return {"units": {"USD": [{"end": "2024-12-31", "val": value, "accn": "0000000001-25-000001", "fy": 2024, "fp": "FY", "form": "10-K", "filed": "2025-02-14"}]}}
+
+    facts = {"facts": {"us-gaap": {tag: unit(value) for tag, value in values.items()}}}
+    filings = [{"accessionNumber": "0000000001-25-000001", "form": "10-K", "acceptanceDateTime": "2025-02-14T16:00:00.000Z", "reportDate": "2024-12-31"}]
+    spec = ResearchRequest(cik="1", as_of="2025-06-30")
+    observations = select_facts(facts, filings, cutoff(spec))
+    out = validate_bundle(spec, observations, calculate(observations))
+    return out, {o["metric"]: o for o in observations}, [e for e in out["errors"] if e.startswith("balance")]
+
+
+def test_figures_rounded_one_by_one_need_not_add_up_to_the_last_unit() -> None:
+    m = 1e6
+    assert not _balance(Assets=137_175 * m, Liabilities=109_783 * m, StockholdersEquity=27_307 * m, MinorityInterest=86 * m, LiabilitiesAndStockholdersEquity=137_175 * m)[2]
+    # Four units off is no rounding, and without the company's own total nothing explains it.
+    assert _balance(Assets=137_175 * m, Liabilities=109_783 * m, StockholdersEquity=27_307 * m, MinorityInterest=81 * m)[2]
+
+
+def test_an_item_between_liabilities_and_equity_without_a_tag_is_a_gap_not_a_failure() -> None:
+    m = 1e6
+    out, found, errors = _balance(Assets=18_400 * m, Liabilities=10_300 * m, StockholdersEquity=8_085.7 * m, LiabilitiesAndStockholdersEquity=18_400 * m)
+    assert not errors and round(found["mezzanine_equity"]["value"] / m, 1) == 14.3 and found["mezzanine_equity"]["derived"]
+    assert "Balance sheet item without a standard tag:2024-12-31" in out["gaps"]
+    # The minority share is total equity less the parent's when only the total is tagged.
+    _, found, errors = _balance(Assets=1_000 * m, Liabilities=700 * m, StockholdersEquity=180 * m, LiabilitiesAndStockholdersEquity=1_000 * m,
+                                StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest=300 * m)
+    assert not errors and found["noncontrolling_interest"]["value"] == 120 * m and "mezzanine_equity" not in found
+
+
+def test_a_large_or_negative_remainder_still_stops_the_report() -> None:
+    m = 1e6
+    assert _balance(Assets=1_000 * m, Liabilities=500 * m, StockholdersEquity=300 * m, LiabilitiesAndStockholdersEquity=1_000 * m)[2]
+    assert _balance(Assets=1_000 * m, Liabilities=720 * m, StockholdersEquity=300 * m, LiabilitiesAndStockholdersEquity=1_000 * m)[2]
+    assert _balance(Assets=1_000 * m, Liabilities=700 * m, StockholdersEquity=280 * m, LiabilitiesAndStockholdersEquity=990 * m)[2]

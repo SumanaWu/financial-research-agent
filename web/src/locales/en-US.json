@@ -176,6 +176,7 @@
       "noValuation": "No valuation: historical prices can't be verified as of the cutoff.",
       "fewYears": "Fewer than three fiscal years available.",
       "capexSign": "Capital expenditure for {{period}} has an unexpected sign and was not used.",
+      "balanceItem": "The balance sheet for {{period}} holds an item between liabilities and equity that the filing gives no standard tag; its amount is worked out from the company's own total.",
       "formulaErrors": "The workbook has formula errors.",
       "fileChanged": "{{name}} changed after delivery.",
       "scopeMismatch": "The research cutoff differs from the submitted one.",

@@ -66,7 +66,7 @@ INPUT_NAMES = {
     "other_short_borrowings": "其他短期借款",
     "short_investments": "短期投资",
     "noncontrolling_interest": "少数股东权益",
-    "mezzanine_equity": "可赎回权益",
+    "mezzanine_equity": "可赎回及其他权益",
 }
 RATIOS = {"net_margin", "revenue_growth", "debt_ratio", "cash_conversion", "gross_margin", "operating_margin", "roe", "payout_of_fcf", "sbc_ratio",
           "efficiency_ratio", "loan_to_deposit", "provision_ratio", "roa", "loss_ratio"}
@@ -139,6 +139,7 @@ GAP_RULES = [
     (r"^Fewer than two fiscal years in the research range$", lambda m: "研究区间内不足两个财年，无法计算年度增长率。"),
     (r"^Quarterly data starts after the research start: (.*)$", lambda m: f"季度数据从 {m[1]} 才开始，晚于所选的研究开始日期。"),
     (r"^Unsupported capital expenditure sign:(.*)$", lambda m: f"{m[1]} 的资本开支符号异常，未使用。"),
+    (r"^Balance sheet item without a standard tag:(.*)$", lambda m: f"{m[1]} 的资产负债表里，有一项列在负债和股东权益之间，申报没有用标准标签标注；金额由公司自己的合计倒推。"),
 ]
 
 

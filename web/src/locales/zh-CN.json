@@ -176,6 +176,7 @@
       "noValuation": "未提供估值：历史股价数据无法按截止日核实。",
       "fewYears": "年度数据不足三年。",
       "capexSign": "{{period}} 的资本开支符号异常，未使用。",
+      "balanceItem": "{{period}} 的资产负债表里，有一项列在负债和股东权益之间，申报没有用标准标签标注；金额由公司自己的合计倒推。",
       "formulaErrors": "Excel 里有公式错误。",
       "fileChanged": "文件 {{name}} 交付后被改动过。",
       "scopeMismatch": "研究文件的截止时间与提交的不一致。",
