@@ -193,13 +193,3 @@ async def test_a_source_reads_only_its_own_hosts_and_rests_after_failing(monkeyp
     with pytest.raises(SourceError, match="not asked again"):
         await down.get("https://ok.com/x")
     assert len(asked) == tried
-
-
-def test_a_company_without_minority_owners_may_tag_only_the_total():
-    def tagged(rows):
-        return {"units": {"USD": [{"end": e, "val": v} for e, v in rows]}}
-
-    facts = {"facts": {"us-gaap": {"NetIncomeLoss": tagged([("2022-12-31", 5)]), "ProfitLoss": tagged([("2022-12-31", 6), ("2024-12-31", 9), ("2025-12-31", 10)]), "MinorityInterest": tagged([("2024-12-31", 2)])}}}
-    filled = sec._own_share(facts)["facts"]["us-gaap"]["NetIncomeLoss"]["units"]["USD"]
-    # Not the year with a minority interest, and never over a figure of its own.
-    assert [(r["end"], r["val"]) for r in filled] == [("2022-12-31", 5), ("2025-12-31", 10)]

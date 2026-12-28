@@ -99,6 +99,29 @@ def test_a_total_below_the_contracts_counts_when_the_quarterly_reports_use_it_to
     assert revenue([total, quarter], known=later) == [60]
 
 
+def test_own_net_income_and_equity_are_read_from_the_total():
+    end = datetime(2024, 12, 31, tzinfo=UTC)
+
+    def own(**tags):
+        year = {"end": "2023-12-31", "accn": "k"}
+        facts = {"facts": {"us-gaap": {tag: {"units": {"USD": [{**year, "val": value, **({} if "Equity" in tag or tag in ("MinorityInterest", "PartnersCapital") else {"start": "2023-01-01"})}]}} for tag, value in tags.items()}}}
+        return {r["metric"]: (r["value"], r["tag"]) for r in select_facts(facts, [filing("k", "2024-02-01T12:00:00Z")], end) if r["metric"] in ("net_income", "equity")}
+
+    total, others = "ProfitLoss", "NetIncomeLossAttributableToNoncontrollingInterest"
+    equity = "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"
+    # Nobody else owns a part.
+    assert own(**{total: 9, equity: 50}) == {"net_income": (9, total), "equity": (50, equity)}
+    # Others do, and the filing says how much.
+    assert own(**{total: 9, others: 2, equity: 50, "MinorityInterest": 5}) == {"net_income": (7, total), "equity": (45, equity)}
+    parts = {"NetIncomeLossAttributableToNonredeemableNoncontrollingInterest": 2, "NetIncomeLossAttributableToRedeemableNoncontrollingInterest": 1}
+    assert own(**{total: 9, **parts})["net_income"] == (6, total)
+    # Others do, and the filing does not say what they earned.
+    assert "net_income" not in own(**{total: 9, "MinorityInterest": 5})
+    # What the company tags itself is never replaced.
+    assert own(**{total: 9, others: 2, "NetIncomeLoss": 8, "StockholdersEquity": 44, equity: 50}) == {"net_income": (8, "NetIncomeLoss"), "equity": (44, "StockholdersEquity")}
+    assert own(PartnersCapital=30, **{equity: 50})["equity"] == (30, "PartnersCapital")
+
+
 def test_annual_instant_rejects_quarterly_period():
     facts = {
         "facts": {

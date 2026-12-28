@@ -113,33 +113,9 @@ def _count(value: Any, most: int, what: str) -> int:
 # --- statements ---------------------------------------------------------------
 
 
-#: What a company tags when nobody else owns a part of its subsidiaries: the
-#: same figure as the one for its own shareholders.
-_WHOLLY_OWNED = {"NetIncomeLoss": "ProfitLoss", "StockholdersEquity": "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"}
-
-
-def _own_share(facts: dict[str, Any]) -> dict[str, Any]:
-    """The facts, with the shareholders' figure taken from the total for the
-    periods where only the total is tagged and there is no minority interest."""
-    gaap = (facts.get("facts") or {}).get("us-gaap") or {}
-
-    def rows(tag: str) -> list[dict[str, Any]]:
-        return ((gaap.get(tag) or {}).get("units") or {}).get("USD") or []
-
-    minority = {r["end"] for r in rows("MinorityInterest") if r.get("val")}
-    more = {}
-    for own, total in _WHOLLY_OWNED.items():
-        last = max((r["end"] for r in rows(own)), default="")
-        later = [r for r in rows(total) if r["end"] > last and r["end"] not in minority]
-        if later:
-            more[own] = {"units": {"USD": [*rows(own), *later]}}
-    return {**facts, "facts": {**facts["facts"], "us-gaap": {**gaap, **more}}} if more else facts
-
-
 def _statement_rows(facts: dict[str, Any], filings: list[dict[str, Any]], period: str, count: int) -> tuple[list[dict[str, Any]], str]:
     """The last ``count`` periods, oldest first, and the reporting currency."""
     now = datetime.now(UTC)
-    facts = _own_share(facts)
     profile = core.facts_profile(facts)
     years = _fiscal_years(facts, filings)
     if period == "quarter":

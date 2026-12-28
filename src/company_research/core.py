@@ -284,6 +284,61 @@ def _contracts_only(companyfacts, taxonomy, currency, eligible):
     return found
 
 
+_ALL_NET_INCOME = "ProfitLoss"
+_ALL_EQUITY = "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"
+_OTHERS_INCOME = "NetIncomeLossAttributableToNoncontrollingInterest"
+_OTHERS_INCOME_PARTS = ("NetIncomeLossAttributableToNonredeemableNoncontrollingInterest", "NetIncomeLossAttributableToRedeemableNoncontrollingInterest")
+
+
+def with_own_share(companyfacts, currency="USD"):
+    """The facts, with the net income and equity of the company's own
+    shareholders filled in where a filing tags only the total. The share of
+    minority owners is taken off; where there are such owners and the filing
+    does not say what they earned, the figure stays missing. A filled fact
+    names the tag it was read from."""
+    group = (companyfacts.get("facts") or {}).get("us-gaap") or {}
+
+    def rows(tag):
+        return ((group.get(tag) or {}).get("units") or {}).get(currency) or []
+
+    def by_period(tag):
+        return {(f.get("accn"), f.get("start"), f.get("end")): f["val"] for f in rows(tag) if isinstance(f.get("val"), (int, float))}
+
+    others_equity = by_period(NCI_TAG)
+    others_income, parts = by_period(_OTHERS_INCOME), [by_period(tag) for tag in _OTHERS_INCOME_PARTS]
+
+    # Filings that show minority owners anywhere: there, no share for a period
+    # means it was not said, not that there was none.
+    shared = {key[0] for found in (others_equity, others_income, *parts) for key, value in found.items() if value}
+
+    def net_income(key):
+        if key in others_income:
+            return others_income[key]
+        if all(key in part for part in parts):
+            return sum(part[key] for part in parts)
+        return None if key[0] in shared else 0
+
+    def equity(key):
+        return others_equity.get(key, None if key[0] in shared else 0)
+
+    filled = {}
+    for own, sources in (
+        ("NetIncomeLoss", ((_ALL_NET_INCOME, net_income), ("NetIncomeLossAvailableToCommonStockholdersBasic", lambda key: 0))),
+        ("StockholdersEquity", (("PartnersCapital", lambda key: 0), (_ALL_EQUITY, equity))),
+    ):
+        known, more = set(by_period(own)), []
+        for tag, others in sources:
+            for fact in rows(tag):
+                key = (fact.get("accn"), fact.get("start"), fact.get("end"))
+                share = others(key) if isinstance(fact.get("val"), (int, float)) and key not in known else None
+                if share is not None:
+                    known.add(key)
+                    more.append({**fact, "val": fact["val"] - share, "tag": tag, **({"derived": f"{tag} − minority owners' share"} if share else {})})
+        if more:
+            filled[own] = {"units": {currency: [*rows(own), *more]}}
+    return {**companyfacts, "facts": {**companyfacts["facts"], "us-gaap": {**group, **filled}}} if filled else companyfacts
+
+
 def _derive_liabilities(result):
     """Annual observations: add liabilities = L&SE - equity where none is tagged."""
     totals = {r["end"]: r for r in result if r["metric"] == "_lse"}
@@ -316,6 +371,7 @@ def select_facts(companyfacts, filings, end, *, annual=True, profile=None):
     company's taxonomy and reporting currency (``facts_profile``)."""
     profile = profile or facts_profile(companyfacts)
     taxonomy, currency = profile["taxonomy"], profile["currency"]
+    companyfacts = with_own_share(companyfacts, currency)
     forty_f = any((f.get("form") or "").startswith("40-F") for f in filings)
     forms = ANNUAL_FORMS + QUARTERLY_FORMS + (("6-K", "6-K/A") if forty_f and annual else ())
     eligible = {}
@@ -383,10 +439,11 @@ def select_facts(companyfacts, filings, end, *, annual=True, profile=None):
                             "unit": currency,
                             "start": fact.get("start"),
                             "end": fact["end"],
-                            "tag": tag,
+                            "tag": fact.get("tag", tag),
                             "accession": fact["accn"],
                             "published_at": filing["acceptanceDateTime"],
-                            "source_id": fact["accn"] + ":" + tag + ":" + fact["end"],
+                            "source_id": fact["accn"] + ":" + fact.get("tag", tag) + ":" + fact["end"],
+                            **({"derived": fact["derived"]} if fact.get("derived") else {}),
                         },
                     )
         result.extend(item[1] for item in candidates.values())
@@ -998,6 +1055,7 @@ def _days(start, end):
 def _fact_versions(companyfacts, eligible, end):
     """(metric, start, end) -> list of fact versions from eligible filings, oldest first."""
     versions = {}
+    companyfacts = with_own_share(companyfacts)
     contracts_only = _contracts_only(companyfacts, "us-gaap", "USD", eligible)
     for metric, tags in _SELECT_TAGS.items():
         for rank, tag in enumerate(tags):
@@ -1024,12 +1082,12 @@ def _fact_versions(companyfacts, eligible, end):
                 versions.setdefault(key, []).append(
                     {
                         "value": value,
-                        "tag": tag,
+                        "tag": fact.get("tag", tag),
                         "rank": rank,
                         "accession": fact["accn"],
                         "form": filing["form"],
                         "published_at": filing["acceptanceDateTime"],
-                        "source_id": fact["accn"] + ":" + tag + ":" + fact["end"],
+                        "source_id": fact["accn"] + ":" + fact.get("tag", tag) + ":" + fact["end"],
                     }
                 )
     for key in [k for k in versions if k[0] == "_lse"]:
