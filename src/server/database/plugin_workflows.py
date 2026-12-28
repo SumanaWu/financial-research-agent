@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from psycopg.rows import dict_row
+from psycopg.rows import dict_row, tuple_row
 
 from src.server.database.pool import get_db_connection
 
@@ -16,7 +16,7 @@ MAX_PLUGIN_WORKFLOWS_PER_USER = 40
 async def enabled_plugin_scripts(user_id: str, *, conn=None) -> dict[str, str]:
     """name → script of every workflow the user's switched-on plugins bring."""
     async with get_db_connection(conn) as db:
-        async with db.cursor() as cur:
+        async with db.cursor(row_factory=tuple_row) as cur:
             await cur.execute(
                 "SELECT w.name, w.script FROM plugin_workflows w JOIN user_plugins p "
                 "ON p.user_id = w.user_id AND p.user_plugin_id = w.plugin_id "
@@ -48,7 +48,7 @@ async def replace_plugin_workflows(
     A name another plugin holds is left to it and is not in the first set.
     """
     async with get_db_connection(conn) as db:
-        async with db.transaction(), db.cursor() as cur:
+        async with db.transaction(), db.cursor(row_factory=tuple_row) as cur:
             await cur.execute(
                 "DELETE FROM plugin_workflows WHERE user_id = %s AND plugin_id = %s RETURNING name", (user_id, plugin_id)
             )
