@@ -60,10 +60,12 @@ const needs = debate ? debate.needs : []
 if (!views.length) {
   return { status: 'partial', summary: `${symbol}：没有得到裁定（${(debate || single || {}).reason || '没有站得住的论点'}）`, points, gaps: [...brief.gaps, ...team.gaps], needs }
 }
-// Two that disagree are shown as two. Nobody votes and nothing picks one.
-const split = views.length > 1 && views[0].decision !== views[1].decision
+// Two are written up as two, agreeing or not. Nobody votes and nothing picks
+// one when they differ.
+const both = views.length > 1
+const split = both && views[0].decision !== views[1].decision
 const ruling = split ? null : views[views.length - 1]
-const decided = split ? `两种判断不一致（${views.map((v) => `${v.by}：${v.decision}`).join('；')}）` : ruling.decision
+const decided = both ? `${split ? '两种判断不一致' : '两种判断一致'}（${views.map((v) => `${v.by}：${v.decision}`).join('；')}）` : ruling.decision
 const lost = mode === 'both' && views.length === 1 ? [`${views[0].by === '独立判断' ? '正反讨论' : '独立判断'}没有得到结论，只有${views[0].by}的结果`] : []
 
 // The conclusion a reader acts on is written from the ruling and checked like
@@ -76,14 +78,14 @@ const end = await plan.run({
   steps: [
     ...steps,
     {
-      id: FINAL, by: 'equity-analyst', title: '结论', deliverable: 'claims', gate: 'verified', max: 12, needs: steps.map((s) => s.id),
+      id: FINAL, by: 'equity-analyst', title: '结论', deliverable: 'claims', gate: 'verified', max: both ? 16 : 12, needs: steps.map((s) => s.id),
       inputs: [...views.map((v) => `${v.by}的裁定：${JSON.stringify(v)}`), ...(argued ? [`双方论点：\n${argued}`] : [])],
-      goal: split
-        ? `${context}\n\n同一份资料，两种做法得出了不同的结论：${decided}。写给投资者看，不改变也不评判哪一个对：先用一句话说明两者不一致；再分别用一到三条写出各自最重要的依据；然后写分歧在哪一点上；最后写什么情况会证明哪一方对。每句都要引用协作板编号，观点写明是谁的判断。`
-        : `${context}\n\n把下面已经作出的裁定写成给投资者看的结论，不改变裁定：先用一句话说做什么（${decided}），${views.length > 1 ? '并说明两种做法得出同一结论，' : ''}再写两到四条最重要的依据，然后是最强的反对意见、什么情况说明判断错了、以及和持有 SPY 相比的看法。每句都要引用协作板编号，观点写明是判断。`,
-      acceptance: [split ? '第一句就说明两种判断不一致' : '第一句就是结论', split ? '两边的依据各自成句，不偏向一方' : '最强的反对意见单独成句，不弱化', '没有依据的推测不写'],
+      goal: both
+        ? `${context}\n\n同一份资料，用两种做法各自作了判断：${decided}。写给投资者看，不改变也不评判任何一方：先用一句话写出两边各自的结论、是否一致；然后先写独立判断，再写正反讨论，各写一到三条最重要的依据和一条最强的反对意见，每句开头写明是哪一边的；最后写${split ? '分歧在哪一点上、什么情况会证明哪一方对' : '两边的理由有什么不同、什么情况说明判断错了'}。每句都要引用协作板编号，观点写明是判断。`
+        : `${context}\n\n把下面已经作出的裁定写成给投资者看的结论，不改变裁定：先用一句话说做什么（${decided}），再写两到四条最重要的依据，然后是最强的反对意见、什么情况说明判断错了、以及和持有 SPY 相比的看法。每句都要引用协作板编号，观点写明是判断。`,
+      acceptance: [both ? '第一句写出两边各自的结论' : '第一句就是结论', both ? '两边的依据和反对意见各自成句，不合并，不偏向一方' : '最强的反对意见单独成句，不弱化', '没有依据的推测不写'],
     },
-    { id: 'file', by: 'action:render_claims', needs: [FINAL], goal: `${symbol} 投资讨论：${split ? '两种判断不一致' : decided}` },
+    { id: 'file', by: 'action:render_claims', needs: [FINAL], goal: `${symbol} 投资讨论：${split ? '两种判断不一致' : ruling.decision}` },
   ],
   output: 'file',
 }, args, { results })
@@ -98,7 +100,7 @@ return {
   status: end.status,
   symbol, mode, decision: split ? null : ruling.decision,
   ...(split ? {} : { reason: ruling.reason, objection: ruling.strongest_objection, wrong_if: ruling.wrong_if || [] }),
-  ...(views.length > 1 ? { views: views.map((v) => ({ by: v.by, decision: v.decision, reason: v.reason, objection: v.strongest_objection, wrong_if: v.wrong_if || [] })) } : {}),
+  ...(both ? { views: views.map((v) => ({ by: v.by, decision: v.decision, reason: v.reason, objection: v.strongest_objection, wrong_if: v.wrong_if || [] })) } : {}),
   review_on: brief.review_on,
   answer: end.summary || null,
   ...(room === null ? {} : { account_room_usd: room }),

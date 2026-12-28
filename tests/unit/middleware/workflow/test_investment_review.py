@@ -90,6 +90,9 @@ async def test_side_by_side_neither_way_of_judging_outvotes_the_other(monkeypatc
     # Judged from the same evidence, without hearing the argument.
     judge = next(c for c in calls if c["description"] == "独立判断")
     assert "[b3]" in judge["prompt"] and "对方" not in judge["prompt"]
+    # Both are asked for in the report, each under its own name, agreeing or not.
+    writer = next(c for c in calls if c["description"] == "结论")
+    assert f"独立判断：{alone}；正反讨论：不买" in writer["prompt"] and "不合并" in writer["prompt"]
     if decision is None:
         assert "reason" not in result and "两种判断不一致" in result["file"]
 
