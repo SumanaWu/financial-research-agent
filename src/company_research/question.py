@@ -126,7 +126,8 @@ def numbered(root: Path, claims: list) -> tuple[list[str], list[str], list[str]]
                 continue
             numbers.setdefault(ref, len(numbers) + 1)
             marks.append(f"[{numbers[ref]}]")
-        lines.append(str(claim["text"]).strip() + "".join(marks))
+        # The writer's own reading is told from what the filings say.
+        lines.append(("【分析】" if claim.get("view") is True else "") + str(claim["text"]).strip() + "".join(marks))
     listing = []
     for ref, n in numbers.items():
         _, group, url, detail, _excerpt, _ = sources.describe(ref)

@@ -4,7 +4,7 @@ export const meta = { name: 'research-question', description: 'Answer a follow-u
 // shared library's (workflows/_lib/gate.js, the global `gate`).
 const { roleOf, attempt } = gate
 const ANSWER = gate.claimsSchema(8)
-const CITE = 'Write in Simplified Chinese for an investor: plain sentences, amounts in 亿 of the reporting currency the brief names (亿美元 for USD) or %, never an ID, file name or JSON field name inside the text (IDs go only in sources). Cite only IDs in the material above. You may also write a short ID in braces inside the sentence, such as {fact:revenue:FY2025Q3}, and the program puts in the exact figure and its source. You have no tools and cannot open files: everything you may use is in this message. Every number must come from a cited source. Use only the research folder: no web, no new data, no figures after the research cutoff. What the material cannot answer goes in open_questions, and what evidence would settle it in needs; do not guess and do not write an uncited claim.'
+const CITE = 'Write in Simplified Chinese for an investor: plain sentences, amounts in 亿 of the reporting currency the brief names (亿美元 for USD) or %, never an ID, file name or JSON field name inside the text (IDs go only in sources). Cite only IDs in the material above. You may also write a short ID in braces inside the sentence, such as {fact:revenue:FY2025Q3}, and the program puts in the exact figure and its source. You have no tools and cannot open files: everything you may use is in this message. Every number must come from a cited source. Use only the research folder: no web, no new data, no figures after the research cutoff. ' + gate.VIEW + ' What the material cannot answer goes in open_questions, and what evidence would settle it in needs; do not guess and do not write an uncited claim.'
 
 const question = String((typeof args !== 'undefined' && args && args.question) || '').trim()
 if (!question) throw new Error('research-question 需要参数 question（要追问的问题）')
@@ -15,8 +15,8 @@ const brief = (await research('answer_brief', { qid })).text
 const task = `${brief}\n${gate.taskNote({
   goal: `回答追问「${question}」`,
   inputs: '上面的研究简报和相关申报段落（研究文件夹 research/）',
-  deliverable: '{"status", "claims": [{"text", "sources"}], "open_questions", "needs"}，2–6 句',
-  acceptance: '直接回答问题；每个数字和判断都有引用',
+  deliverable: '{"status", "claims": [{"text", "sources", "view"?}], "open_questions", "needs"}，2–6 句',
+  acceptance: '直接回答问题；每个数字和判断都有引用；问“为什么”“怎么看”时，给出分析句，不只列数字',
 })}\n${CITE}\nReturn {"status": "done", "claims": [{"text": "...", "sources": ["..."]}], "open_questions": [], "needs": []}.`
 
 phase('Write answer')

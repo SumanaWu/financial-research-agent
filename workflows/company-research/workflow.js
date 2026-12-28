@@ -63,7 +63,9 @@ const KIND_ASKS = {
 KIND_ASKS.lender = KIND_ASKS.bank
 KIND_ASKS.broker = { ...KIND_ASKS.bank, trends: KIND_ASKS.bank.trends.replace('the provision for credit losses, deposits and loans, ', '') }
 
-const CITE = 'Write in Simplified Chinese for an investor: plain sentences, amounts in 亿 of the reporting currency the shared brief names (亿美元 for USD) or %, never an ID, file name or JSON field name inside the text (IDs go only in sources). Use a separate string per ID, never concatenate IDs. Cite only IDs that appear in this message: table IDs (short IDs such as fact:revenue:FY2024 or fact:revenue:FY2025Q3 are fine), paragraph IDs and accession numbers. You may also write a short ID in braces inside the sentence, such as {fact:revenue:FY2025Q3}, and the program puts in the exact figure and its source. You have no tools and cannot open files: everything you may use is in this message. Every number in a sentence must come from a cited source. Do not explain causes the evidence does not state. If the evidence cannot support part of the task, say so in open_questions or needs instead of guessing.'
+const VIEW_ASK = ' Then add 2-3 claims marked "view": true that interpret those facts for an investor instead of repeating them.'
+const READ = new Set(['business', 'trends', 'risks', 'valuation', 'peers'])
+const CITE = 'Write in Simplified Chinese for an investor: plain sentences, amounts in 亿 of the reporting currency the shared brief names (亿美元 for USD) or %, never an ID, file name or JSON field name inside the text (IDs go only in sources). Use a separate string per ID, never concatenate IDs. Cite only IDs that appear in this message: table IDs (short IDs such as fact:revenue:FY2024 or fact:revenue:FY2025Q3 are fine), paragraph IDs and accession numbers. You may also write a short ID in braces inside the sentence, such as {fact:revenue:FY2025Q3}, and the program puts in the exact figure and its source. You have no tools and cannot open files: everything you may use is in this message. Every number in a sentence must come from a cited source. ' + gate.VIEW + ' If the evidence cannot support part of the task, say so in open_questions or needs instead of guessing.'
 
 // The task note every dispatch carries.
 const envelope = (goal, deliverable, acceptance) => gate.taskNote({ goal, inputs: '上面的共用简报和本段证据', deliverable, acceptance })
@@ -99,7 +101,7 @@ const reviewing = Boolean(prepared.base_thread_id)
 const baseJudgments = prepared.base_judgments || []
 const sections = (prepared.sections || ['business', 'trends', 'risks']).filter((s) => TASKS[s])
 const industry = prepared.industry || 'general'
-const askOf = (section) => ((KIND_ASKS[industry] || {})[section]) || TASKS[section].ask
+const askOf = (section) => (((KIND_ASKS[industry] || {})[section]) || TASKS[section].ask) + (READ.has(section) ? VIEW_ASK : '')
 // What the user adds while the research runs, read here and before the editor.
 // It directs attention inside the evidence and the format; it moves neither
 // the cutoff nor the checks. Fixed before the parts are written, so a part's
@@ -125,7 +127,7 @@ for (const section of sections) {
   const task = TASKS[section]
   units.push({
     key: section, kind: 'claims', field: 'text', label: task.label, agentType: task.agentType || 'sec-analyst', brief,
-    write: () => `${common}\n${brief}\n${envelope(askOf(section), '{"status", "claims": [{"text", "sources"}], "open_questions", "needs"}', '覆盖本段证据开头列出的每一项；每个数字和判断都有引用')}${added}\n${CITE}\nReturn {"status": "done", "claims": [{"text": "...", "sources": ["..."]}], "open_questions": [], "needs": []}.`,
+    write: () => `${common}\n${brief}\n${envelope(askOf(section), '{"status", "claims": [{"text", "sources", "view"?}], "open_questions", "needs"}', '覆盖本段证据开头列出的每一项；每个数字和判断都有引用；分析句说出表格里看不到的东西，不复述数字')}${added}\n${CITE}\nReturn {"status": "done", "claims": [{"text": "...", "sources": ["..."]}], "open_questions": [], "needs": []}.`,
   })
 }
 if (!reviewing || baseJudgments.length === 0) {
@@ -169,7 +171,7 @@ const itemsOf = (unit, result) => (result && Array.isArray(result[unit.kind])) ?
 // finish, so a resumed run (args.resume) skips what an earlier run completed.
 // The stamp ties a stage to this preparation; a stage from other briefs is ignored.
 const resuming = prepared.repair || Boolean(typeof args !== 'undefined' && args && args.resume)
-const stamp = JSON.stringify([6, prepared.fingerprint, prepared.as_of || null, sections, baseJudgments, prepared.briefs || null])
+const stamp = JSON.stringify([7, prepared.fingerprint, prepared.as_of || null, sections, baseJudgments, prepared.briefs || null])
 const stageOf = async (key) => {
   if (!resuming) return null
   const got = await research('stage', { key }).catch(() => null)
@@ -237,6 +239,7 @@ const fetchSupplement = async (unit) => {
   return extra && extra.paragraphs ? extra : null
 }
 const FIELDS = {
+  claims: '"text", "sources", "view"?',
   judgments: '"statement", "sources"',
   reviews: '"base_id", "verdict", "reason", "proposed_statement", "sources"',
 }
@@ -366,7 +369,7 @@ const editorRun = async () => {
   const late = editorStage ? '' : await listen()
   const edited = editorStage ? editorStage.edited : rowsOf.size ? await timed('editor', () => ask(
     `${common}\n${envelope(
-      'Read the whole research below as its editor. (1) List sentences that repeat another (keep the better-sourced one) and sentences that contradict another (keep the one the evidence supports better) in drop with kind "duplicate" or "conflict", by their ref such as "trends:3". (2) List core judgments (J1...) or reviews (by base_id) that the analysis does not support or contradicts, in judgment_conflicts. When a narrow correction is possible, include replacement with the corrected statement and sources (for reviews: verdict, reason, proposed_statement, sources). Do not invent evidence. (3) Write a 3-5 sentence executive summary that only restates what the analysis and judgments already say. For each sentence give basis: the refs of the claims or judgments it restates (such as "trends:3" or "J2", never one you drop); cite only the source IDs those claims cite, and write every number exactly as they write it. A sentence that keeps to this is accepted by the program without another check.' + (prepared.focus ? ` (4) In focus, answer the research focus "${prepared.focus}" in one or two cited sentences, from the analysis only, each with its basis.` : ''),
+      'Read the whole research below as its editor. (1) List sentences that repeat another (keep the better-sourced one) and sentences that contradict another (keep the one the evidence supports better) in drop with kind "duplicate" or "conflict", by their ref such as "trends:3". (2) List core judgments (J1...) or reviews (by base_id) that the analysis does not support or contradicts, in judgment_conflicts. When a narrow correction is possible, include replacement with the corrected statement and sources (for reviews: verdict, reason, proposed_statement, sources). Do not invent evidence. (3) Write a 3-5 sentence executive summary that only restates what the analysis and judgments already say: lead with what matters most to an investor, and carry the most important readings (claims marked "view": true) as well as the facts. For each sentence give basis: the refs of the claims or judgments it restates (such as "trends:3" or "J2", never one you drop); cite only the source IDs those claims cite, and write every number exactly as they write it. A sentence that keeps to this is accepted by the program without another check.' + (prepared.focus ? ` (4) In focus, answer the research focus "${prepared.focus}" in one or two cited sentences, from the analysis only, each with its basis.` : ''),
       '{"summary": [{"text", "sources", "basis"}], "focus": [{"text", "sources", "basis"}], "drop": [{"ref", "kind", "reason"}], "judgment_conflicts": [{"id", "reason"}]}',
       '摘要不引入新事实；删除建议必须说明理由',
     )}${added}${late}\n## 全文（已通过核对的句子）\n${listing}\n${CITE}`,
@@ -388,7 +391,7 @@ const editorRun = async () => {
   const conflicts = new Set((edited.judgment_conflicts || []).map(c => String(c.id || '')))
   if (editorStage) {
     // Saved only after a clean pass: its summary and focus were checked then.
-    const keep = (item) => ({ text: item.text, sources: item.sources })
+    const keep = (item) => ({ text: item.text, sources: item.sources, ...(item.view ? { view: true } : {}) })
     return { edited, rowsOf, listing, dropped, conflicts, corrected: [], editorStage, rejected: [],
       summary: (edited.summary || []).map(keep), focus: (edited.focus || []).map(keep) }
   }
@@ -505,7 +508,8 @@ const editorRun = async () => {
     const k = pending.indexOf(i)
     if (k >= 0 && !okAt(proposed.length + k)) rejected.set(i, reasonAt(proposed.length + k))
   })
-  const keep = (item) => ({ text: item.text, sources: item.sources })
+  // A sentence that restates a reading is a reading too.
+  const keep = (item) => ({ text: item.text, sources: item.sources, ...((basisOf(item) || []).some((r) => r.item.view === true) ? { view: true } : {}) })
   return {
     edited, rowsOf, listing, dropped, conflicts, corrected, editorStage,
     summary: items.slice(0, n).filter((_, i) => !rejected.has(i)).map(keep),
@@ -663,10 +667,10 @@ if (wantSummary || wantFocus || gaps.length) {
     jobs.push(async () => {
       const kept = analysis[unit.key]
       const reply = await agent(
-        `${unit.write()}${unit.supplementText || ''}\n## 已核实的句子（不要改）\n${kept.map((c, i) => `${i}. ${JSON.stringify(c)}`).join('\n')}\n## 还没有覆盖\n${JSON.stringify(unit.q.uncovered)}\nAdd only what the evidence in this message supports for the items not yet covered, as {"fixes": [{"index": null, "text", "sources"}]}. When the evidence is not there, return {"fixes": []}.`,
+        `${unit.write()}${unit.supplementText || ''}\n## 已核实的句子（不要改）\n${kept.map((c, i) => `${i}. ${JSON.stringify(c)}`).join('\n')}\n## 还没有覆盖\n${JSON.stringify(unit.q.uncovered)}\nAdd only what the evidence in this message supports for the items not yet covered, as {"fixes": [{"index": null, "text", "sources", "view"?}]}. When the evidence is not there, return {"fixes": []}.`,
         roleOf(unit.agentType, { label: `Fill in ${unit.label}`, schema: FIXES, timeout: TIMEOUT.write }),
       ).catch(() => null)
-      const adds = ((reply && reply.fixes) || []).filter((f) => f && f.index == null && typeof f.text === 'string' && f.text.trim() && validCitations(f)).map((f) => ({ text: f.text, sources: f.sources })).slice(0, 4)
+      const adds = ((reply && reply.fixes) || []).filter((f) => f && f.index == null && typeof f.text === 'string' && f.text.trim() && validCitations(f)).map((f) => ({ text: f.text, sources: f.sources, ...(f.view === true ? { view: true } : {}) })).slice(0, 4)
       if (!adds.length) { fillIn.push({ part: unit.key, added: 0 }); return }
       const program = await research('check', { unit: unit.key, analysis: { [unit.key]: [...kept, ...adds] } })
       const sec = program.sections && program.sections[unit.key]

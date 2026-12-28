@@ -758,7 +758,7 @@ def filter_analysis(analysis, allowed):
             kept[section] = []
             continue
         good = [
-            {"text": c["text"].strip(), "sources": list(dict.fromkeys(c["sources"]))}
+            {"text": c["text"].strip(), "sources": list(dict.fromkeys(c["sources"])), **({"view": True} if c.get("view") is True else {})}
             for c in claims[:100]
             if claim_is_supported(c, allowed)
         ]

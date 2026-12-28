@@ -72,7 +72,7 @@ def memo_brief(root: Path) -> dict:
         out.append(f"## {SECTION_NAMES.get(section, section)}")
         for claim in claims:
             if isinstance(claim, dict) and claim.get("text"):
-                out.append(f"- {claim['text']}  〔来源：{', '.join(claim.get('sources') or [])}〕")
+                out.append(f"- {'【分析】' if claim.get('view') is True else ''}{claim['text']}  〔来源：{', '.join(claim.get('sources') or [])}〕")
                 count += 1
         out.append("")
     judgments = (_load(root / "judgments.json") or {}).get("items") or []
@@ -186,6 +186,8 @@ def render_memo(root: Path, fmt: str) -> dict:
             else "核对员没能完成核对，本备忘录只经过程序检查，请谨慎使用。"
         ),
     ]
+    if any(c.get("view") is True for c in claims):
+        check_note.append("标有【分析】的句子是作者依据所引事实作出的推断，不是公司或申报文件的说法；核对员检查了它的依据和推理。")
     pending = (_load(root / "quality.json") or {}).get("pending")
     if pending:
         check_note.insert(0, "部分交付，待核实：" + "、".join(pending))

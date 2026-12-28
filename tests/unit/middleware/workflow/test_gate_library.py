@@ -103,6 +103,22 @@ async def test_any_script_can_deliver_through_the_gate() -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_reading_is_judged_as_reasoning_and_no_claim_changes_its_kind() -> None:
+    body = GATE.replace("{text: 'one', sources: ['a']}", "{text: 'one', sources: ['a'], view: true}")
+    host = Host([
+        gives({"results": [{"claim": 0, "ok": False, "problem": "推不出"}, {"claim": 1, "ok": False, "problem": "没有依据"}]}),
+        gives({"fixes": [{"index": 0, "text": "one, sounder", "sources": ["a"]}, {"index": 1, "text": "two", "sources": ["b", "c"], "view": True}]}),
+        gives({"results": [{"claim": 0, "ok": True}, {"claim": 1, "ok": True}]}),
+    ])
+    out = await _run(body, host)
+    assert [c.get("view") for c in out["items"]] == [True, None]  # a failed fact is not passed off as a reading
+    assert "held to another standard" in host.prompts[0] and "held to another standard" in host.prompts[2]
+    plain = Host([gives({"results": [{"claim": 0, "ok": True}, {"claim": 1, "ok": True}]})])
+    await _run(GATE, plain)
+    assert "held to another standard" not in plain.prompts[0]
+
+
+@pytest.mark.asyncio
 async def test_nothing_is_delivered_without_a_receipt() -> None:
     out = await _run(GATE, Host([gives({"results": "?"}), gives({"issues": []})]))
     assert out["items"] == [] and out["q"]["unchecked"] == ["part"]

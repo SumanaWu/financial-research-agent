@@ -15,7 +15,7 @@ const SECTIONS = [
   ['risks', '主要风险', '最可能让结论出错的 2–4 个风险'],
   ['watch', '接下来跟踪什么', '下一次申报要看的指标或事件'],
 ]
-const RULES = 'Write in Simplified Chinese for an investment committee: plain sentences, amounts in 亿 of the reporting currency the brief names (亿美元 for USD) or %, never an ID, file name or JSON field name inside the text (IDs go only in sources). Every sentence is one claim with its section key and the IDs that support it; cite only IDs in the brief above. You may also write a short ID in braces inside the sentence, such as {fact:revenue:FY2025Q3}, and the program puts in the exact figure and its source. You have no tools and cannot open files: everything you may use is in this message. Every number must come from a cited source. Use only the research folder: no web search, no new data, no figures after the research cutoff. Do not repeat sentences the brief lists as removed. Keep the whole memo to 2–3 pages (about 1,500 to 4,500 characters).'
+const RULES = 'Write in Simplified Chinese for an investment committee: plain sentences, amounts in 亿 of the reporting currency the brief names (亿美元 for USD) or %, never an ID, file name or JSON field name inside the text (IDs go only in sources). Every sentence is one claim with its section key and the IDs that support it; cite only IDs in the brief above. You may also write a short ID in braces inside the sentence, such as {fact:revenue:FY2025Q3}, and the program puts in the exact figure and its source. You have no tools and cannot open files: everything you may use is in this message. Every number must come from a cited source. ' + gate.VIEW + ' A memo argues a case: thesis, risks and watch need such readings, not only facts. Use only the research folder: no web search, no new data, no figures after the research cutoff. Do not repeat sentences the brief lists as removed. Keep the whole memo to 2–3 pages (about 1,500 to 4,500 characters).'
 
 const format = String((typeof args !== 'undefined' && args && args.format) || '')
 if (format !== 'docx' && format !== 'pdf') throw new Error('research-memo 需要参数 format：docx 或 pdf')
@@ -29,7 +29,7 @@ const outline = SECTIONS.map(([key, title, ask]) => `${key}（${title}）：${as
 const task = `${brief}\n${gate.taskNote({
   goal: `根据上面的研究写一份 2–3 页的投资备忘录。章节（section 键）：${outline}`,
   inputs: '研究简报、已交付报告的内容和核心判断（研究文件夹 research/）',
-  deliverable: '{"status", "title", "claims": [{"section", "text", "sources"}], "stance", "key_points", "uncertain", "needs"}；stance、key_points、uncertain 是给核对员的交接单：你的总体看法、最关键的论据、你自己没把握的地方；needs 是写不出来是因为缺了什么证据',
+  deliverable: '{"status", "title", "claims": [{"section", "text", "sources", "view"?}], "stance", "key_points", "uncertain", "needs"}；stance、key_points、uncertain 是给核对员的交接单：你的总体看法、最关键的论据、你自己没把握的地方；needs 是写不出来是因为缺了什么证据',
   acceptance: 'thesis、business、financials、risks 四节必须有；每个数字和判断都有引用；结论和已交付报告一致',
 })}\n${RULES}\nReturn {"status": "done", "title": "...", "claims": [{"section": "thesis", "text": "...", "sources": ["..."]}], "stance": "...", "key_points": [], "uncertain": [], "needs": []}.`
 
@@ -50,7 +50,7 @@ const unit = {
   verifier: { timeout: 240, essential: true },
   verifyAsk: 'Check the investment memo below sentence by sentence: does each cited paragraph or value really support it; do its numbers agree with the material above; does any sentence go beyond the evidence; do its conclusions agree with the delivered report and the core judgments? The program has already found the problems listed; confirm or add to them. Problems of the whole memo are a missing section, its length, or a conclusion at odds with the report.',
   verifyContext: `## 分析员的交接单\n${JSON.stringify(handoff)}`,
-  fields: '"section", "text", "sources"',
+  fields: '"section", "text", "sources", "view"?',
   // A corrected sentence stays in its section unless the fix names another.
   keep: (before, after) => ({ section: after.section || before.section }),
   check: (items) => research('check_memo', { title, claims: items }),

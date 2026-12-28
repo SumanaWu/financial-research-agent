@@ -139,7 +139,15 @@
     return { issues, confirmed, missing }
   }
 
+  // Two kinds of sentence, two standards. A fact says only what its sources say.
+  // A sentence marked "view": true is the writer's own reading of the facts it
+  // cites: free to infer and weigh, never to invent a premise. Its figures and
+  // citations go through the program like any other sentence's.
+  const VIEW = 'A claim marked "view": true is your own reading, the part a reader cannot get from the tables: what drives a result, which facts confirm or strain each other, what matters most, what would show the reading wrong. It may infer, weigh and take a side. Cite every fact it rests on, keep its figures to those sources, never put it in the mouth of the company or a filing, and do not forecast a price. In a claim without the mark, state no cause the evidence does not state.'
+  const VERIFY_VIEW = 'A claim marked "view": true is the writer\'s own reading and is held to another standard: pass it when the facts it rests on are supported and the conclusion reasonably follows, even though no source states that conclusion. Fail it when a premise is wrong or uncited, when the evidence gives a different reason or contradicts it, when it presents a guess as something the company said, when it takes a part for the whole, or when the conclusion does not follow.'
+
   const VERIFY_ASK = (label) => `Check the draft "${label}" below claim by claim: does each cited paragraph or value really support the sentence; does any sentence go beyond the evidence (causes, forecasts, comparisons without a source); does any number disagree with the evidence above; does any sentence contradict the passed sentences listed as context? The program has already found the problems listed; confirm or add to them.`
+  const marked = (rows) => rows.some(([, item]) => item && item.view === true)
 
   // Verify `rows` ([index, item] pairs). The verifier sees them numbered 0..n-1;
   // results come back keyed by the original index. A reply with no results is
@@ -149,7 +157,7 @@
   const verify = async (unit, rows, programIssues = [], round = 1, extra = {}, context = '') => {
     const send = (subset, issues, tries) => {
       const prompt = `${unit.evidence}${unit.supplementText || ''}\n${taskNote({
-        goal: unit.verifyAsk || VERIFY_ASK(unit.label),
+        goal: `${unit.verifyAsk || VERIFY_ASK(unit.label)}${marked(subset) ? ` ${VERIFY_VIEW}` : ''}`,
         deliverable: '{"results": [{"claim": <index>, "ok": true|false, "problem"}], "issues": [{"problem"}]}',
         acceptance: '每句恰好一个结论；只核事实和引用，不评价文笔；不通过的写出依据',
       })}\nThe material above is the evidence the writer had.${unit.verifyContext ? `\n${unit.verifyContext}` : ''}${context ? `\n## 已通过的句子（只作对照，不用核）\n${context}` : ''}\n## 草稿（第 ${round} 稿）\n${subset.map(([, item], k) => `${k}. ${JSON.stringify(item)}`).join('\n')}\n## 程序发现的问题\n${JSON.stringify(issues)}\nReturn {"results": [{"claim": 0, "ok": true, "problem": ""}, ...], "issues": []}: one result for every claim above, in order. "issues" holds only problems of the part as a whole (something missing). List as not ok only problems that make a sentence wrong.`
@@ -198,7 +206,12 @@
       if (at !== null && !open.has(at)) continue
       if (drop === true) { if (at !== null) dropped.add(at); continue }
       if (typeof item[field] !== 'string' || !item[field].trim() || !Array.isArray(item.sources)) continue
-      if (at !== null) items[at] = unit.keep ? { ...item, ...unit.keep(items[at], item) } : item
+      // A rewording changes no claim's kind: a fact that failed does not pass
+      // as a reading, nor a reading as a fact.
+      if (at !== null) {
+        const { view, ...rest } = item
+        items[at] = { ...rest, ...(items[at].view === true ? { view: true } : {}), ...(unit.keep ? unit.keep(items[at], item) : {}) }
+      }
       else if (!unit.mayAdd || unit.mayAdd(item, items.concat(added))) added.push(item)
     }
     // The writer's own deletions are not failures: the delivered part is still
@@ -277,7 +290,7 @@
       const listed = unit.items.map((item, i) => [i, item])
       const needs = unit.needs && unit.needs.length
         ? `\n## 你上一稿说缺少\n${JSON.stringify(unit.needs)}${extra ? '\n上面的补充证据是现有材料里能找到的相关内容。' : '\n现有材料里没有找到更多相关内容。'}` : ''
-      const prompt = `${unit.write()}${extra ? `\n${extra.text}` : ''}\n## 你的上一稿（已通过的句子不要改）\n${numbered(listed.filter(([i]) => !open.has(i)))}\n## 待修改\n${numbered(listed.filter(([i]) => open.has(i))) || '（无，只需补写缺少的内容）'}\n## 核对发现的问题（程序和核验员）\n${JSON.stringify(failures.filter((x) => x.claim != null).concat(whole))}${needs}\n${REVISE(unit.fields || '"text", "sources"')}`
+      const prompt = `${unit.write()}${extra ? `\n${extra.text}` : ''}\n## 你的上一稿（已通过的句子不要改）\n${numbered(listed.filter(([i]) => !open.has(i)))}\n## 待修改\n${numbered(listed.filter(([i]) => open.has(i))) || '（无，只需补写缺少的内容）'}\n## 核对发现的问题（程序和核验员）\n${JSON.stringify(failures.filter((x) => x.claim != null).concat(whole))}${needs}\n${REVISE(unit.fields || '"text", "sources", "view"?')}`
       const before = unit.items.slice()
       const writer = unit.writer || {}
       const revised = await ask(prompt, roleOf(writer.agentType, { label: `Revise ${unit.label}`, timeout: 240, ...writer, schema: FIXES }), (reply) => {
@@ -343,7 +356,7 @@
 
   Object.defineProperty(globalThis, 'gate', {
     value: Object.freeze({
-      HOW_TO_REPORT,
+      HOW_TO_REPORT, VIEW,
       roles: Object.freeze(roles), roleOf, attempt, ask, taskNote,
       STATUS, claimsSchema, VERDICT, FIXES, list, strings,
       validCitations, textOf, numbered, mergeFixes, receiptOf, verify, REVISE, applyFixes, freshRecord, verified,
