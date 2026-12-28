@@ -1,88 +1,141 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 520" width="1080" height="520" role="img" aria-labelledby="t d" font-family="'Helvetica Neue',Arial,'PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 732" width="1080" height="732" role="img" aria-labelledby="t d" font-family="'Helvetica Neue',Arial,'PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif">
 <title id="t">PTC：写一段代码取齐，而不是逐个调用工具</title>
-<desc id="d">上：逐个调用时每个结果都要经过模型；写代码时循环在沙箱里完成，模型只读摘要。下：同一道题三种做法的实测。</desc>
+<desc id="d">上：逐个调用时每个结果都要经过模型；写代码时循环在沙箱里完成，模型只读摘要。下：两道题里两种做法算出的指标、调用次数、输入 token、时间和费用。</desc>
 <defs><marker id="a" viewBox="0 0 10 10" refX="8.6" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 .8 9 5 0 9.2z" fill="#7C8B9A"/></marker><marker id="b" viewBox="0 0 10 10" refX="8.6" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 .8 9 5 0 9.2z" fill="#7C8B9A"/></marker></defs>
-<rect x=".7" y=".7" width="1078.6" height="518.6" rx="14" fill="#fff" stroke="#D5DCE4" stroke-width="1.4"/>
-<rect x="24" y="24" width="506" height="212" rx="12" fill="#FAFBFC" stroke="#D5DCE4" stroke-width="1.3"/>
+<rect x=".7" y=".7" width="1078.6" height="730.6" rx="14" fill="#fff" stroke="#D5DCE4" stroke-width="1.4"/>
+<rect x="24" y="24" width="506" height="226" rx="12" fill="#FAFBFC" stroke="#D5DCE4" stroke-width="1.3"/>
 <text x="40" y="49" font-size="16" font-weight="600" fill="#1E2A38" text-anchor="start">(a) 逐个调用工具</text>
-<rect x="44" y="92" width="130" height="80" rx="8" fill="#E3F2FB" stroke="#56ACDD" stroke-width="1.5"/>
-<g transform="translate(56 104)" fill="none" stroke="#2B7DAE" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="14" height="10.5" rx="3"/><path d="M10 6V2.5"/><circle cx="10" cy="2.2" r="1" fill="#2B7DAE"/><path d="M7.4 10.2v1.8M12.6 10.2v1.8"/></g>
-<text x="82" y="117.9" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">模型</text>
-<text x="56" y="138.4" font-size="13" fill="#5A6878" text-anchor="start">每次都要读</text>
-<text x="56" y="157.9" font-size="13" fill="#5A6878" text-anchor="start">完整结果</text>
-<rect x="330" y="62" width="180" height="42" rx="8" fill="#EBEFF3" stroke="#8592A0" stroke-width="1.5"/>
-<text x="420" y="86.26" font-size="14" fill="#5A6878" text-anchor="middle">公司 1 的数据</text>
-<path d="M174 112 L330 83" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)" marker-start="url(#b)"/>
-<rect x="330" y="116" width="180" height="42" rx="8" fill="#EBEFF3" stroke="#8592A0" stroke-width="1.5"/>
-<text x="420" y="140.26" font-size="14" fill="#5A6878" text-anchor="middle">公司 2 的数据</text>
-<path d="M174 132 L330 137" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)" marker-start="url(#b)"/>
-<rect x="330" y="170" width="180" height="42" rx="8" fill="#EBEFF3" stroke="#8592A0" stroke-width="1.5"/>
-<text x="420" y="194.26" font-size="14" fill="#5A6878" text-anchor="middle">……公司 8</text>
-<path d="M174 152 L330 191" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)" marker-start="url(#b)"/>
-<text x="44" y="222" font-size="13" fill="#5A6878" text-anchor="start">结果全部进入上下文，来回次数随公司数增加</text>
-<rect x="550" y="24" width="506" height="212" rx="12" fill="#FAFBFC" stroke="#D5DCE4" stroke-width="1.3"/>
+<rect x="44" y="98" width="136" height="84" rx="8" fill="#E3F2FB" stroke="#56ACDD" stroke-width="1.5"/>
+<g transform="translate(56 112)" fill="none" stroke="#2B7DAE" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="14" height="10.5" rx="3"/><path d="M10 6V2.5"/><circle cx="10" cy="2.2" r="1" fill="#2B7DAE"/><path d="M7.4 10.2v1.8M12.6 10.2v1.8"/></g>
+<text x="82" y="125.9" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">模型</text>
+<text x="56" y="146.4" font-size="13" fill="#5A6878" text-anchor="start">每个结果都要</text>
+<text x="56" y="165.9" font-size="13" fill="#5A6878" text-anchor="start">读一遍</text>
+<rect x="330" y="66" width="180" height="40" rx="8" fill="#EBEFF3" stroke="#8592A0" stroke-width="1.5"/>
+<text x="420" y="89.26" font-size="14" fill="#5A6878" text-anchor="middle">公司 1 的完整数据</text>
+<path d="M180 120 L330 86" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)" marker-start="url(#b)"/>
+<rect x="330" y="118" width="180" height="40" rx="8" fill="#EBEFF3" stroke="#8592A0" stroke-width="1.5"/>
+<text x="420" y="141.26" font-size="14" fill="#5A6878" text-anchor="middle">公司 2 的完整数据</text>
+<path d="M180 140 L330 138" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)" marker-start="url(#b)"/>
+<rect x="330" y="170" width="180" height="40" rx="8" fill="#EBEFF3" stroke="#8592A0" stroke-width="1.5"/>
+<text x="420" y="193.26" font-size="14" fill="#5A6878" text-anchor="middle">…… 公司 8</text>
+<path d="M180 160 L330 190" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)" marker-start="url(#b)"/>
+<text x="44" y="234" font-size="13" fill="#5A6878" text-anchor="start">公司越多，来回越多，上下文越长</text>
+<rect x="550" y="24" width="506" height="226" rx="12" fill="#FAFBFC" stroke="#D5DCE4" stroke-width="1.3"/>
 <text x="566" y="49" font-size="16" font-weight="600" fill="#1E2A38" text-anchor="start">(b) 写一段代码（PTC）</text>
-<rect x="570" y="92" width="130" height="80" rx="8" fill="#E3F2FB" stroke="#56ACDD" stroke-width="1.5"/>
-<g transform="translate(582 104)" fill="none" stroke="#2B7DAE" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="14" height="10.5" rx="3"/><path d="M10 6V2.5"/><circle cx="10" cy="2.2" r="1" fill="#2B7DAE"/><path d="M7.4 10.2v1.8M12.6 10.2v1.8"/></g>
-<text x="608" y="117.9" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">模型</text>
-<text x="582" y="138.4" font-size="13" fill="#5A6878" text-anchor="start">写一段代码，</text>
-<text x="582" y="157.9" font-size="13" fill="#5A6878" text-anchor="start">读一份摘要</text>
-<rect x="760" y="70" width="130" height="124" rx="8" fill="#DDE7F4" stroke="#2A5290" stroke-width="1.5"/>
-<g transform="translate(772 94.25)" fill="none" stroke="#2A5290" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5 2 10l4 5M14 5l4 5-4 5M11.5 3.5l-3 13"/></g>
-<text x="798" y="108.15" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">沙箱</text>
-<text x="772" y="128.65" font-size="13" fill="#5A6878" text-anchor="start">循环、合并、</text>
-<text x="772" y="148.15" font-size="13" fill="#5A6878" text-anchor="start">计算，原始数据</text>
-<text x="772" y="167.65" font-size="13" fill="#5A6878" text-anchor="start">留在文件里</text>
-<rect x="934" y="92" width="104" height="80" rx="8" fill="#EBEFF3" stroke="#8592A0" stroke-width="1.5"/>
-<g transform="translate(946 104)" fill="none" stroke="#5F6D7A" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="10" cy="4.6" rx="6.6" ry="2.6"/><path d="M3.4 4.6v10.8c0 1.4 3 2.6 6.6 2.6s6.6-1.2 6.6-2.6V4.6M3.4 10c0 1.4 3 2.6 6.6 2.6s6.6-1.2 6.6-2.6"/></g>
-<text x="972" y="117.9" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">数据</text>
-<text x="946" y="138.4" font-size="13" fill="#5A6878" text-anchor="start">一次可传</text>
-<text x="946" y="157.9" font-size="13" fill="#5A6878" text-anchor="start">多家</text>
-<path d="M700 114 L760 114" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)"/>
-<rect x="712" y="93" width="36" height="18" fill="#fff" fill-opacity=".92"/>
-<text x="730" y="106" font-size="14" fill="#5A6878" text-anchor="middle">代码</text>
-<path d="M760 152 L700 152" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)"/>
-<rect x="712" y="159" width="36" height="18" fill="#fff" fill-opacity=".92"/>
-<text x="730" y="172" font-size="14" fill="#5A6878" text-anchor="middle">摘要</text>
-<path d="M890 132 L934 132" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)" marker-start="url(#b)"/>
-<text x="570" y="222" font-size="13" fill="#5A6878" text-anchor="start">密钥和 SEC 身份留在服务端，不进沙箱</text>
-<text x="40" y="276" font-size="16" font-weight="600" fill="#1E2A38" text-anchor="start">同一道题的实测：8 家公司、4 个财年的比率</text>
-<text x="40" y="306" font-size="14" fill="#5A6878" text-anchor="start">模型调用（次）</text>
-<text x="226" y="342" font-size="13" font-weight="600" fill="#1E2A38" text-anchor="end">写代码，一次传多家（现在）</text>
-<path d="M236 326h98.7q4 0 4 4v14q0 4-4 4h-98.7z" fill="#2A5290"/>
-<text x="346.713" y="342" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">53</text>
-<text x="226" y="386" font-size="13" fill="#5A6878" text-anchor="end">写代码，逐家取数（改进前）</text>
-<path d="M236 370h234.4q4 0 4 4v14q0 4-4 4h-234.4z" fill="#A9BED6"/>
-<text x="482.372" y="386" font-size="15" fill="#1E2A38" text-anchor="start">123</text>
-<text x="226" y="430" font-size="13" fill="#5A6878" text-anchor="end">不写代码，逐个调工具</text>
-<path d="M236 414h246.0q4 0 4 4v14q0 4-4 4h-246.0z" fill="#A9BED6"/>
-<text x="494" y="430" font-size="15" fill="#1E2A38" text-anchor="start">129</text>
-<path d="M236 318V452" stroke="#7C8B9A" stroke-width="1"/>
-<text x="560" y="306" font-size="14" fill="#5A6878" text-anchor="start">总时间（秒）</text>
-<text x="746" y="342" font-size="13" font-weight="600" fill="#1E2A38" text-anchor="end">写代码，一次传多家（现在）</text>
-<path d="M756 326h77.1q4 0 4 4v14q0 4-4 4h-77.1z" fill="#2A5290"/>
-<text x="845.119" y="342" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">232</text>
-<text x="746" y="386" font-size="13" fill="#5A6878" text-anchor="end">写代码，逐家取数（改进前）</text>
-<path d="M756 370h246.0q4 0 4 4v14q0 4-4 4h-246.0z" fill="#A9BED6"/>
-<text x="1014" y="386" font-size="15" fill="#1E2A38" text-anchor="start">715</text>
-<text x="746" y="430" font-size="13" fill="#5A6878" text-anchor="end">不写代码，逐个调工具</text>
-<path d="M756 414h119.1q4 0 4 4v14q0 4-4 4h-119.1z" fill="#A9BED6"/>
-<text x="887.077" y="430" font-size="15" fill="#1E2A38" text-anchor="start">352</text>
-<path d="M756 318V452" stroke="#7C8B9A" stroke-width="1"/>
-<path d="M24 466H1056" stroke="#D5DCE4"/>
-<rect x="300.95" y="477" width="26" height="26" rx="6" fill="#E3F2FB" stroke="#56ACDD" stroke-width="1.4"/>
-<g transform="translate(305.95 482) scale(.8)">
+<rect x="570" y="98" width="130" height="84" rx="8" fill="#E3F2FB" stroke="#56ACDD" stroke-width="1.5"/>
+<g transform="translate(582 112)" fill="none" stroke="#2B7DAE" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="14" height="10.5" rx="3"/><path d="M10 6V2.5"/><circle cx="10" cy="2.2" r="1" fill="#2B7DAE"/><path d="M7.4 10.2v1.8M12.6 10.2v1.8"/></g>
+<text x="608" y="125.9" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">模型</text>
+<text x="582" y="146.4" font-size="13" fill="#5A6878" text-anchor="start">写代码，</text>
+<text x="582" y="165.9" font-size="13" fill="#5A6878" text-anchor="start">读摘要</text>
+<rect x="762" y="72" width="136" height="132" rx="8" fill="#DDE7F4" stroke="#2A5290" stroke-width="1.5"/>
+<g transform="translate(774 100.25)" fill="none" stroke="#2A5290" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5 2 10l4 5M14 5l4 5-4 5M11.5 3.5l-3 13"/></g>
+<text x="800" y="114.15" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">沙箱</text>
+<text x="774" y="134.65" font-size="13" fill="#5A6878" text-anchor="start">循环、合并、计算</text>
+<text x="774" y="154.15" font-size="13" fill="#5A6878" text-anchor="start">都在这里；原始</text>
+<text x="774" y="173.65" font-size="13" fill="#5A6878" text-anchor="start">数据留在文件里</text>
+<rect x="940" y="98" width="98" height="84" rx="8" fill="#EBEFF3" stroke="#8592A0" stroke-width="1.5"/>
+<g transform="translate(952 112)" fill="none" stroke="#5F6D7A" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="10" cy="4.6" rx="6.6" ry="2.6"/><path d="M3.4 4.6v10.8c0 1.4 3 2.6 6.6 2.6s6.6-1.2 6.6-2.6V4.6M3.4 10c0 1.4 3 2.6 6.6 2.6s6.6-1.2 6.6-2.6"/></g>
+<text x="978" y="125.9" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">数据</text>
+<text x="952" y="146.4" font-size="13" fill="#5A6878" text-anchor="start">一次可取</text>
+<text x="952" y="165.9" font-size="13" fill="#5A6878" text-anchor="start">多家</text>
+<path d="M700 122 L762 122" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="713" y="101" width="36" height="18" fill="#fff" fill-opacity=".92"/>
+<text x="731" y="114" font-size="14" fill="#5A6878" text-anchor="middle">代码</text>
+<path d="M762 158 L700 158" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="713" y="165" width="36" height="18" fill="#fff" fill-opacity=".92"/>
+<text x="731" y="178" font-size="14" fill="#5A6878" text-anchor="middle">摘要</text>
+<path d="M898 140 L940 140" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)" marker-start="url(#b)"/>
+<text x="570" y="234" font-size="13" fill="#5A6878" text-anchor="start">密钥和 SEC 身份留在服务端，不进沙箱</text>
+<text x="40" y="292" font-size="16" font-weight="600" fill="#1E2A38" text-anchor="start">(c) 两道题的实测</text>
+<text x="180" y="292" font-size="14" fill="#5A6878" text-anchor="start">条形是中位数，下面小字是最低到最高；除注明外各跑 3 次</text>
+<text x="222" y="326" font-size="14" fill="#5A6878" text-anchor="start">算出的指标</text>
+<text x="342" y="326" font-size="14" fill="#5A6878" text-anchor="start">模型调用</text>
+<text x="520" y="326" font-size="14" fill="#5A6878" text-anchor="start">输入 token</text>
+<text x="698" y="326" font-size="14" fill="#5A6878" text-anchor="start">总时间</text>
+<text x="876" y="326" font-size="14" fill="#5A6878" text-anchor="start">费用</text>
+<text x="44" y="360" font-size="14" font-weight="600" fill="#1E2A38" text-anchor="start">报表比率：8 家公司、4 个财年</text>
+<rect x="30" y="370" width="1020" height="46" rx="8" fill="#DDE7F4" fill-opacity=".55"/>
+<text x="44" y="398" font-size="14" font-weight="600" fill="#1E2A38" text-anchor="start">写代码（PTC）</text>
+<text x="222" y="390" font-size="14" font-weight="600" fill="#1E2A38" text-anchor="start">全部</text>
+<text x="222" y="408" font-size="12.5" fill="#5A6878" text-anchor="start">4 / 4 项</text>
+<path d="M342 379h29.4q4 0 4 4v7q0 4-4 4h-29.4z" fill="#2A5290"/>
+<text x="382.447" y="392" font-size="14" font-weight="600" fill="#1E2A38" text-anchor="start">31 次</text>
+<text x="348" y="410" font-size="12.5" fill="#5A6878" text-anchor="start">29–80</text>
+<path d="M520 379h23.4q4 0 4 4v7q0 4-4 4h-23.4z" fill="#2A5290"/>
+<text x="554.385" y="392" font-size="14" font-weight="600" fill="#1E2A38" text-anchor="start">177 万</text>
+<text x="526" y="410" font-size="12.5" fill="#5A6878" text-anchor="start">148–391</text>
+<path d="M698 379h40.4q4 0 4 4v7q0 4-4 4h-40.4z" fill="#2A5290"/>
+<text x="749.352" y="392" font-size="14" font-weight="600" fill="#1E2A38" text-anchor="start">172 秒</text>
+<text x="704" y="410" font-size="12.5" fill="#5A6878" text-anchor="start">143–340</text>
+<path d="M876 379h10.2q4 0 4 4v7q0 4-4 4h-10.2z" fill="#2A5290"/>
+<text x="897.152" y="392" font-size="14" font-weight="600" fill="#1E2A38" text-anchor="start">$0.034</text>
+<text x="882" y="410" font-size="12.5" fill="#5A6878" text-anchor="start">0.028–0.065</text>
+<text x="44" y="450" font-size="14" fill="#5A6878" text-anchor="start">逐个调用（跑 6 次）</text>
+<text x="222" y="442" font-size="14" fill="#1E2A38" text-anchor="start">全部</text>
+<text x="222" y="460" font-size="12.5" fill="#5A6878" text-anchor="start">4 / 4 项</text>
+<path d="M342 431h78.0q4 0 4 4v7q0 4-4 4h-78.0z" fill="#A9BED6"/>
+<text x="431" y="444" font-size="14" fill="#1E2A38" text-anchor="start">76 次</text>
+<text x="348" y="462" font-size="12.5" fill="#5A6878" text-anchor="start">59–134</text>
+<path d="M520 431h78.0q4 0 4 4v7q0 4-4 4h-78.0z" fill="#A9BED6"/>
+<text x="609" y="444" font-size="14" fill="#1E2A38" text-anchor="start">530 万</text>
+<text x="526" y="462" font-size="12.5" fill="#5A6878" text-anchor="start">437–655</text>
+<path d="M698 431h78.0q4 0 4 4v7q0 4-4 4h-78.0z" fill="#A9BED6"/>
+<text x="787" y="444" font-size="14" fill="#1E2A38" text-anchor="start">318 秒</text>
+<text x="704" y="462" font-size="12.5" fill="#5A6878" text-anchor="start">265–408</text>
+<path d="M876 431h78.0q4 0 4 4v7q0 4-4 4h-78.0z" fill="#A9BED6"/>
+<text x="965" y="444" font-size="14" fill="#1E2A38" text-anchor="start">$0.197</text>
+<text x="882" y="462" font-size="12.5" fill="#5A6878" text-anchor="start">0.110–0.274</text>
+<text x="44" y="506" font-size="14" font-weight="600" fill="#1E2A38" text-anchor="start">行情计算：8 只股票、一年日线</text>
+<rect x="30" y="516" width="1020" height="46" rx="8" fill="#DDE7F4" fill-opacity=".55"/>
+<text x="44" y="544" font-size="14" font-weight="600" fill="#1E2A38" text-anchor="start">写代码（PTC）</text>
+<text x="222" y="536" font-size="14" font-weight="600" fill="#1E2A38" text-anchor="start">全部</text>
+<text x="222" y="554" font-size="12.5" fill="#5A6878" text-anchor="start">4 / 4 项</text>
+<path d="M342 525h78.0q4 0 4 4v7q0 4-4 4h-78.0z" fill="#2A5290"/>
+<text x="431" y="538" font-size="14" font-weight="600" fill="#1E2A38" text-anchor="start">13 次</text>
+<text x="348" y="556" font-size="12.5" fill="#5A6878" text-anchor="start">8–16</text>
+<path d="M520 525h78.0q4 0 4 4v7q0 4-4 4h-78.0z" fill="#2A5290"/>
+<text x="609" y="538" font-size="14" font-weight="600" fill="#1E2A38" text-anchor="start">49 万</text>
+<text x="526" y="556" font-size="12.5" fill="#5A6878" text-anchor="start">30–65</text>
+<path d="M698 525h70.5q4 0 4 4v7q0 4-4 4h-70.5z" fill="#2A5290"/>
+<text x="779.545" y="538" font-size="14" font-weight="600" fill="#1E2A38" text-anchor="start">70 秒</text>
+<text x="704" y="556" font-size="12.5" fill="#5A6878" text-anchor="start">65–78</text>
+<path d="M876 525h78.0q4 0 4 4v7q0 4-4 4h-78.0z" fill="#2A5290"/>
+<text x="965" y="538" font-size="14" font-weight="600" fill="#1E2A38" text-anchor="start">$0.013</text>
+<text x="882" y="556" font-size="12.5" fill="#5A6878" text-anchor="start">0.013–0.016</text>
+<text x="44" y="596" font-size="14" fill="#5A6878" text-anchor="start">逐个调用</text>
+<text x="222" y="588" font-size="14" font-weight="600" fill="#1E2A38" text-anchor="start">只有一半</text>
+<text x="222" y="606" font-size="12.5" fill="#5A6878" text-anchor="start">2 / 4 项</text>
+<path d="M342 577h59.1q4 0 4 4v7q0 4-4 4h-59.1z" fill="#A9BED6"/>
+<text x="412.077" y="590" font-size="14" fill="#1E2A38" text-anchor="start">10 次</text>
+<text x="348" y="608" font-size="12.5" fill="#5A6878" text-anchor="start">8–17</text>
+<path d="M520 577h59.6q4 0 4 4v7q0 4-4 4h-59.6z" fill="#A9BED6"/>
+<text x="590.592" y="590" font-size="14" fill="#1E2A38" text-anchor="start">38 万</text>
+<text x="526" y="608" font-size="12.5" fill="#5A6878" text-anchor="start">31–63</text>
+<path d="M698 577h78.0q4 0 4 4v7q0 4-4 4h-78.0z" fill="#A9BED6"/>
+<text x="787" y="590" font-size="14" fill="#1E2A38" text-anchor="start">77 秒</text>
+<text x="704" y="608" font-size="12.5" fill="#5A6878" text-anchor="start">75–86</text>
+<path d="M876 577h78.0q4 0 4 4v7q0 4-4 4h-78.0z" fill="#A9BED6"/>
+<text x="965" y="590" font-size="14" fill="#1E2A38" text-anchor="start">$0.013</text>
+<text x="882" y="608" font-size="12.5" fill="#5A6878" text-anchor="start">0.012–0.014</text>
+<path d="M342 372V474M342 518V620" stroke="#7C8B9A" stroke-width="1"/>
+<path d="M520 372V474M520 518V620" stroke="#7C8B9A" stroke-width="1"/>
+<path d="M698 372V474M698 518V620" stroke="#7C8B9A" stroke-width="1"/>
+<path d="M876 372V474M876 518V620" stroke="#7C8B9A" stroke-width="1"/>
+<text x="40" y="650" font-size="14" font-weight="600" fill="#1E2A38" text-anchor="start">报表题：两种做法都算对，写代码省下约六成调用和八成费用。行情题：代价相近，但逐个调用算不出最大回撤和相关系数。</text>
+<path d="M24 672H1056" stroke="#D5DCE4"/>
+<rect x="300.95" y="683" width="26" height="26" rx="6" fill="#E3F2FB" stroke="#56ACDD" stroke-width="1.4"/>
+<g transform="translate(305.95 688) scale(.8)">
 <g transform="translate(0 0)" fill="none" stroke="#2B7DAE" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="14" height="10.5" rx="3"/><path d="M10 6V2.5"/><circle cx="10" cy="2.2" r="1" fill="#2B7DAE"/><path d="M7.4 10.2v1.8M12.6 10.2v1.8"/></g>
 </g>
-<text x="334.95" y="495" font-size="14" fill="#1E2A38" text-anchor="start">写作 / 分析 Agent</text>
-<rect x="475.05" y="477" width="26" height="26" rx="6" fill="#DDE7F4" stroke="#2A5290" stroke-width="1.4"/>
-<g transform="translate(480.05 482) scale(.8)">
+<text x="334.95" y="701" font-size="14" fill="#1E2A38" text-anchor="start">写作 / 分析 Agent</text>
+<rect x="475.05" y="683" width="26" height="26" rx="6" fill="#DDE7F4" stroke="#2A5290" stroke-width="1.4"/>
+<g transform="translate(480.05 688) scale(.8)">
 <g transform="translate(0 0)" fill="none" stroke="#2A5290" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5 2 10l4 5M14 5l4 5-4 5M11.5 3.5l-3 13"/></g>
 </g>
-<text x="509.05" y="495" font-size="14" fill="#1E2A38" text-anchor="start">程序（确定的事）</text>
-<rect x="647.05" y="477" width="26" height="26" rx="6" fill="#EBEFF3" stroke="#8592A0" stroke-width="1.4"/>
-<g transform="translate(652.05 482) scale(.8)">
+<text x="509.05" y="701" font-size="14" fill="#1E2A38" text-anchor="start">程序（确定的事）</text>
+<rect x="647.05" y="683" width="26" height="26" rx="6" fill="#EBEFF3" stroke="#8592A0" stroke-width="1.4"/>
+<g transform="translate(652.05 688) scale(.8)">
 <g transform="translate(0 0)" fill="none" stroke="#5F6D7A" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="10" cy="4.6" rx="6.6" ry="2.6"/><path d="M3.4 4.6v10.8c0 1.4 3 2.6 6.6 2.6s6.6-1.2 6.6-2.6V4.6M3.4 10c0 1.4 3 2.6 6.6 2.6s6.6-1.2 6.6-2.6"/></g>
 </g>
-<text x="681.05" y="495" font-size="14" fill="#1E2A38" text-anchor="start">存储与外部服务</text>
+<text x="681.05" y="701" font-size="14" fill="#1E2A38" text-anchor="start">存储与外部服务</text>
 </svg>
