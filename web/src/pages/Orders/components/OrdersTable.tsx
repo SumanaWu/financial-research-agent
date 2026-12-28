@@ -3,7 +3,7 @@ import { useLocale } from '@/hooks/useLocale';
 import { InstrumentLabel } from '@/components/orders/InstrumentLabel';
 import { OrderStatusPill } from '@/components/orders/OrderStatusPill';
 import { OrderModeBadge } from '@/components/orders/OrderModeBadge';
-import { useDirectToolVendorLabel } from '@/pages/ChatAgent/components/mcp/useDirectToolVendor';
+import { SIMULATED_VENDOR, useDirectToolVendorLabel } from '@/pages/ChatAgent/components/mcp/useDirectToolVendor';
 import { maskAccountId } from '@/pages/ChatAgent/utils/directTools';
 import type { OrderAttempt } from '@/pages/ChatAgent/utils/api';
 import {
@@ -101,8 +101,8 @@ function OrderRow({
       </td>
       <td role="cell" className="orders-cell orders-cell-vendor">
         <div className="flex flex-col">
-          <span>{order.vendor}</span>
-          {order.account_ref && (
+          <span>{vendorLabel}</span>
+          {order.account_ref && order.vendor !== SIMULATED_VENDOR && (
             <span
               className="text-[0.6875rem]"
               style={{ color: 'var(--color-text-tertiary)' }}

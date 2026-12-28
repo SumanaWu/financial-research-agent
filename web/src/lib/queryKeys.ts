@@ -390,7 +390,7 @@ export const queryKeys = {
     curve:    () => [...queryKeys.simAccount.all, 'curve'],
   },
   account: {
-    usage:   (days: number) => ['account', 'usage', days],
+    usage:   (days: number, tz: string) => ['account', 'usage', days, tz],
     sources: () => ['account', 'sources'],
   },
   // One family so a mutation invalidates the list, every run history and the

@@ -18,7 +18,6 @@ from fastapi.responses import PlainTextResponse
 from src.config.env import USD_TO_CREDITS_RATE
 from src.data_client.health import health
 from src.server.database.conversation.usage import last_model_answer, usage_by_day
-from src.server.database.user import get_user
 from src.server.services.open_data import alpaca, fred, sec
 from src.server.services.sim_account.spend import usd_cny
 from src.server.utils.api import CurrentUserId, handle_api_exceptions
@@ -36,9 +35,7 @@ _SOURCES = {
 }
 
 
-async def _usage(user_id: str, days: int) -> dict[str, Any]:
-    user = await get_user(user_id) or {}
-    tz = user.get("timezone") or "UTC"
+async def _usage(user_id: str, days: int, tz: str) -> dict[str, Any]:
     try:
         today = datetime.now(ZoneInfo(tz))
     except (KeyError, ValueError):
@@ -59,18 +56,18 @@ async def _usage(user_id: str, days: int) -> dict[str, Any]:
 
 @router.get("/usage")
 @handle_api_exceptions("read usage", logger)
-async def usage(user_id: CurrentUserId, days: int = Query(default=30, ge=1, le=366)) -> dict[str, Any]:
-    """What each day cost in yuan, split by what it was spent on."""
-    return await _usage(user_id, days)
+async def usage(user_id: CurrentUserId, days: int = Query(default=30, ge=1, le=366), tz: str = "UTC") -> dict[str, Any]:
+    """What each day of the reader's calendar cost in yuan, split by what it was spent on."""
+    return await _usage(user_id, days, tz)
 
 
 @router.get("/usage.csv")
 @handle_api_exceptions("export usage", logger)
-async def usage_csv(user_id: CurrentUserId, days: int = Query(default=366, ge=1, le=366)) -> PlainTextResponse:
+async def usage_csv(user_id: CurrentUserId, days: int = Query(default=366, ge=1, le=366), tz: str = "UTC") -> PlainTextResponse:
     out = io.StringIO()
     writer = csv.DictWriter(out, fieldnames=["day", *(f"{k}_cny" for k in KINDS), "runs"])
     writer.writeheader()
-    for d in (await _usage(user_id, days))["days"]:
+    for d in (await _usage(user_id, days, tz))["days"]:
         if d["runs"]:
             writer.writerow({"day": d["day"], **{f"{k}_cny": d[k] for k in KINDS}, "runs": d["runs"]})
     return PlainTextResponse(out.getvalue(), media_type="text/csv", headers={"Content-Disposition": 'attachment; filename="usage.csv"'})

@@ -22,7 +22,6 @@ def _said(value):
 
 @pytest_asyncio.fixture
 async def client(monkeypatch):
-    monkeypatch.setattr(account, "get_user", _said({"timezone": "Asia/Shanghai"}))
     monkeypatch.setattr(account, "usd_cny", _said(7.0))
     monkeypatch.setattr(account, "last_model_answer", _said(None))
     async with AsyncClient(transport=ASGITransport(app=create_test_app(account.router)), base_url="http://test") as c:
@@ -35,11 +34,11 @@ async def test_every_day_is_there_and_kinds_stay_apart(client, monkeypatch) -> N
         {"day": today, "kind": "own", "credits": 1000.0, "runs": 2}, {"day": today, "kind": "sim", "credits": 500.0, "runs": 1},
         {"day": date(2020, 1, 1), "kind": "own", "credits": 9.0, "runs": 1},
     ]))
-    out = (await client.get("/api/v1/account/usage?days=7")).json()
+    out = (await client.get("/api/v1/account/usage?days=7&tz=Asia/Shanghai")).json()
     assert len(out["days"]) == 7 and out["timezone"] == "Asia/Shanghai"
     assert out["days"][-1] == {"day": today.isoformat(), "own": 7.0, "research": 0.0, "sim": 3.5, "automation": 0.0, "runs": 3}
     assert all(d["runs"] == 0 for d in out["days"][:-1])
-    text = (await client.get("/api/v1/account/usage.csv")).text.splitlines()
+    text = (await client.get("/api/v1/account/usage.csv?tz=Asia/Shanghai")).text.splitlines()
     assert len(text) == 2 and text[0].startswith("day,own_cny,research_cny,sim_cny")
 
 

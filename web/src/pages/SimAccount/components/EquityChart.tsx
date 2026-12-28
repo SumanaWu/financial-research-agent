@@ -50,7 +50,7 @@ export function EquityChart({
     const { chart, dispose } = mountCanvasChart(el, HEIGHT, {
       ...options,
       rightPriceScale: { ...options.rightPriceScale, scaleMargins: { top: 0.12, bottom: 0.1 } },
-      localization: { priceFormatter: (v: number) => Math.round(v).toLocaleString(locale) },
+      localization: { locale, priceFormatter: (v: number) => Math.round(v).toLocaleString(locale) },
       handleScroll: false,
       handleScale: false,
     });

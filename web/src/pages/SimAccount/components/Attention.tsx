@@ -47,6 +47,21 @@ export function Attention({ account, onSelect }: { account: SimAccountState; onS
   );
 }
 
+/** The sectors as the profile feed names them. */
+const SECTOR_KEY: Readonly<Record<string, string>> = {
+  'Basic Materials': 'simAccount.sector.materials',
+  'Communication Services': 'simAccount.sector.communication',
+  'Consumer Cyclical': 'simAccount.sector.cyclical',
+  'Consumer Defensive': 'simAccount.sector.defensive',
+  Energy: 'simAccount.sector.energy',
+  'Financial Services': 'simAccount.sector.financial',
+  Healthcare: 'simAccount.sector.healthcare',
+  Industrials: 'simAccount.sector.industrials',
+  'Real Estate': 'simAccount.sector.realEstate',
+  Technology: 'simAccount.sector.technology',
+  Utilities: 'simAccount.sector.utilities',
+};
+
 function Meter({ label, used, limit, text }: { label: string; used: number; limit: number; text: string }) {
   const share = limit > 0 ? Math.min(1, used / limit) : 1;
   return (
@@ -69,7 +84,7 @@ export function Limits({ account }: { account: SimAccountState }) {
     <ul className="sim-meters">
       <Meter label={t('simAccount.limit.position')} used={r.largest_position.used} limit={r.largest_position.limit} text={of(r.largest_position.used, r.largest_position.limit)} />
       <Meter
-        label={r.largest_sector.name ? t('simAccount.limit.sectorNamed', { name: r.largest_sector.name }) : t('simAccount.limit.sector')}
+        label={r.largest_sector.name ? t('simAccount.limit.sectorNamed', { name: SECTOR_KEY[r.largest_sector.name] ? t(SECTOR_KEY[r.largest_sector.name]) : r.largest_sector.name }) : t('simAccount.limit.sector')}
         used={r.largest_sector.used}
         limit={r.largest_sector.limit}
         text={of(r.largest_sector.used, r.largest_sector.limit)}

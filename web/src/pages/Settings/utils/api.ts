@@ -19,12 +19,12 @@ export interface DataSource {
   problem?: string | null;
 }
 
-export async function getUsage(days: number): Promise<Usage> {
-  return (await api.get<Usage>('/api/v1/account/usage', { params: { days } })).data;
+export async function getUsage(days: number, tz: string): Promise<Usage> {
+  return (await api.get<Usage>('/api/v1/account/usage', { params: { days, tz } })).data;
 }
 
-export async function getUsageCsv(): Promise<string> {
-  return (await api.get<string>('/api/v1/account/usage.csv', { responseType: 'text' })).data;
+export async function getUsageCsv(tz: string): Promise<string> {
+  return (await api.get<string>('/api/v1/account/usage.csv', { params: { tz }, responseType: 'text' })).data;
 }
 
 export async function getDataSources(): Promise<DataSource[]> {

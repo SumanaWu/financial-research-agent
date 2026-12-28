@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { HeaderButton } from '@/components/mcp/McpPrimitives';
 import { SkeletonBar } from '@/components/ui/skeleton';
+import { useHomeTimezone } from '@/hooks/useHomeTimezone';
 import { useLocale } from '@/hooks/useLocale';
 import { useNow } from '@/hooks/useNow';
 import { useSimAccountOpen } from '@/hooks/useSimAccountOpen';
@@ -26,9 +27,10 @@ const totalOf = (d: UsageDay) => USAGE_KINDS.reduce((sum, k) => sum + d[k], 0);
 export function UsageGroup() {
   const { t } = useTranslation();
   const locale = useLocale();
-  const { data, error } = useQuery({ queryKey: queryKeys.account.usage(DAYS), queryFn: () => getUsage(DAYS), staleTime: 60_000 });
+  const tz = useHomeTimezone();
+  const { data, error } = useQuery({ queryKey: queryKeys.account.usage(DAYS, tz), queryFn: () => getUsage(DAYS, tz), staleTime: 60_000 });
   const [at, setAt] = useState<string | null>(null);
-  const download = useMutation({ mutationFn: async () => downloadText('usage.csv', await getUsageCsv(), 'text/csv') });
+  const download = useMutation({ mutationFn: async () => downloadText('usage.csv', await getUsageCsv(tz), 'text/csv') });
   const days = data?.days ?? [];
   const day = days.find((d) => d.day === at) ?? null;
   const top = Math.max(...days.map(totalOf), 0.01);
@@ -91,18 +93,16 @@ export function DataSourcesGroup() {
   const { data, error } = useQuery({ queryKey: queryKeys.account.sources(), queryFn: getDataSources, staleTime: 30_000 });
   return (
     <SettingsGroup title={t(SETTINGS.dataSources.labelKey)} description={t(SETTINGS.dataSources.descKey)}>
-      <div id={SETTINGS.dataSources.anchor}>
-        {error && <SettingsCardBody><p className="usage-quiet">{t('settings.dataSources.failed')}</p></SettingsCardBody>}
-        {data?.map((s) => (
-          <SettingRow key={s.source} inline label={t(`settings.dataSources.name.${s.source}`)} description={t(`settings.dataSources.use.${s.source}`)}>
-            <span className="source-state" data-state={s.state}>
-              {t(`settings.dataSources.state.${s.state}`)}
-              {s.ok_at !== null && <span className="usage-quiet">{relativeTime(s.ok_at * 1000, locale, now)}</span>}
-            </span>
-          </SettingRow>
-        ))}
-        {data && <SettingsCardBody><p className="usage-quiet">{t('settings.dataSources.fredNotice')}</p></SettingsCardBody>}
-      </div>
+      {error && <SettingsCardBody id={SETTINGS.dataSources.anchor}><p className="usage-quiet">{t('settings.dataSources.failed')}</p></SettingsCardBody>}
+      {data?.map((s, i) => (
+        <SettingRow key={s.source} id={i === 0 ? SETTINGS.dataSources.anchor : undefined} inline label={t(`settings.dataSources.name.${s.source}`)} description={t(`settings.dataSources.use.${s.source}`)}>
+          <span className="source-state" data-state={s.state}>
+            {t(`settings.dataSources.state.${s.state}`)}
+            {s.ok_at !== null && <span className="usage-quiet">{relativeTime(s.ok_at * 1000, locale, now)}</span>}
+          </span>
+        </SettingRow>
+      ))}
+      {data && <SettingsCardBody><p className="usage-quiet">{t('settings.dataSources.fredNotice')}</p></SettingsCardBody>}
     </SettingsGroup>
   );
 }

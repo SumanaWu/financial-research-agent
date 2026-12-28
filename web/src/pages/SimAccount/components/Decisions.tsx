@@ -70,32 +70,35 @@ export function Decisions({
     if (selected) open.current?.scrollIntoView?.({ block: 'nearest' });
   }, [selected]);
   return (
-    <ul className="sim-decisions">
-      {decisions.map((d) => {
-        const isOpen = d.decision_id === selected;
-        const excess = d.since?.excess ?? null;
-        return (
-          <li key={d.decision_id} ref={isOpen ? open : undefined}>
-            <button type="button" className="sim-decision" aria-expanded={isOpen} onClick={() => onSelect(isOpen ? null : d.decision_id)}>
-              <ChevronRight className={cn('sim-chevron', isOpen && 'is-open')} aria-hidden="true" />
-              <span className="sim-decision-day">{formatCalendarMonthDay(newYorkDay(d.made_at), locale)}</span>
-              <span className="sim-decision-what">{t(`simAccount.action.${d.action}`)} <strong>{d.symbol}</strong></span>
-              <span className="sim-decision-why">{d.reason}</span>
-              <span className="sim-decision-end">
-                {d.review
-                  ? t(`simAccount.verdict.${d.review.verdict}`)
-                  : isDue(d, today)
-                    ? <TagBadge tone="warning">{t('simAccount.reviewDue')}</TagBadge>
-                    : t('simAccount.reviewOn', { day: formatCalendarDay(d.review_on, locale) })}
-              </span>
-              <span className="sim-num sim-decision-excess" style={{ color: moveColor(excess) }} title={t('simAccount.excess', { symbol: benchmark })}>
-                {excess === null ? NONE : signedPercent(excess, locale)}
-              </span>
-            </button>
-            {isOpen && <Detail d={d} benchmark={benchmark} hidden={hidden} />}
-          </li>
-        );
-      })}
-    </ul>
+    <>
+      <p className="sim-decisions-head">{t('simAccount.excess', { symbol: benchmark })}</p>
+      <ul className="sim-decisions">
+        {decisions.map((d) => {
+          const isOpen = d.decision_id === selected;
+          const excess = d.since?.excess ?? null;
+          return (
+            <li key={d.decision_id} ref={isOpen ? open : undefined}>
+              <button type="button" className="sim-decision" aria-expanded={isOpen} onClick={() => onSelect(isOpen ? null : d.decision_id)}>
+                <ChevronRight className={cn('sim-chevron', isOpen && 'is-open')} aria-hidden="true" />
+                <span className="sim-decision-day">{formatCalendarMonthDay(newYorkDay(d.made_at), locale)}</span>
+                <span className="sim-decision-what">{t(`simAccount.action.${d.action}`)} <strong>{d.symbol}</strong></span>
+                <span className="sim-decision-why">{d.reason}</span>
+                <span className="sim-decision-end">
+                  {d.review
+                    ? t(`simAccount.verdict.${d.review.verdict}`)
+                    : isDue(d, today)
+                      ? <TagBadge tone="warning">{t('simAccount.reviewDue')}</TagBadge>
+                      : t('simAccount.reviewOn', { day: formatCalendarDay(d.review_on, locale) })}
+                </span>
+                <span className="sim-num sim-decision-excess" style={{ color: moveColor(excess) }}>
+                  {excess === null ? NONE : signedPercent(excess, locale)}
+                </span>
+              </button>
+              {isOpen && <Detail d={d} benchmark={benchmark} hidden={hidden} />}
+            </li>
+          );
+        })}
+      </ul>
+    </>
   );
 }

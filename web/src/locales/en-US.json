@@ -819,7 +819,7 @@
       "labs": "Labs"
     },
     "section": {
-      "account": "Profile",
+      "account": "Account",
       "preferences": "Investing profile",
       "plan": "Plan & usage",
       "general": "General",
@@ -834,7 +834,7 @@
       "experiments": "Experiments"
     },
     "definition": {
-      "account": "Your name, photo and sign-in.",
+      "account": "Your profile, usage, data sources and trading accounts.",
       "preferences": "What you told the agent about how you invest, so its research fits you.",
       "plan": "Your plan, your credits and billing, managed in your FinWorkbench account.",
       "general": "Language, timezone and the in-app guides.",
@@ -8590,6 +8590,19 @@
       "closeDesc": "Its record is kept, and you can open another.",
       "closeAction": "Close account",
       "closeConfirm": "Orders still waiting are cancelled and automatic runs stop. Close the account?"
+    },
+    "sector": {
+      "materials": "Materials",
+      "communication": "Communication",
+      "cyclical": "Consumer cyclical",
+      "defensive": "Consumer staples",
+      "energy": "Energy",
+      "financial": "Financials",
+      "healthcare": "Healthcare",
+      "industrials": "Industrials",
+      "realEstate": "Real estate",
+      "technology": "Technology",
+      "utilities": "Utilities"
     }
   }
 }

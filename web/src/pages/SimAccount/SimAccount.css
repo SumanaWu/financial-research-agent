@@ -212,6 +212,12 @@
   padding-left: 0;
 }
 
+/* A phone keeps what tells a holding's story: price, moves and weight. */
+@media (max-width: 599px) {
+  .sim-table { min-width: 0; }
+  .sim-table :is(th, td):is(:nth-child(2), :nth-child(3), :nth-child(7)) { display: none; }
+}
+
 .sim-waiting,
 .sim-meters {
   display: flex;
@@ -251,6 +257,12 @@
 }
 
 /* ---- decisions ---- */
+.sim-decisions-head {
+  margin-bottom: 6px;
+  font-size: 0.75rem;
+  text-align: right;
+  color: var(--color-text-tertiary);
+}
 .sim-decisions li {
   border-top: 1px solid var(--color-shell-divider, var(--color-border-muted));
 }

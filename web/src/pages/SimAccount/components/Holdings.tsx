@@ -42,7 +42,7 @@ export function Holdings({ account, hidden }: { account: SimAccountState; hidden
           ))}
           <tr>
             <td>{t('simAccount.cash')}</td>
-            <td colSpan={5} />
+            <td /><td /><td /><td /><td />
             <td className="sim-num">{money(account.cash)}</td>
             <td className="sim-num">{percent(account.room.cash.used, locale)}</td>
           </tr>

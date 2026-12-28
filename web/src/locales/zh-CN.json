@@ -866,7 +866,7 @@
       "labs": "实验室"
     },
     "section": {
-      "account": "个人资料",
+      "account": "账户",
       "preferences": "投资画像",
       "plan": "套餐与用量",
       "general": "通用",
@@ -881,7 +881,7 @@
       "experiments": "实验功能"
     },
     "definition": {
-      "account": "你的姓名、头像和登录。",
+      "account": "个人资料、用量、数据源和交易账户。",
       "preferences": "你告诉 Agent 的投资方式，让它的研究更贴合你。",
       "plan": "你的套餐、积分和账单，在 FinWorkbench 账户中管理。",
       "general": "语言、时区和应用内引导。",
@@ -8506,6 +8506,19 @@
       "closeDesc": "记录会保留，之后可以重新开一个。",
       "closeAction": "关闭账户",
       "closeConfirm": "未成交的订单会撤销，自动运行会停止。确定关闭吗？"
+    },
+    "sector": {
+      "materials": "原材料",
+      "communication": "通信服务",
+      "cyclical": "可选消费",
+      "defensive": "必需消费",
+      "energy": "能源",
+      "financial": "金融",
+      "healthcare": "医疗",
+      "industrials": "工业",
+      "realEstate": "房地产",
+      "technology": "科技",
+      "utilities": "公用事业"
     }
   }
 }

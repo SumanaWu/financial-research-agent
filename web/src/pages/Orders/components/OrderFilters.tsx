@@ -1,4 +1,5 @@
 import React, { useId } from 'react';
+import { SIMULATED_VENDOR } from '@/pages/ChatAgent/components/mcp/useDirectToolVendor';
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
 import { HeaderButton } from '@/components/mcp/McpPrimitives';
@@ -79,6 +80,7 @@ export function OrderFilters({
         onChange={(vendor) => onChange({ ...filters, vendor: vendor || null })}
       >
         <option value="">{all}</option>
+        <option value={SIMULATED_VENDOR}>{t('simAccount.title')}</option>
         {(brokerages ?? []).map((b) => (
           <option key={b.name} value={b.name}>
             {b.label}
