@@ -156,3 +156,66 @@ def test_disclosed_ytd_and_sum_of_rounded_quarters_share_id(tmp_path):
             assert bool(report["sections"]["summary"]["issues"]) == (value != amount)
             if value == amount:
                 assert report["calculations"][0]["basis"] == basis
+
+
+def _two_years(tmp_path):
+    ends = ["-01-28", "-04-28", "-07-28"]
+    quarters = []
+    for year, revenue, assets in ((2024, (121.85, 152.35, 131.52), 1000), (2025, (85.08, 127.63, 120.18), 1100)):
+        starts = [f"{year - 1}-10-30", f"{year}-01-29", f"{year}-04-29"]
+        for i, value in enumerate(revenue):
+            quarters.append(dict(start=starts[i], end=f"{year}{ends[i]}", label=f"FY{year} Q{i + 1}", fiscal_year_start=starts[0], values={
+                "revenue": dict(value=value * 1e8, sources=[f"r{year}{i}"]), "operating_income": dict(value=value * 1e7, sources=[f"o{year}{i}"]),
+                "assets": dict(value=assets * 1e8, sources=[f"a{year}{i}"])}))
+    (tmp_path / "quarters.json").write_text(json.dumps({"quarters": quarters}))
+    return References(tmp_path)
+
+
+def test_a_sum_in_a_sentence_that_names_an_earlier_year_first(tmp_path):
+    refs = _two_years(tmp_path)
+    both = [f"r{y}{i}" for y in (2024, 2025) for i in (0, 1)]
+
+    def wrong(text, sources):
+        return [i["problem"] for i in check_claims(refs, "trends", [dict(text=text, sources=sources)])]
+
+    assert not wrong("FY2024 收入下滑，截至 2025 年 4 月的上半财年再降 22.4% 至 212.71 亿美元（上年同期 274.20 亿美元）", both)
+    # The two years' figures the other way round, and a rate that is not theirs.
+    assert len(wrong("FY2024 收入下滑，截至 2025 年 4 月的上半财年为 274.20 亿美元", both)) == 1
+    assert len(wrong("FY2024 收入下滑，截至 2025 年 4 月的上半财年再降 24.4% 至 212.71 亿美元", both)) == 1
+    # Another flow than sales adds up the same way.
+    assert not wrong("FY2025 上半财年营业利润合计 21.27 亿美元", ["o20250", "o20251"])
+
+
+def test_balances_are_not_added_up_over_quarters(tmp_path):
+    aliases = _two_years(tmp_path).aliases
+    assert "calc:revenue:FY2025Q1-Q2:sum" in aliases
+    assert not [a for a in aliases if a.startswith("calc:assets:") and a.endswith(":sum")]
+
+
+def test_a_gross_margin_told_from_sales_and_their_cost():
+    from types import SimpleNamespace
+
+    from src.company_research.check import worked_values
+
+    refs = SimpleNamespace(tables={}, facts={"s": [("services", "t:c5", 852.0, True)], "c": [("cost of services", "t:c5", 248.55, True)],
+                                             "old": [("cost of services", "t:c4", 251.19, True)]})
+    assert any(abs(v - 0.7083) < 1e-4 for v in worked_values(refs, ["s", "c"], "上年毛利率约 70.8%"))
+    assert not any(abs(v - 0.7083) < 1e-4 for v in worked_values(refs, ["s", "c"], "上年占比 70.8%"))
+    assert not any(abs(v - (1 - 251.19 / 852)) < 1e-6 for v in worked_values(refs, ["s", "old"], "毛利率"))
+
+
+def test_the_last_four_quarters_over_a_year_s_end(tmp_path):
+    dates = [("2025-10-01", "2025-12-31", "2025-01-01", "FY2025 Q4", 20.20), ("2026-01-01", "2026-03-31", "2026-01-01", "FY2026 Q1", 17.72),
+             ("2026-04-01", "2026-06-30", "2026-01-01", "FY2026 Q2", 20.28), ("2026-07-01", "2026-09-30", "2026-01-01", "FY2026 Q3", 20.81)]
+    quarters = [dict(start=a, end=b, fiscal_year_start=f, label=label, values={"net_income": dict(value=v * 1e8, sources=[label])}) for a, b, f, label, v in dates]
+    (tmp_path / "quarters.json").write_text(json.dumps({"quarters": quarters}))
+    refs, every = References(tmp_path), [d[3] for d in dates]
+
+    def wrong(text, sources=every):
+        return check_claims(refs, "trends", [dict(text=text, sources=sources)])
+
+    assert not wrong("把 2025 年四季度与 2026 年前三季相加约 79 亿美元")
+    assert not wrong("最近四个季度净利润 79.01 亿美元")
+    assert wrong("2025 年净利润 79.01 亿美元")
+    assert wrong("把 2025 年四季度与 2026 年前三季相加约 78 亿美元")
+    assert wrong("最近四个季度净利润 79.01 亿美元", every[1:])

@@ -118,3 +118,52 @@ def test_a_heading_right_under_a_unit_reads_in_it() -> None:
     ]
     scales = row_scales(rows, 1e6, 1e6)
     assert [scales[i] for i in (0, 3, 4, 6)] == [1e6, 1e9, 1e9, 1e6]
+
+
+def test_a_rate_without_its_sign_in_a_table_of_millions() -> None:
+    text = "In millions, except as noted | 3Q26 | 3Q25\nCommon equity tier 1 (CET1) capital ratio | 9.8 | 10.7\nTotal revenue | 6,562 | 5,915\nInterest rate contracts | 1,204 | 990"
+    values = table_values(text, 1e6, 1e6)
+    assert {0.098, 0.107} <= {round(v, 6) for v in values}
+    # An amount is never read as a rate.
+    assert not {65.62, 12.04, 9.9} & {round(v, 6) for v in values}
+
+
+def test_a_loss_named_after_its_size_is_the_filed_minus(monkeypatch) -> None:
+    from src.company_research import check
+
+    monkeypatch.setattr(check, "quarter_totals", lambda *a, **k: [])
+    held = [ok for _, ok, _ in check.match_text(_Refs([-4.16e8]), [], "部分抵消了 4.16 亿美元营业亏损")]
+    wrong = [ok for _, ok, _ in check.match_text(_Refs([-4.16e8]), [], "实现 4.16 亿美元营业利润，亏损收窄")]
+    assert (held, wrong) == ([True], [False])
+
+
+def test_a_percent_sign_on_the_first_row_only() -> None:
+    from src.company_research.check import unsigned_rates
+
+    rows = [["Comparable sales change", "(3.8)%", "(3.7)%"], ["Drivers of change"], ["Number of transactions (traffic)", "(2.4)", "(1.9)"],
+            ["Sales", "$ 23.8", "$ 24.5"], ["Stores", "19.1", "20.0"]]
+    assert unsigned_rates(rows)[2] == [[], [-0.024], [-0.019]]
+    # After an amount the column is one of amounts again.
+    assert unsigned_rates(rows)[4] == [[], [], []]
+    # A column of changes beside one of amounts: only the changes are rates.
+    assert unsigned_rates([["Europe", "1,204", "9%"], ["Asia", "118", "4"]])[1] == [[], [], [0.04]]
+
+
+def test_a_fall_named_after_its_size() -> None:
+    from src.company_research.check import text_numbers
+
+    assert [round(n["value"], 4) for n in text_numbers("数字渠道 4.7% 的增长抵不过门店渠道 5.7% 的下滑")] == [0.047, -0.057]
+
+
+def test_a_wrong_citation_is_told_where_the_figure_stands(tmp_path) -> None:
+    import json
+
+    from src.company_research.check import References, _check_text
+
+    (tmp_path / "evidence").mkdir()
+    (tmp_path / "evidence" / "a.json").write_text(json.dumps({"accession": "0001-25-1", "form": "10-K", "report_date": "2024-12-31", "sections": {"mdna": [
+        {"id": "0001-25-1#mdna-p15", "text": "Our revenue was $12.3 billion."},
+        {"id": "0001-25-1#mdna-p20", "text": "We expect capital expenditures between $38 billion and $42 billion."}]}}))
+    refs = References(tmp_path)
+    issues = _check_text(refs, 0, "资本开支指引为 380 亿至 420 亿美元", ["0001-25-1#mdna-p15"])
+    assert len(issues) == 2 and all("0001-25-1#mdna-p20" in i["fix"] for i in issues)

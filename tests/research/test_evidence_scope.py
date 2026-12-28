@@ -417,3 +417,12 @@ def test_a_year_on_year_rate_belongs_to_the_amount_before_it() -> None:
     # Nothing to work it out from, or another source's figure: not judged here.
     assert not yoy_issues(refs, "收入 27.85 亿美元 同比增 9%。", ["sales"])
     assert not yoy_issues(refs, "分部利润 7.66 亿美元 同比降 14%。", ["segment"])
+
+
+def test_a_loss_already_named_takes_its_size_and_no_space_is_left() -> None:
+    from src.company_research.check import expand_claims
+
+    entry = {"value": -1.33e8, "sources": ["a:NetIncomeLoss:2023-12-31"], "metric": "net_income", "ratio": False}
+    refs = SimpleNamespace(aliases={"fact:net_income:FY2023": entry}, currency="USD")
+    out, _ = expand_claims(refs, [{"text": "净亏损 {fact:net_income:FY2023} 收窄；净利润为 {fact:net_income:FY2023}，低于上年。", "sources": []}])
+    assert out[0]["text"] == "净亏损 1.33 亿美元收窄；净利润为 -1.33 亿美元，低于上年。"
