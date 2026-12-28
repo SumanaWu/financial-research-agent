@@ -125,28 +125,6 @@ open http://localhost:5173
 
 点输入框旁的“公司研究”，填公司、截止日，可选研究重点和同业。首次使用要填姓名和邮箱，这是 SEC 对访问者的要求，只存在服务端，模型看不到。完成后在结果卡上看报告、下载 Excel、采纳核心判断；卡片菜单里有“用新数据复核”“从失败处继续”“投资备忘录”。
 
-### 改了东西以后
-
-| 改了什么 | 要做什么 |
-| --- | --- |
-| `web/` | 页面自动更新 |
-| `src/`、`server.py`、`plugins/` 等 Python 代码 | 后端自动重启；**会打断正在运行的研究**，先等它跑完 |
-| `workflows/` | 自动重新读取 |
-| `config.yaml`、`agent_config.yaml` | `docker compose restart backend` |
-| `.env` | 停止后 `docker compose up` |
-| 依赖、`deploy/` 里的 Dockerfile | 停止后 `docker compose up --build` |
-| `Dockerfile.sandbox` | 停止后 `make up PROVIDER=docker` |
-
-### 出问题时
-
-```bash
-docker compose ps
-curl http://localhost:8000/health
-docker compose logs --tail=100 backend      # 或 cli、frontend
-```
-
-聊天失败先查模型配置；代码执行失败查 Docker；取数失败查网络和 SEC 限流；卡片显示“校验未通过”时看它列出的原因。
-
 ## 已知限制
 
 - 只支持向 SEC 申报的公司。40-F 通过引用并入的正文可能取不到，会列为缺口。
