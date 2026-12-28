@@ -127,7 +127,7 @@ function SimAccount() {
                   <div className="sim-columns">
                     <section>
                       <h2>{t('simAccount.holdings')}</h2>
-                      <Holdings account={account} hidden={hidden} />
+                      <Holdings account={account} today={today} hidden={hidden} />
                     </section>
                     <aside>
                       <section>

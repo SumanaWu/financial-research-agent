@@ -1,12 +1,12 @@
 import { useTranslation } from 'react-i18next';
 import { TickerLabel } from '@/components/TickerLogo';
 import { useLocale } from '@/hooks/useLocale';
-import { formatTimestamp } from '@/lib/format';
+import { formatCalendarMonthDay, formatTimestamp } from '@/lib/format';
 import type { SimAccountState } from '../utils/api';
 import { HIDDEN, moveColor, NONE, percent, shares, signedPercent, usd } from '../utils/format';
 
 /** What the account holds, largest first, and its cash. */
-export function Holdings({ account, hidden }: { account: SimAccountState; hidden: boolean }) {
+export function Holdings({ account, today, hidden }: { account: SimAccountState; today: string; hidden: boolean }) {
   const { t } = useTranslation();
   const locale = useLocale();
   const money = (v: number) => (hidden ? HIDDEN : usd(v, locale));
@@ -19,7 +19,7 @@ export function Holdings({ account, hidden }: { account: SimAccountState; hidden
             <th className="sim-num">{t('simAccount.col.quantity')}</th>
             <th className="sim-num">{t('simAccount.col.cost')}</th>
             <th className="sim-num">{t('simAccount.col.price')}</th>
-            <th className="sim-num">{t('simAccount.col.today')}</th>
+            <th className="sim-num">{account.day === today ? t('simAccount.col.today') : formatCalendarMonthDay(account.day, locale)}</th>
             <th className="sim-num">{t('simAccount.col.gain')}</th>
             <th className="sim-num">{t('simAccount.col.value')}</th>
             <th className="sim-num">{t('simAccount.col.weight')}</th>

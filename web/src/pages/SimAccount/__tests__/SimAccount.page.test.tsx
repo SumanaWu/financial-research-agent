@@ -41,6 +41,11 @@ beforeEach(() => {
 });
 
 describe('the simulated account page', () => {
+  it('names the session its day change belongs to once that day is over', async () => {
+    page();
+    expect(await screen.findByRole('columnheader', { name: 'Dec 24' })).toBeInTheDocument();
+  });
+
   it('invites to open one, and sends the amount that was typed', async () => {
     vi.mocked(api.getSimAccount).mockResolvedValue({ account: null, available: true });
     vi.mocked(api.openSimAccount).mockResolvedValue({ account, available: true });
