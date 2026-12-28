@@ -1,0 +1,153 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1010" width="1080" height="1010" role="img" aria-labelledby="t d" font-family="'Helvetica Neue',Arial,'PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif">
+<title id="t">FinWorkbench 多 Agent 架构</title>
+<desc id="d">用户把目标交给主 Agent；主 Agent 用固定流程、自由派活或动态团队三种方式派给成员；成员通过信箱和协作板交流；结果经过质量关口才交付。</desc>
+<defs><marker id="a" viewBox="0 0 10 10" refX="8.6" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 .8 9 5 0 9.2z" fill="#7C8B9A"/></marker><marker id="b" viewBox="0 0 10 10" refX="8.6" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 .8 9 5 0 9.2z" fill="#7C8B9A"/></marker></defs>
+<rect x=".7" y=".7" width="1078.6" height="1008.6" rx="14" fill="#fff" stroke="#D5DCE4" stroke-width="1.4"/>
+<rect x="24" y="24" width="420" height="66" rx="8" fill="#FBF1DC" stroke="#C4994C" stroke-width="1.5"/>
+<g transform="translate(36 37.5)" fill="none" stroke="#94702C" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="6" r="3.4"/><path d="M3.2 17.6c.6-4 3.3-6 6.8-6s6.2 2 6.8 6"/></g>
+<text x="62" y="52.26" font-size="16" font-weight="600" fill="#1E2A38" text-anchor="start">用户</text>
+<text x="36" y="74.26" font-size="14" fill="#5A6878" text-anchor="start">提问 · 插话 · 回答成员的问题 · 作最后决定</text>
+<rect x="636" y="24" width="420" height="66" rx="8" fill="#DDE7F4" stroke="#2A5290" stroke-width="1.5"/>
+<g transform="translate(648 37.5)" fill="none" stroke="#2A5290" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7.6"/><path d="M10 5.6V10l3 2"/></g>
+<text x="674" y="52.26" font-size="16" font-weight="600" fill="#1E2A38" text-anchor="start">定时与事件</text>
+<text x="648" y="74.26" font-size="14" fill="#5A6878" text-anchor="start">新财报提醒 · 自动化任务 · 模拟账户自动运行</text>
+<rect x="24" y="132" width="716" height="78" rx="8" fill="#E3F2FB" stroke="#56ACDD" stroke-width="1.5"/>
+<g transform="translate(36 150.5)" fill="none" stroke="#2B7DAE" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="14" height="10.5" rx="3"/><path d="M10 6V2.5"/><circle cx="10" cy="2.2" r="1" fill="#2B7DAE"/><path d="M7.4 10.2v1.8M12.6 10.2v1.8"/></g>
+<text x="62" y="166.98" font-size="18" font-weight="600" fill="#1E2A38" text-anchor="start">主 Agent</text>
+<text x="36" y="188.98" font-size="14" fill="#5A6878" text-anchor="start">Analyst 负责一个工作区；Chief of Staff 统筹多家公司。理解目标、写任务单、派活、汇报</text>
+<rect x="776" y="132" width="280" height="78" rx="8" fill="#DDE7F4" stroke="#2A5290" stroke-width="1.5"/>
+<g transform="translate(788 141)" fill="none" stroke="#2A5290" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5 2 10l4 5M14 5l4 5-4 5M11.5 3.5l-3 13"/></g>
+<text x="814" y="155.76" font-size="16" font-weight="600" fill="#1E2A38" text-anchor="start">能力登记</text>
+<text x="788" y="177.76" font-size="14" fill="#5A6878" text-anchor="start">流程、角色、技能各有能力卡</text>
+<text x="788" y="198.76" font-size="14" fill="#5A6878" text-anchor="start">按卡上的权限放行</text>
+<path d="M234 90 L234 132" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)" marker-start="url(#b)"/>
+<path d="M690 90 L690 132" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M776 171 L740 171" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="24" y="246" width="1032" height="164" rx="12" fill="#FAFBFC" stroke="#D5DCE4" stroke-width="1.3"/>
+<text x="40" y="271" font-size="16" font-weight="600" fill="#1E2A38" text-anchor="start">三种派活方式</text>
+<text x="151.84" y="271" font-size="14" fill="#5A6878" text-anchor="start">共用一个执行引擎，可以互相调用</text>
+<rect x="40" y="284" width="324" height="74" rx="8" fill="#DDE7F4" stroke="#2A5290" stroke-width="1.5"/>
+<g transform="translate(52 291)" fill="none" stroke="#2A5290" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5 2 10l4 5M14 5l4 5-4 5M11.5 3.5l-3 13"/></g>
+<text x="78" y="305.76" font-size="16" font-weight="600" fill="#1E2A38" text-anchor="start">固定流程</text>
+<text x="52" y="327.76" font-size="14" fill="#5A6878" text-anchor="start">步骤写好，反复做、要可复现</text>
+<text x="52" y="348.76" font-size="14" fill="#5A6878" text-anchor="start">公司研究 · 投资讨论 · 备忘录 · 自定义</text>
+<rect x="378" y="284" width="324" height="74" rx="8" fill="#E3F2FB" stroke="#56ACDD" stroke-width="1.5"/>
+<g transform="translate(390 291)" fill="none" stroke="#2B7DAE" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="14" height="10.5" rx="3"/><path d="M10 6V2.5"/><circle cx="10" cy="2.2" r="1" fill="#2B7DAE"/><path d="M7.4 10.2v1.8M12.6 10.2v1.8"/></g>
+<text x="416" y="305.76" font-size="16" font-weight="600" fill="#1E2A38" text-anchor="start">自由派活</text>
+<text x="390" y="327.76" font-size="14" fill="#5A6878" text-anchor="start">主 Agent 边做边派，缺什么补什么</text>
+<text x="390" y="348.76" font-size="14" fill="#5A6878" text-anchor="start">没有现成流程的多数任务</text>
+<rect x="716" y="284" width="324" height="74" rx="8" fill="#E3F2FB" stroke="#56ACDD" stroke-width="1.5"/>
+<g transform="translate(728 291)" fill="none" stroke="#2B7DAE" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="14" height="10.5" rx="3"/><path d="M10 6V2.5"/><circle cx="10" cy="2.2" r="1" fill="#2B7DAE"/><path d="M7.4 10.2v1.8M12.6 10.2v1.8"/></g>
+<text x="754" y="305.76" font-size="16" font-weight="600" fill="#1E2A38" text-anchor="start">动态团队</text>
+<text x="728" y="327.76" font-size="14" fill="#5A6878" text-anchor="start">模型排计划，程序检查后执行</text>
+<text x="728" y="348.76" font-size="14" fill="#5A6878" text-anchor="start">用户要求组队，或要求逐句核对</text>
+<rect x="40" y="370" width="1000" height="30" rx="8" fill="#DDE7F4" stroke="#2A5290" stroke-width="1.5"/>
+<text x="540" y="388.26" font-size="14" fill="#5A6878" text-anchor="middle">执行引擎：并发与派活上限 · 按失败原因重试 · 任务大小与超时 · 运行账本 · 断点续跑</text>
+<path d="M382 210 L382 246" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="24" y="446" width="760" height="232" rx="12" fill="#FAFBFC" stroke="#D5DCE4" stroke-width="1.3"/>
+<text x="40" y="471" font-size="16" font-weight="600" fill="#1E2A38" text-anchor="start">成员</text>
+<text x="85.28" y="471" font-size="14" fill="#5A6878" text-anchor="start">各司其职，只收到与自己有关的内容</text>
+<rect x="40" y="484" width="236" height="52" rx="8" fill="#E3F2FB" stroke="#56ACDD" stroke-width="1.5"/>
+<g transform="translate(52 491.75)" fill="none" stroke="#2B7DAE" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="14" height="10.5" rx="3"/><path d="M10 6V2.5"/><circle cx="10" cy="2.2" r="1" fill="#2B7DAE"/><path d="M7.4 10.2v1.8M12.6 10.2v1.8"/></g>
+<text x="78" y="505.65" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">research</text>
+<text x="52" y="526.15" font-size="13" fill="#5A6878" text-anchor="start">联网查资料</text>
+<rect x="286" y="484" width="236" height="52" rx="8" fill="#E3F2FB" stroke="#56ACDD" stroke-width="1.5"/>
+<g transform="translate(298 491.75)" fill="none" stroke="#2B7DAE" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="14" height="10.5" rx="3"/><path d="M10 6V2.5"/><circle cx="10" cy="2.2" r="1" fill="#2B7DAE"/><path d="M7.4 10.2v1.8M12.6 10.2v1.8"/></g>
+<text x="324" y="505.65" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">data-prep</text>
+<text x="298" y="526.15" font-size="13" fill="#5A6878" text-anchor="start">取数与清洗</text>
+<rect x="532" y="484" width="236" height="52" rx="8" fill="#E3F2FB" stroke="#56ACDD" stroke-width="1.5"/>
+<g transform="translate(544 491.75)" fill="none" stroke="#2B7DAE" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="14" height="10.5" rx="3"/><path d="M10 6V2.5"/><circle cx="10" cy="2.2" r="1" fill="#2B7DAE"/><path d="M7.4 10.2v1.8M12.6 10.2v1.8"/></g>
+<text x="570" y="505.65" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">general-purpose</text>
+<text x="544" y="526.15" font-size="13" fill="#5A6878" text-anchor="start">通用任务</text>
+<rect x="40" y="546" width="236" height="52" rx="8" fill="#E3F2FB" stroke="#56ACDD" stroke-width="1.5"/>
+<g transform="translate(52 553.75)" fill="none" stroke="#2B7DAE" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="14" height="10.5" rx="3"/><path d="M10 6V2.5"/><circle cx="10" cy="2.2" r="1" fill="#2B7DAE"/><path d="M7.4 10.2v1.8M12.6 10.2v1.8"/></g>
+<text x="78" y="567.65" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">sec-analyst</text>
+<text x="52" y="588.15" font-size="13" fill="#5A6878" text-anchor="start">申报分析</text>
+<rect x="286" y="546" width="236" height="52" rx="8" fill="#E3F2FB" stroke="#56ACDD" stroke-width="1.5"/>
+<g transform="translate(298 553.75)" fill="none" stroke="#2B7DAE" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="14" height="10.5" rx="3"/><path d="M10 6V2.5"/><circle cx="10" cy="2.2" r="1" fill="#2B7DAE"/><path d="M7.4 10.2v1.8M12.6 10.2v1.8"/></g>
+<text x="324" y="567.65" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">valuation-analyst</text>
+<text x="298" y="588.15" font-size="13" fill="#5A6878" text-anchor="start">估值</text>
+<rect x="532" y="546" width="236" height="52" rx="8" fill="#E3F2FB" stroke="#56ACDD" stroke-width="1.5"/>
+<g transform="translate(544 553.75)" fill="none" stroke="#2B7DAE" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="14" height="10.5" rx="3"/><path d="M10 6V2.5"/><circle cx="10" cy="2.2" r="1" fill="#2B7DAE"/><path d="M7.4 10.2v1.8M12.6 10.2v1.8"/></g>
+<text x="570" y="567.65" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">equity-analyst</text>
+<text x="544" y="588.15" font-size="13" fill="#5A6878" text-anchor="start">综合判断</text>
+<rect x="40" y="608" width="236" height="52" rx="8" fill="#E3F2FB" stroke="#56ACDD" stroke-width="1.5"/>
+<g transform="translate(52 615.75)" fill="none" stroke="#2B7DAE" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="14" height="10.5" rx="3"/><path d="M10 6V2.5"/><circle cx="10" cy="2.2" r="1" fill="#2B7DAE"/><path d="M7.4 10.2v1.8M12.6 10.2v1.8"/></g>
+<text x="78" y="629.65" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">research-editor</text>
+<text x="52" y="650.15" font-size="13" fill="#5A6878" text-anchor="start">主编：去重、摘要</text>
+<rect x="286" y="608" width="236" height="52" rx="8" fill="#E3F2FB" stroke="#56ACDD" stroke-width="1.5"/>
+<g transform="translate(298 615.75)" fill="none" stroke="#2B7DAE" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="14" height="10.5" rx="3"/><path d="M10 6V2.5"/><circle cx="10" cy="2.2" r="1" fill="#2B7DAE"/><path d="M7.4 10.2v1.8M12.6 10.2v1.8"/></g>
+<text x="324" y="629.65" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">report-builder</text>
+<text x="298" y="650.15" font-size="13" fill="#5A6878" text-anchor="start">做成品文件</text>
+<rect x="532" y="608" width="236" height="52" rx="8" fill="#FFFFFF" stroke="#A9B5C1" stroke-width="1.5" stroke-dasharray="5 4"/>
+<g transform="translate(544 615.75)" fill="none" stroke="#66737F" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="14" height="10.5" rx="3"/><path d="M10 6V2.5"/><circle cx="10" cy="2.2" r="1" fill="#66737F"/><path d="M7.4 10.2v1.8M12.6 10.2v1.8"/></g>
+<text x="570" y="629.65" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">插件带来的角色</text>
+<text x="544" y="650.15" font-size="13" fill="#5A6878" text-anchor="start">装插件即可增加</text>
+<rect x="806" y="446" width="250" height="232" rx="12" fill="#F6FAF9" stroke="#D5DCE4" stroke-width="1.3"/>
+<text x="822" y="471" font-size="16" font-weight="600" fill="#1E2A38" text-anchor="start">核验区</text>
+<text x="883.92" y="471" font-size="14" fill="#5A6878" text-anchor="start">闭卷，不收信</text>
+<rect x="822" y="484" width="218" height="94" rx="8" fill="#D9F0E9" stroke="#1E8A6E" stroke-width="1.5"/>
+<g transform="translate(834 501)" fill="none" stroke="#1A7A61" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 1.8 17 4.4v5.2c0 4.2-3 7.2-7 8.6-4-1.4-7-4.4-7-8.6V4.4z"/><path d="m6.8 9.8 2.3 2.4 4.2-4.6"/></g>
+<text x="860" y="515.76" font-size="16" font-weight="600" fill="#1E2A38" text-anchor="start">verifier</text>
+<text x="834" y="537.76" font-size="14" fill="#5A6878" text-anchor="start">逐句判断：引用能否</text>
+<text x="834" y="558.76" font-size="14" fill="#5A6878" text-anchor="start">支撑这句话；只读不改</text>
+<text x="822" y="606" font-size="14" font-weight="600" fill="#1E2A38" text-anchor="start">写的人不核自己</text>
+<text x="822" y="628" font-size="14" font-weight="600" fill="#1E2A38" text-anchor="start">核的人不写</text>
+<text x="822" y="654" font-size="13" fill="#5A6878" text-anchor="start">谁都不能给核验员写信</text>
+<path d="M382 410 L382 446" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M931 410 L931 446" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="24" y="718" width="372" height="74" rx="8" fill="#DDE7F4" stroke="#2A5290" stroke-width="1.5"/>
+<g transform="translate(36 725)" fill="none" stroke="#2A5290" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="16" height="12" rx="2"/><path d="m2.6 5.4 7.4 5.8 7.4-5.8"/></g>
+<text x="62" y="739.76" font-size="16" font-weight="600" fill="#1E2A38" text-anchor="start">信箱</text>
+<text x="36" y="761.76" font-size="14" fill="#5A6878" text-anchor="start">问 · 答 · 通知 · 交接；可以边等边做</text>
+<text x="36" y="782.76" font-size="14" fill="#5A6878" text-anchor="start">防互相等待、去重、未读退回</text>
+<rect x="412" y="718" width="372" height="74" rx="8" fill="#DDE7F4" stroke="#2A5290" stroke-width="1.5"/>
+<g transform="translate(424 725)" fill="none" stroke="#2A5290" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2h8l4 4v12H4z"/><path d="M12 2v4h4M7 10h6M7 13.5h6"/></g>
+<text x="450" y="739.76" font-size="16" font-weight="600" fill="#1E2A38" text-anchor="start">协作板</text>
+<text x="424" y="761.76" font-size="14" fill="#5A6878" text-anchor="start">发现 · 产物 · 请求 · 争议，每条都有来源</text>
+<text x="424" y="782.76" font-size="14" fill="#5A6878" text-anchor="start">数字对不上时标为有争议</text>
+<path d="M210 678 L210 718" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)" marker-start="url(#b)"/>
+<path d="M598 678 L598 718" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)" marker-start="url(#b)"/>
+<rect x="806" y="718" width="250" height="74" rx="8" fill="#D9F0E9" stroke="#1E8A6E" stroke-width="1.5"/>
+<g transform="translate(818 725)" fill="none" stroke="#1A7A61" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 1.8 17 4.4v5.2c0 4.2-3 7.2-7 8.6-4-1.4-7-4.4-7-8.6V4.4z"/><path d="m6.8 9.8 2.3 2.4 4.2-4.6"/></g>
+<text x="844" y="739.76" font-size="16" font-weight="600" fill="#1E2A38" text-anchor="start">质量关口</text>
+<text x="818" y="761.76" font-size="14" fill="#5A6878" text-anchor="start">程序核数字与引用 → 逐句</text>
+<text x="818" y="782.76" font-size="14" fill="#5A6878" text-anchor="start">核验 → 改一次 → 不过就删</text>
+<path d="M931 678 L931 718" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)" marker-start="url(#b)"/>
+<path d="M784 755 L806 755" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="806" y="828" width="250" height="46" rx="8" fill="#FBF1DC" stroke="#C4994C" stroke-width="1.5"/>
+<g transform="translate(818 842.5)" fill="none" stroke="#94702C" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2h8l4 4v12H4z"/><path d="M12 2v4h4M7 10h6M7 13.5h6"/></g>
+<text x="844" y="856.4" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">交付：报告 · 表格 · 回答</text>
+<path d="M931 792 L931 828" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="24" y="828" width="760" height="46" rx="8" fill="#EBEFF3" stroke="#8592A0" stroke-width="1.5"/>
+<g transform="translate(36 842.5)" fill="none" stroke="#5F6D7A" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="10" cy="4.6" rx="6.6" ry="2.6"/><path d="M3.4 4.6v10.8c0 1.4 3 2.6 6.6 2.6s6.6-1.2 6.6-2.6V4.6M3.4 10c0 1.4 3 2.6 6.6 2.6s6.6-1.2 6.6-2.6"/></g>
+<text x="62" y="856.4" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">沙箱 · 数据源（SEC · FRED · Alpaca · Yahoo · 搜索）· 模型 · 数据库</text>
+<rect x="24" y="888" width="1032" height="44" rx="8" fill="#2A5290" stroke="#2A5290" stroke-width="1.5"/>
+<text x="540" y="912.51" font-size="15" fill="#E6ECF3" text-anchor="middle">底线由程序把关：数字 · 引用 · 截止日 · 封存 · 权限。任何流程、角色或提示词都不能绕过</text>
+<path d="M24 952H1056" stroke="#D5DCE4"/>
+<rect x="177.95" y="963" width="26" height="26" rx="6" fill="#DDE7F4" stroke="#2A5290" stroke-width="1.4"/>
+<g transform="translate(182.95 968) scale(.8)">
+<g transform="translate(0 0)" fill="none" stroke="#2A5290" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5 2 10l4 5M14 5l4 5-4 5M11.5 3.5l-3 13"/></g>
+</g>
+<text x="211.95" y="981" font-size="14" fill="#1E2A38" text-anchor="start">程序（确定的事）</text>
+<rect x="349.95" y="963" width="26" height="26" rx="6" fill="#E3F2FB" stroke="#56ACDD" stroke-width="1.4"/>
+<g transform="translate(354.95 968) scale(.8)">
+<g transform="translate(0 0)" fill="none" stroke="#2B7DAE" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="14" height="10.5" rx="3"/><path d="M10 6V2.5"/><circle cx="10" cy="2.2" r="1" fill="#2B7DAE"/><path d="M7.4 10.2v1.8M12.6 10.2v1.8"/></g>
+</g>
+<text x="383.95" y="981" font-size="14" fill="#1E2A38" text-anchor="start">写作 / 分析 Agent</text>
+<rect x="524.05" y="963" width="26" height="26" rx="6" fill="#D9F0E9" stroke="#1E8A6E" stroke-width="1.4"/>
+<g transform="translate(529.05 968) scale(.8)">
+<g transform="translate(0 0)" fill="none" stroke="#1A7A61" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 1.8 17 4.4v5.2c0 4.2-3 7.2-7 8.6-4-1.4-7-4.4-7-8.6V4.4z"/><path d="m6.8 9.8 2.3 2.4 4.2-4.6"/></g>
+</g>
+<text x="558.05" y="981" font-size="14" fill="#1E2A38" text-anchor="start">独立核验</text>
+<rect x="640.05" y="963" width="26" height="26" rx="6" fill="#FBF1DC" stroke="#C4994C" stroke-width="1.4"/>
+<g transform="translate(645.05 968) scale(.8)">
+<g transform="translate(0 0)" fill="none" stroke="#94702C" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="6" r="3.4"/><path d="M3.2 17.6c.6-4 3.3-6 6.8-6s6.2 2 6.8 6"/></g>
+</g>
+<text x="674.05" y="981" font-size="14" fill="#1E2A38" text-anchor="start">用户与交付</text>
+<rect x="770.05" y="963" width="26" height="26" rx="6" fill="#EBEFF3" stroke="#8592A0" stroke-width="1.4"/>
+<g transform="translate(775.05 968) scale(.8)">
+<g transform="translate(0 0)" fill="none" stroke="#5F6D7A" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="10" cy="4.6" rx="6.6" ry="2.6"/><path d="M3.4 4.6v10.8c0 1.4 3 2.6 6.6 2.6s6.6-1.2 6.6-2.6V4.6M3.4 10c0 1.4 3 2.6 6.6 2.6s6.6-1.2 6.6-2.6"/></g>
+</g>
+<text x="804.05" y="981" font-size="14" fill="#1E2A38" text-anchor="start">存储与外部服务</text>
+</svg>
