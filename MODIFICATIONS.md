@@ -1,6 +1,6 @@
 # 修改说明
 
-以下文件已被修改：
+和最初的开源代码相比，下面这些文件改过项目的显示名称或链接：
 
 - `cli/package.json`
 - `cli/sandbox/shim`
@@ -37,4 +37,4 @@
 - `web/src/locales/zh-CN.json`
 - `web/src/pages/ChatAgent/session/history/__tests__/fixtures/replayMidResume.json`
 
-**此后的修改**：公司研究流水线、多 Agent 协作、质量核对等功能都是新增或改写的，逐项记录在 git 历史里。
+其他改动更多：公司研究流水线、多 Agent 协作、质量核对、投资讨论和模拟账户等功能，都是后来新增或改写的。每一处改动都能在 git 历史里查到。
