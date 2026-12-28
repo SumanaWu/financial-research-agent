@@ -292,7 +292,7 @@ def test_a_turn_on_an_own_computer_that_names_none_is_refused():
 def test_the_agent_build_is_handed_the_turns_launcher_for_its_computer():
     inputs = AgentInputs(
         user_id="user-1", thread_id="t-1", workspace_id="ws-1", role="analyst", project=None, tool_view=MagicMock(),
-        user_profile=None, direct_mcp=MagicMock(), computer_id="c-1",
+        user_profile=None, direct_mcp=MagicMock(), computer_id="c-1", account_tools=(),
     )
     sandbox = _ssh_sandbox()
     admitted = Admitted(saved="saved_token")
