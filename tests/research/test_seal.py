@@ -50,8 +50,10 @@ def folder(tmp_path):
 
 
 class Shell:
-    def __init__(self, cwd):
-        self.cwd = cwd
+    """A machine's shell: it opens in the computer's root, above the workspaces."""
+
+    def __init__(self, workspace):
+        self.workspace_dir, self.cwd = str(workspace), workspace.parent
 
     async def aexecute(self, command, timeout=None):
         done = subprocess.run(command, shell=True, cwd=self.cwd, capture_output=True, text=True, timeout=60)

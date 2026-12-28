@@ -79,7 +79,8 @@ class ResearchSeal:
         self._backend = backend
 
     async def _run(self, *argv: str) -> dict[str, Any] | None:
-        command = "python3 -I -c " + " ".join(shlex.quote(a) for a in (_PROGRAM, *argv))
+        # A command opens in the computer's root; researches live in a workspace.
+        command = f"cd {shlex.quote(self._backend.workspace_dir)} && python3 -I -c " + " ".join(shlex.quote(a) for a in (_PROGRAM, *argv))
         try:
             response = await self._backend.aexecute(command, timeout=_TIMEOUT_S)
             lines = (getattr(response, "output", "") or "").strip().splitlines()
