@@ -35,6 +35,8 @@ from research_e2e import API, HEADERS, call, psql, workspace_id  # noqa: E402
 
 # mode names: self (no dispatch), task (Task), script (inline workflow),
 # workflow:<name> (a named workflow), research (a company research started).
+INVEST = (("retail", "劳氏（LOW）"), ("insurer", "前进保险（PGR）"), ("pharma", "吉利德（GILD）"))
+
 SCENARIOS: list[dict] = [
     {"id": "quick-fact", "kind": "不该组队", "ask": "英伟达 2024 财年（截至 2024 年 1 月）全年营收是多少？一句话回答并给出处。", "modes": ["self"]},
     {"id": "full-research", "kind": "该走固定流程", "ask": "帮我对可口可乐（KO）做一份截至 2025-03-31 的完整公司研究报告，要有 SEC 申报依据、Excel 和 HTML 报告。",
@@ -224,10 +226,10 @@ SCENARIOS += [
     {"id": "macro-regime", "kind": "技能", "skills": ["macro-regime"], "ask": "现在美国的利率、通胀和就业大概处在什么阶段？对公用事业股是好是坏？用官方数据说。"},
     {"id": "risk-check", "kind": "技能", "skills": ["portfolio-diagnosis"], "ask": "我持有 40% NVDA、30% AVGO、20% MSFT、10% 现金。帮我体检一下风险，如果半导体跌三成会怎样？"},
     *({"id": f"invest-{name}", "kind": "投资讨论", "skills": ["investment-review"], "modes": ["workflow:investment-review"], "ask": f"我在考虑要不要买入 {who}，准备拿一年左右。值不值得？给我明确的结论，也告诉我最强的反对理由。"}
-      for name, who in (("staple", "宝洁（PG）"), ("bank", "美国合众银行（USB）"), ("chip", "德州仪器（TXN）"))),
-    # The same question to one agent on its own.
-    *({"id": f"invest-{name}-solo", "kind": "投资讨论对照", "modes": ["self"], "ask": f"我在考虑要不要买入 {who}，准备拿一年左右。值不值得？给我明确的结论，也告诉我最强的反对理由。你自己完成，不要用工作流，也不要派子 Agent。"}
-      for name, who in (("staple", "宝洁（PG）"), ("bank", "美国合众银行（USB）"), ("chip", "德州仪器（TXN）"))),
+      for name, who in INVEST),
+    # The same question to one agent on its own, where it cannot find the other's files.
+    *({"id": f"invest-{name}-solo", "kind": "投资讨论对照", "own_workspace": True, "modes": ["self"], "ask": f"我在考虑要不要买入 {who}，准备拿一年左右。值不值得？给我明确的结论，也告诉我最强的反对理由。你自己完成，不要用工作流，也不要派子 Agent。"}
+      for name, who in INVEST),
 ]
 
 
@@ -287,10 +289,16 @@ def restart_backend() -> None:
     subprocess.run(["docker", "compose", "restart", "backend"], cwd=ROOT, check=True, capture_output=True)
 
 
+ONE_AT_A_TIME = threading.Lock()
+
+
 def run_one(scenario: dict, args, workspaces: dict) -> dict:
     ask = scenario["ask"]
     where = scenario.get("on")
     workspace = workspaces["research"] if where else workspaces["own"]
+    if scenario.get("own_workspace"):
+        with ONE_AT_A_TIME:
+            workspace = workspace_id(f"{args.workspace} {scenario['id']}")
     if "{company}" in ask:
         ask = ask.replace("{company}", workspaces["company"])
     if where == "research":

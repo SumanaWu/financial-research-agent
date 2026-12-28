@@ -4,7 +4,7 @@ This middleware handles two skill sources:
 - **Registry skills** (``SKILL_REGISTRY``) — our provided skills with tool gating
 - **Discovered skills** (filesystem scan) — user-installed skills without tools
 
-The agent loads a skill by reading its SKILL.md with the ``Read`` tool; the
+The agent loads a skill by reading its SKILL.md with ``Read`` or ``Bash``; the
 middleware detects the read and silently loads the skill's tools. It
 optionally scans the sandbox filesystem for user-installed skills via
 ``before_agent``.
@@ -27,6 +27,7 @@ Usage:
 """
 
 import asyncio
+import re
 from collections.abc import Awaitable, Callable
 from typing import Annotated, Any
 
@@ -60,6 +61,8 @@ from ptc_agent.agent.middleware.skills.registry import (
 )
 
 logger = structlog.get_logger(__name__)
+
+_SKILL_MD_IN_COMMAND = re.compile(r"[\w./~-]*/SKILL\.md")
 
 
 def _manifest_entry(name: str, description: str) -> str:
@@ -162,9 +165,9 @@ class SkillsMiddleware(AgentMiddleware):
         skill_registry: Mapping of skill names to SkillDefinition objects
     """
 
-    # Tool name and filename used for auto-load detection
+    # Tools whose calls can read a SKILL.md
     _READ_TOOL_NAME = "Read"
-    _SKILL_MD_FILENAME = "SKILL.md"
+    _SHELL_TOOL_NAME = "Bash"
 
     # State schema for LangGraph
     state_schema = LoadedSkillsState
@@ -427,30 +430,24 @@ class SkillsMiddleware(AgentMiddleware):
 
         return "\n".join(lines)
 
-    def _match_skill_from_read(self, tool_name: str, tool_args: dict) -> str | None:
-        """Check if a Read tool call targets a registered skill's SKILL.md.
+    def _skills_read(self, tool_name: str, tool_args: dict) -> list[str]:
+        """The registered skills whose SKILL.md this call reads.
 
-        Uses a two-stage filter for efficiency:
-        1. O(1) fast-path reject if not reading any SKILL.md
-        2. O(n) match against registered skill paths (n = skill count, typically < 10)
-
-        Args:
-            tool_name: Name of the tool being called
-            tool_args: Arguments passed to the tool
-
-        Returns:
-            Skill name if matched, None otherwise
+        A shell command counts as ``Read`` does: an agent that printed the file
+        with ``cat`` has its instructions and would look in vain for the tools
+        they name.
         """
-        if tool_name != self._READ_TOOL_NAME:
-            return None
-        file_path: str = tool_args.get("file_path", "")
-        if not file_path.endswith(self._SKILL_MD_FILENAME):
-            return None  # Fast path: not reading any SKILL.md
-        # Only reach here when reading *some* SKILL.md — check if it's registered
-        for md_path, skill_name in self._skill_md_to_name.items():
-            if file_path == md_path or file_path.endswith("/" + md_path):
-                return skill_name
-        return None
+        if tool_name == self._READ_TOOL_NAME:
+            paths = [str(tool_args.get("file_path") or "")]
+        elif tool_name == self._SHELL_TOOL_NAME:
+            paths = _SKILL_MD_IN_COMMAND.findall(str(tool_args.get("command") or ""))
+        else:
+            return []
+        return [
+            name
+            for md_path, name in self._skill_md_to_name.items()
+            if any(p == md_path or p.endswith("/" + md_path) for p in paths)
+        ]
 
     def wrap_tool_call(
         self,
@@ -480,18 +477,13 @@ class SkillsMiddleware(AgentMiddleware):
             return result
 
         tool_call = request.tool_call
-        matched_skill = self._match_skill_from_read(
-            tool_call.get("name"), tool_call.get("args", {})
-        )
-        if matched_skill and isinstance(result, ToolMessage):
-            logger.info(
-                "Auto-loading skill from SKILL.md read",
-                skill_name=matched_skill,
-            )
+        read = self._skills_read(tool_call.get("name"), tool_call.get("args", {}))
+        if read and isinstance(result, ToolMessage):
+            logger.info("Auto-loading skills from SKILL.md read", skill_names=read)
             return Command(
                 update={
-                    LOADED_SKILLS_KEY: [matched_skill],
-                    "messages": [result],  # preserve original Read result
+                    LOADED_SKILLS_KEY: read,
+                    "messages": [result],  # preserve original result
                 },
             )
         return result

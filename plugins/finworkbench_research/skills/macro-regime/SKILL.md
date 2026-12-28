@@ -20,4 +20,4 @@ Read the series, not the commentary about them. One script with `tools.macro` ge
 - For a company or portfolio, name the channel before the effect: floating debt due, demand that needs credit, input costs, the currency, the discount rate on distant profits. Check it in the company's own filing or figures. Without a channel there is no effect to claim.
 - Say what would change the reading, and the date of the next release that could (`get_economic_calendar`).
 
-No forecast of the next rate decision as fact; market pricing is a price. About 250 words and one table.
+No forecast of the next rate decision as fact; market pricing is a price. About 250 words and one table, in the reply: no report or chart file unless asked.

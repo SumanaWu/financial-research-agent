@@ -10,6 +10,8 @@ from unittest.mock import MagicMock
 
 import pytest
 import yaml
+from langchain_core.messages import ToolMessage
+from langgraph.types import Command
 
 import ptc_agent.agent.middleware.skills.middleware as middleware_module
 import ptc_agent.agent.middleware.skills.registry as registry
@@ -51,7 +53,6 @@ def test_skill_registered_as_name_gated_skill():
     skill = SKILL_REGISTRY[SKILL_NAME]
     assert skill.name == SKILL_NAME
     assert skill.tool_names == (TOOL_NAME, "SaveWorkflow")
-    assert skill.tool_names == (TOOL_NAME, "SaveWorkflow")
     assert skill.skill_md_path == f"skills/{SKILL_NAME}/SKILL.md"
     assert not skill.hidden
     assert SKILL_NAME in get_skill_registry()
@@ -72,7 +73,7 @@ def test_skill_md_frontmatter_matches_registry(shipped_skill_md):
 
 def test_tool_hidden_until_skill_loaded():
     middleware = SkillsMiddleware()
-    assert middleware._tool_to_skills[TOOL_NAME] == {SKILL_NAME}
+    assert SKILL_NAME in middleware._tool_to_skills[TOOL_NAME]
 
     run_workflow = SimpleNamespace(name=TOOL_NAME)
     plain = SimpleNamespace(name="execute_code")
@@ -98,19 +99,45 @@ def test_manifest_advertises_skill_and_gated_tool():
     assert f"(tools: {TOOL_NAME}, SaveWorkflow)" in manifest
 
 
-def test_read_of_skill_md_autoloads():
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("tool", "args", "loads"),
+    [
+        ("Read", {"file_path": f".agents/skills/{SKILL_NAME}/SKILL.md"}, [SKILL_NAME]),
+        ("Read", {"file_path": f"/home/workspace/A b/.agents/skills/{SKILL_NAME}/SKILL.md"}, [SKILL_NAME]),
+        ("Bash", {"command": f"cat agent.md; echo ---; cat .agents/skills/{SKILL_NAME}/SKILL.md | head -60"}, [SKILL_NAME]),
+        ("Bash", {"command": f'sed -n 1,80p "/home/workspace/A b/.agents/skills/{SKILL_NAME}/SKILL.md"'}, [SKILL_NAME]),
+        ("Bash", {"command": f"ls -la .agents/skills/{SKILL_NAME}/"}, []),
+        ("Bash", {"command": "cat notes/SKILL.md"}, []),
+        ("Write", {"file_path": f".agents/skills/{SKILL_NAME}/SKILL.md"}, []),
+    ],
+)
+async def test_reading_the_skill_md_unlocks_its_tools(tool, args, loads):
+    """However the file was read: an agent that printed it with ``cat`` follows
+    its instructions and would find the tool they name missing."""
     middleware = SkillsMiddleware()
-    matched = middleware._match_skill_from_read(
-        "Read", {"file_path": f".agents/skills/{SKILL_NAME}/SKILL.md"}
+
+    async def handler(_):
+        return ToolMessage(content="...", tool_call_id="c1")
+
+    out = await middleware.awrap_tool_call(
+        SimpleNamespace(tool_call={"name": tool, "args": args, "id": "c1"}), handler
     )
-    assert matched == SKILL_NAME
+    assert (out.update["loaded_skills"] if isinstance(out, Command) else []) == loads
+
+
+def test_a_skill_that_runs_a_workflow_unlocks_the_tool_itself():
+    middleware = SkillsMiddleware()
+    request = _FakeRequest([SimpleNamespace(name=TOOL_NAME)], {"loaded_skills": ["investment-review"]})
+    assert _tool_names(middleware._filter_tools(request)) == [TOOL_NAME]
 
 
 def test_build_gate_drop_ungates_nothing():
     """agent.py pops the skill on a build that registers no RunWorkflow tool
     (the recursion gate) — no gate entry remains."""
-    build_registry = get_skill_registry()
-    build_registry.pop(SKILL_NAME, None)
+    build_registry = {
+        name: skill for name, skill in get_skill_registry().items() if TOOL_NAME not in skill.tool_names
+    }
     middleware = SkillsMiddleware(skill_registry=build_registry)
     assert TOOL_NAME not in middleware._tool_to_skills
     manifest = middleware.build_manifest({})

@@ -99,7 +99,7 @@ def _is_enabled(
 # the main agent binds, and only the main agent dispatches a team, so a
 # subagent's manifest, its preloads and the names a subagent setting may prefer
 # all leave them out.
-SUBAGENT_WITHHELD_SKILLS: frozenset[str] = frozenset({"chart-annotation", "team-patterns"})
+SUBAGENT_WITHHELD_SKILLS: frozenset[str] = frozenset({"chart-annotation", "team-patterns", "investment-review"})
 
 # Registry of all available skills
 # Skills are pre-registered at agent creation but tools are hidden until loaded
@@ -340,7 +340,10 @@ SKILL_REGISTRY: dict[str, SkillDefinition] = {
     "investment-review": SkillDefinition(
         name="investment-review",
         description="Whether to buy, add to, hold, trim or sell one US stock, argued from both sides and checked, and how the decision becomes an order in the simulated account when there is one. Triggers on should I buy X, should I sell X, is it time to add, 要不要买, 该不该卖, 加仓还是减仓.",
+        # Its work is a workflow, so reading it is enough to start one.
+        tool_names=("RunWorkflow",),
         skill_md_path="skills/investment-review/SKILL.md",
+        system_gate=_run_workflow_enabled,
         command="investment-review",
     ),
     "decision-review": SkillDefinition(

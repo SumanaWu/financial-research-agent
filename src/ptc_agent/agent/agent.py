@@ -695,11 +695,12 @@ class PTCAgent:
             user_skill_dir=self.config.user_skill_dir,
             workspace_skill_dir=self.config.workspace_skill_dir,
         )
-        # RunWorkflow is skill-gated: the run-workflow skill hides the tool from
-        # model requests until the agent reads its SKILL.md. Drop the skill on
-        # any build that registers no tool for it to gate.
+        # RunWorkflow is skill-gated: it stays out of model requests until the
+        # agent reads the SKILL.md of a skill that owns it. Drop those skills on
+        # any build that registers no such tool.
         if not gates.workflow_tool:
-            skill_registry.pop("run-workflow", None)
+            for name in [n for n, s in skill_registry.items() if "RunWorkflow" in s.tool_names]:
+                skill_registry.pop(name)
         # The chart-annotation skill no longer gates its tools, but its switch
         # still does: a user who turned it off, or the plugin that ships it,
         # gets neither the tools nor the prompt line naming them.
