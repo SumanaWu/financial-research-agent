@@ -362,8 +362,7 @@ async def list_stale_attempts(
                     SELECT attempt_id FROM order_attempts
                      -- COALESCE, because a row that recorded no action at all
                      -- is not one of those and is still the sweep's to settle.
-                     -- The simulated account's own matcher settles its orders.
-                     WHERE COALESCE(action, '') <> ALL(%s) AND vendor <> 'simulated'
+                     WHERE COALESCE(action, '') <> ALL(%s)
                        AND (
                              (
                                (
@@ -395,6 +394,8 @@ async def list_stale_attempts(
                              swept_at IS NULL
                              OR swept_at < NOW() - make_interval(secs => %s)
                            )
+                       -- The simulated account's own matcher settles its orders.
+                       AND vendor <> 'simulated'
                      -- Least recently swept first, stamped as taken. A row no
                      -- read can settle is skipped without a write, so ordered
                      -- by updated_at alone it held the head of every pass, and

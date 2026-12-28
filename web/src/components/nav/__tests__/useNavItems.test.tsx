@@ -35,6 +35,7 @@ let shipped: Brokerage[] | undefined;
 let servers: CatalogServer[] | undefined;
 /** How many ledger rows the one-row probe finds; `undefined` is still in flight. */
 let ledgerRows: number | undefined;
+let simOpen: boolean;
 
 /** What the shared cache holds for each query the gate asks. */
 function cached(queryKey: readonly unknown[]) {
@@ -46,6 +47,7 @@ function cached(queryKey: readonly unknown[]) {
   if (key === JSON.stringify(queryKeys.orders.any())) {
     return ledgerRows === undefined ? undefined : { items: Array(ledgerRows).fill({}), next_cursor: null };
   }
+  if (key === JSON.stringify(queryKeys.simAccount.status())) return { open: simOpen, available: true };
   throw new Error(`the nav gate asked an unexpected query: ${key}`);
 }
 
@@ -62,6 +64,7 @@ beforeEach(() => {
   shipped = [MOOMOO];
   servers = [];
   ledgerRows = 0;
+  simOpen = false;
 });
 
 describe('the primary nav', () => {
@@ -77,7 +80,7 @@ describe('the primary nav', () => {
     expect(keys()).toContain('/orders');
     // In its declared place, not appended: the gate filters the list, it does
     // not rebuild it.
-    expect(keys()).toEqual(NAV_ITEMS.map((item) => item.key));
+    expect(keys()).toEqual(NAV_ITEMS.filter((item) => item.requires !== 'simAccount').map((item) => item.key));
   });
 
   it('hides Orders while the answer is still in flight', () => {
@@ -138,6 +141,17 @@ describe('the primary nav', () => {
       }),
     ];
     expect(keys()).not.toContain('/orders');
+  });
+
+  it('puts the simulated account where Orders was, and keeps both for someone with a real broker', () => {
+    ledgerRows = 3;
+    simOpen = true;
+    expect(keys()).toContain('/sim-account');
+    expect(keys()).not.toContain('/orders');
+    servers = [httpCatalogServer({ url: MOOMOO.url, oauth_status: 'connected' })];
+    expect(keys()).toEqual(expect.arrayContaining(['/sim-account', '/orders']));
+    simOpen = false;
+    expect(keys()).not.toContain('/sim-account');
   });
 
   it('leaves the gated route itself alone', () => {

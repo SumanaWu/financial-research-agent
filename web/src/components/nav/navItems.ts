@@ -1,4 +1,4 @@
-import { Blocks, ChartCandlestick, LayoutDashboard, MessagesSquare, Receipt, Settings, Timer } from 'lucide-react';
+import { Blocks, ChartCandlestick, LayoutDashboard, MessagesSquare, Receipt, Settings, Timer, WalletCards } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
 export interface NavItem {
@@ -16,7 +16,7 @@ export interface NavItem {
    * Never a route guard: the route stays reachable by URL, and the page it
    * leads to is the one that explains an empty answer.
    */
-  requires?: 'orders';
+  requires?: 'orders' | 'simAccount';
 }
 
 // Single source of truth for primary navigation (rail + mobile tab bar).
@@ -25,6 +25,7 @@ export const NAV_ITEMS: NavItem[] = [
   { key: '/chat', icon: MessagesSquare, labelKey: 'sidebar.chatAgent', match: 'prefix' },
   { key: '/market', icon: ChartCandlestick, labelKey: 'sidebar.marketView', match: 'exact-or-sub' },
   { key: '/automations', icon: Timer, labelKey: 'sidebar.automations', match: 'exact-or-sub' },
+  { key: '/sim-account', icon: WalletCards, labelKey: 'sidebar.simAccount', match: 'exact-or-sub', requires: 'simAccount' },
   { key: '/orders', icon: Receipt, labelKey: 'sidebar.orders', match: 'exact-or-sub', requires: 'orders' },
   { key: '/plugins', icon: Blocks, labelKey: 'sidebar.plugins', match: 'exact-or-sub' },
 ];

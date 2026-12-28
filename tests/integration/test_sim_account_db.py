@@ -151,3 +151,20 @@ async def test_an_order_whose_turn_died_after_it_was_taken_still_fills(seed_user
         await conn.execute("UPDATE order_attempts SET updated_at = NOW() - INTERVAL '4 minutes' WHERE attempt_id = %s", (order_id,))
         await conn.execute("ALTER TABLE order_attempts ENABLE TRIGGER USER")
     assert await desk.match() == 1
+
+
+async def test_with_nothing_traded_since_the_close_the_account_shows_that_session(seed_user, patched_get_db_connection, market) -> None:
+    from src.server.services.sim_account import view
+
+    user_id = seed_user["user_id"]
+    account = await _account(user_id)
+    account_id, friday = str(account["account_id"]), date.today() - timedelta(days=2)
+    await desk.db.add_entries(account_id, [{"key": "k", "at": datetime.now(NY), "day": friday, "kind": "buy", "symbol": "KO", "qty": 10, "price": 100, "cash": -1000}])
+    for day, close in ((friday - timedelta(days=1), 100), (friday, 110)):
+        await desk.db.write_day(account_id, {"day": day, "equity": 99_000 + 10 * close, "cash": 99_000, "benchmark": 100_000, "benchmark_close": 100, "detail": {"closes": {"KO": str(close)}}})
+    market.printed, market.price = datetime.combine(friday, datetime.min.time(), NY), D("110.4")
+    shown = await view.snapshot(user_id)
+    assert (shown["day"], shown["equity"], shown["day_change"]) == (friday, 100_100.0, 100.0)
+    market.printed = datetime.now(NY)
+    shown = await view.snapshot(user_id)
+    assert (shown["day"], shown["equity"], shown["day_change"]) == (datetime.now(NY).date(), 100_104.0, 4.0)

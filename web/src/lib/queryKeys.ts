@@ -383,6 +383,16 @@ export const queryKeys = {
     list:   (filters: Record<string, string | string[]>) => [...queryKeys.orders.lists(), filters],
     detail: (attemptId: string) => [...queryKeys.orders.all, 'detail', attemptId],
   },
+  simAccount: {
+    all:      ['simAccount'],
+    status:   () => [...queryKeys.simAccount.all, 'status'],
+    snapshot: () => [...queryKeys.simAccount.all, 'snapshot'],
+    curve:    () => [...queryKeys.simAccount.all, 'curve'],
+  },
+  account: {
+    usage:   (days: number) => ['account', 'usage', days],
+    sources: () => ['account', 'sources'],
+  },
   // One family so a mutation invalidates the list, every run history and the
   // run feed together: pausing or triggering an automation changes all three.
   automations: {

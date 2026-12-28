@@ -1,6 +1,7 @@
 """conversation_usages: the write-once per-run usage record."""
 
 import logging
+from datetime import datetime
 from typing import Optional, Dict, Any
 
 from psycopg import AsyncConnection
@@ -161,3 +162,36 @@ async def get_thread_token_totals(
     except Exception as e:
         logger.error(f"Error reading thread token totals: {e}")
         return None
+
+
+async def usage_by_day(user_id: str, *, since: datetime, tz: str) -> list[dict[str, Any]]:
+    """Credits a day by what they were spent on, on the user's own calendar.
+
+    A run belongs to the thread it ran in: one the simulated account opened,
+    one an automation did, a company research, or one the user started."""
+    async with pool.get_db_connection() as conn:
+        async with conn.cursor(row_factory=dict_row) as cur:
+            await cur.execute(
+                """
+                SELECT (u.created_at AT TIME ZONE %(tz)s)::date AS day,
+                       CASE WHEN COALESCE(t.metadata ? 'sim_account', FALSE) THEN 'sim'
+                            WHEN EXISTS (SELECT 1 FROM automation_executions e WHERE e.conversation_thread_id = t.conversation_thread_id) THEN 'automation'
+                            WHEN COALESCE(t.metadata ? 'company_research', FALSE) THEN 'research'
+                            ELSE 'own' END AS kind,
+                       SUM(u.total_credits)::float AS credits, COUNT(DISTINCT u.conversation_response_id) AS runs
+                  FROM conversation_usages u JOIN conversation_threads t USING (conversation_thread_id)
+                 WHERE u.user_id = %(user_id)s AND u.created_at >= %(since)s
+                 GROUP BY 1, 2 ORDER BY 1, 2
+                """,
+                {"user_id": user_id, "since": since, "tz": tz},
+            )
+            return list(await cur.fetchall())
+
+
+async def last_model_answer(user_id: str) -> datetime | None:
+    """When a model last finished a run of this user's."""
+    async with pool.get_db_connection() as conn:
+        async with conn.cursor(row_factory=dict_row) as cur:
+            await cur.execute("SELECT MAX(created_at) AS at FROM conversation_usages WHERE user_id = %s AND status = 'completed' AND token_credits > 0", (user_id,))
+            row = await cur.fetchone()
+            return row["at"] if row else None

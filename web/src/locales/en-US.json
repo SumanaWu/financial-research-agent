@@ -494,7 +494,8 @@
     "resize": "Resize sidebar",
     "plugins": "Plugins",
     "orders": "Orders",
-    "menu": "Menu"
+    "menu": "Menu",
+    "simAccount": "Account"
   },
   "account": {
     "menuLabel": "Account menu"
@@ -1015,6 +1016,49 @@
       "keepRunning": "Keep running in the tray when closed",
       "keepRunningDesc": "Closing the window leaves notifications and the tray icon running.",
       "unavailable": "The desktop app did not answer. Restart it and try again."
+    },
+    "tradingGroup": "Trading",
+    "simAccountView": "Open",
+    "simAccountOpen": "Set it up",
+    "tradingPermissionView": "See the permission",
+    "accountUsage": {
+      "title": "Usage and cost",
+      "desc": "What models and searches cost, in yuan at the current rate.",
+      "export": "Export CSV",
+      "failed": "Usage could not be loaded.",
+      "lastDays": "Last {{count}} days",
+      "kind": {
+        "own": "Your chats",
+        "research": "Company research",
+        "sim": "Simulated trading, on its own",
+        "automation": "Other automations"
+      }
+    },
+    "dataSources": {
+      "title": "Data sources",
+      "desc": "Whether each one has been answering.",
+      "failed": "The data sources could not be loaded.",
+      "name": {
+        "deepseek": "DeepSeek",
+        "sec": "SEC EDGAR",
+        "alpaca": "Alpaca",
+        "yahoo": "Yahoo Finance",
+        "fred": "FRED"
+      },
+      "use": {
+        "deepseek": "Models and web search. When it is down, tasks pause and carry on afterwards.",
+        "sec": "Statements, filings and insider trades.",
+        "alpaca": "Live US quotes, news, dividends and splits. The simulated account needs it.",
+        "yahoo": "Price history and quotes of other markets.",
+        "fred": "Macro series, the yield curve and the release calendar."
+      },
+      "state": {
+        "ok": "Working",
+        "failing": "Failed last time",
+        "unused": "Not used lately",
+        "unset": "No key set"
+      },
+      "fredNotice": "This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis."
     }
   },
   "dashboard": {
@@ -8419,5 +8463,133 @@
     "accepted": "Accepted. Your agent can use {{name}} now.",
     "failed": "Couldn't set up your {{name}} account. Try again later.",
     "notification": "Your agent needs you to accept {{name}}'s terms"
+  },
+  "simAccount": {
+    "title": "Simulated account",
+    "description": "Real prices, no real money, no broker.",
+    "today": "Today",
+    "sinceOpening": "Since opening",
+    "sameIn": "{{symbol}} over the same time",
+    "autoOn": "Runs on its own",
+    "autoOff": "Does not run on its own",
+    "spentToday": "{{spent}} of {{limit}} spent today",
+    "pricesLate": "Live prices are not arriving. The figures below use the last close.",
+    "noCurve": "The curve starts after the first session closes.",
+    "holdings": "Holdings",
+    "waiting": "Needs a look",
+    "limits": "Risk limits",
+    "decisions": "Decisions",
+    "orders": "Orders",
+    "cash": "Cash",
+    "nothingWaiting": "No order is waiting and no review is due.",
+    "noDecisions": "No decisions yet. In a chat, ask whether to buy a stock and to place it in the simulated account.",
+    "loadFailed": "The simulated account could not be loaded.",
+    "failed": "That did not work. Try again.",
+    "priceFrom": "{{venue}}, {{time}}",
+    "priceAtClose": "Last close",
+    "cancelOrder": "Cancel",
+    "look": "Open",
+    "reviewDue": "Review due",
+    "reviewOn": "Review {{day}}",
+    "excess": "Move relative to {{symbol}}",
+    "waitingOrder": "Waiting to fill: {{side}} {{quantity}} {{symbol}}",
+    "limitAt": "at {{price}} or better",
+    "waitingReview": "Review due: {{action}} {{symbol}} ({{day}})",
+    "notice": "{{symbol}} had a corporate action ({{day}}) the account does not handle. Check the holding.",
+    "spentOut": "Today’s budget for automatic runs is spent. They continue tomorrow; your own questions are not affected.",
+    "action": {
+      "buy": "Buy",
+      "add": "Add",
+      "hold": "Hold",
+      "trim": "Trim",
+      "sell": "Sell",
+      "avoid": "Not bought"
+    },
+    "verdict": {
+      "right": "Right",
+      "wrong": "Wrong",
+      "unclear": "Unclear"
+    },
+    "because": {
+      "judgment": "judgment",
+      "luck": "luck",
+      "both": "some of both"
+    },
+    "legend": {
+      "account": "Account",
+      "benchmark": "{{symbol}}",
+      "in": "Buy, add",
+      "out": "Trim, sell",
+      "still": "Hold, not bought",
+      "due": "Review due"
+    },
+    "col": {
+      "symbol": "Symbol",
+      "quantity": "Shares",
+      "cost": "Cost",
+      "price": "Price",
+      "today": "Today",
+      "gain": "Gain",
+      "value": "Value",
+      "weight": "Weight"
+    },
+    "decision": {
+      "reason": "Reason",
+      "objection": "Strongest objection",
+      "wrongIf": "Wrong if",
+      "filled": "Filled",
+      "filledAt": "{{quantity}} shares at {{price}}",
+      "since": "Since then",
+      "untilReview": "Until the review",
+      "moved": "{{symbol}} {{own}}, {{benchmark}} {{other}}",
+      "review": "Review",
+      "because": " ({{because}}). ",
+      "openThread": "Open the chat it was made in"
+    },
+    "limit": {
+      "position": "Largest position",
+      "sector": "Largest sector",
+      "sectorNamed": "Largest sector: {{name}}",
+      "drawdown": "Below its high",
+      "orders": "Orders today",
+      "cash": "Cash",
+      "cashText": "{{used}}, at least {{floor}} stays"
+    },
+    "open": {
+      "what": "Open an account that trades at real prices with simulated money. Every decision the agent makes is kept with its reason, the case against it and a review date, and drawn on the curve, so you can check later whether the judgment held.",
+      "cash": "Opening cash (USD)",
+      "action": "Open the account",
+      "range": "Opening cash must be between 1,000 and 100 million dollars.",
+      "noFeed": "The simulated account needs Alpaca’s free market data key. Set ALPACA_API_KEY_ID and ALPACA_API_SECRET_KEY in .env, restart the service, then open it here."
+    },
+    "settings": {
+      "button": "Settings",
+      "title": "Simulated account settings",
+      "subtitle": "Only you can change these. The agent cannot.",
+      "auto_run": "Run on its own",
+      "auto_runDesc": "Looks before the open, when a holding moves sharply, and on Saturdays. With nothing new, no model is called.",
+      "auto_approve": "Order within the limits without asking",
+      "auto_approveDesc": "When off, every simulated order asks you first.",
+      "max_position": "One stock, at most",
+      "max_sector": "One sector, at most",
+      "min_cash": "Cash, at least",
+      "max_drawdown": "Only sell once this far below the high",
+      "max_orders_a_day": "Orders a day, at most",
+      "daily_cny": "Automatic runs, at most a day",
+      "unit": {
+        "max_orders_a_day": "",
+        "daily_cny": "CNY"
+      },
+      "export": "Export",
+      "exports": {
+        "ledger": "Ledger",
+        "decisions": "Decisions",
+        "spend": "Costs"
+      },
+      "close": "Close the account",
+      "closeDesc": "Its record is kept, and you can open another.",
+      "closeAction": "Close account",
+      "closeConfirm": "Orders still waiting are cancelled and automatic runs stop. Close the account?"
+    }
   }
 }

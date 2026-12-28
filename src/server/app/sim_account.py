@@ -57,6 +57,13 @@ async def read(user_id: CurrentUserId) -> dict[str, Any]:
     return {"account": await view.snapshot(user_id), "available": desk.alpaca.configured()}
 
 
+@router.get("/status")
+@handle_api_exceptions("read whether there is a simulated account", logger)
+async def status(user_id: CurrentUserId) -> dict[str, Any]:
+    """For the navigation: no price is asked for."""
+    return {"open": await db.of_user(user_id) is not None, "available": desk.alpaca.configured()}
+
+
 @router.post("", status_code=201)
 @handle_api_exceptions("open the simulated account", logger)
 async def open_account(body: OpenAccount, user_id: CurrentUserId) -> dict[str, Any]:

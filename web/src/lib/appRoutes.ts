@@ -6,6 +6,7 @@ export const APP_SECTIONS = [
   'news',
   'automations',
   'orders',
+  'sim-account',
   'plugins',
   'settings',
   'connectors',

@@ -494,7 +494,8 @@
     "resize": "调整侧边栏宽度",
     "plugins": "插件",
     "orders": "订单",
-    "menu": "菜单"
+    "menu": "菜单",
+    "simAccount": "账户"
   },
   "account": {
     "menuLabel": "账号菜单"
@@ -1060,6 +1061,49 @@
       "keepRunning": "关闭窗口后在托盘中继续运行",
       "keepRunningDesc": "关闭窗口后，通知和托盘图标仍会继续工作。",
       "unavailable": "桌面应用没有响应，请重启后再试。"
+    },
+    "tradingGroup": "交易",
+    "simAccountView": "打开",
+    "simAccountOpen": "去开通",
+    "tradingPermissionView": "查看权限",
+    "accountUsage": {
+      "title": "用量和费用",
+      "desc": "模型和搜索的费用，按当前汇率折成人民币。",
+      "export": "导出 CSV",
+      "failed": "用量加载失败。",
+      "lastDays": "最近 {{count}} 天",
+      "kind": {
+        "own": "你的对话",
+        "research": "公司研究",
+        "sim": "模拟交易自动运行",
+        "automation": "其他自动任务"
+      }
+    },
+    "dataSources": {
+      "title": "数据源",
+      "desc": "每个来源最近是否正常应答。",
+      "failed": "数据源状态加载失败。",
+      "name": {
+        "deepseek": "DeepSeek",
+        "sec": "SEC EDGAR",
+        "alpaca": "Alpaca",
+        "yahoo": "Yahoo Finance",
+        "fred": "FRED"
+      },
+      "use": {
+        "deepseek": "模型和网页搜索。中断时任务会暂停，恢复后接着做。",
+        "sec": "财报、公告、内部人交易。",
+        "alpaca": "实时美股报价、新闻和分红拆股。没有它就不能用模拟账户。",
+        "yahoo": "历史行情和其他市场的报价。",
+        "fred": "宏观数据、收益率曲线和发布日历。"
+      },
+      "state": {
+        "ok": "正常",
+        "failing": "最近一次失败",
+        "unused": "最近没有用到",
+        "unset": "没有填 key"
+      },
+      "fredNotice": "本产品使用 FRED® API，但未获得圣路易斯联邦储备银行的认可或认证。"
     }
   },
   "dashboard": {
@@ -8335,5 +8379,133 @@
     "accepted": "已接受，你的 Agent 现在可以使用 {{name}} 了。",
     "failed": "未能为你开通 {{name}} 账户，请稍后再试。",
     "notification": "你的 Agent 需要你接受 {{name}} 的服务条款"
+  },
+  "simAccount": {
+    "title": "模拟账户",
+    "description": "真实行情，虚拟资金，不连接任何券商。",
+    "today": "今天",
+    "sinceOpening": "开户以来",
+    "sameIn": "同期 {{symbol}}",
+    "autoOn": "自动运行已开",
+    "autoOff": "自动运行已关",
+    "spentToday": "今天已用 {{spent}} / {{limit}}",
+    "pricesLate": "暂时取不到最新行情，下面按上一个收盘价计算。",
+    "noCurve": "第一个交易日收盘后，这里会画出净值曲线。",
+    "holdings": "持仓",
+    "waiting": "需要你看",
+    "limits": "风险额度",
+    "decisions": "决策记录",
+    "orders": "订单",
+    "cash": "现金",
+    "nothingWaiting": "没有待成交的订单，也没有到期的复核。",
+    "noDecisions": "还没有决策。可以在对话里说：看看要不要买某只股票，用模拟账户下单。",
+    "loadFailed": "模拟账户加载失败。",
+    "failed": "没有成功，请再试一次。",
+    "priceFrom": "{{venue}}，{{time}}",
+    "priceAtClose": "上一个收盘价",
+    "cancelOrder": "撤单",
+    "look": "查看",
+    "reviewDue": "该复核了",
+    "reviewOn": "{{day}} 复核",
+    "excess": "相对 {{symbol}} 的涨跌",
+    "waitingOrder": "待成交：{{side}} {{quantity}} 股 {{symbol}}",
+    "limitAt": "限价 {{price}}",
+    "waitingReview": "该复核：{{action}} {{symbol}}（{{day}}）",
+    "notice": "{{symbol}} 有公司行动（{{day}}），账户没有自动处理，请核对持仓。",
+    "spentOut": "今天的自动运行费用已用完，明天继续。你在对话里提问不受影响。",
+    "action": {
+      "buy": "买入",
+      "add": "加仓",
+      "hold": "不动",
+      "trim": "减仓",
+      "sell": "卖出",
+      "avoid": "不买"
+    },
+    "verdict": {
+      "right": "判断正确",
+      "wrong": "判断错误",
+      "unclear": "尚无定论"
+    },
+    "because": {
+      "judgment": "靠判断",
+      "luck": "靠运气",
+      "both": "两者都有"
+    },
+    "legend": {
+      "account": "账户",
+      "benchmark": "{{symbol}}",
+      "in": "买入、加仓",
+      "out": "减仓、卖出",
+      "still": "不动、不买",
+      "due": "该复核了"
+    },
+    "col": {
+      "symbol": "代码",
+      "quantity": "数量",
+      "cost": "成本",
+      "price": "现价",
+      "today": "今天",
+      "gain": "盈亏",
+      "value": "市值",
+      "weight": "占比"
+    },
+    "decision": {
+      "reason": "理由",
+      "objection": "最强的反对意见",
+      "wrongIf": "说明判断错了",
+      "filled": "成交",
+      "filledAt": "{{quantity}} 股，每股 {{price}}",
+      "since": "至今",
+      "untilReview": "到复核时",
+      "moved": "{{symbol}} {{own}}，{{benchmark}} {{other}}",
+      "review": "复核",
+      "because": "（{{because}}）。",
+      "openThread": "打开当时的对话"
+    },
+    "limit": {
+      "position": "最大单只持仓",
+      "sector": "最大行业",
+      "sectorNamed": "最大行业：{{name}}",
+      "drawdown": "从高点回落",
+      "orders": "今天的订单",
+      "cash": "现金",
+      "cashText": "{{used}}，至少留 {{floor}}"
+    },
+    "open": {
+      "what": "开一个用真实行情的模拟账户。Agent 的每个买卖决定都会写明理由、反对意见和复核日期，并画在净值曲线上，事后可以检验判断对不对。",
+      "cash": "初始资金（美元）",
+      "action": "开通模拟账户",
+      "range": "初始资金要在 1,000 到 1 亿美元之间。",
+      "noFeed": "模拟账户需要 Alpaca 的免费行情 key。在 .env 填好 ALPACA_API_KEY_ID 和 ALPACA_API_SECRET_KEY，重启服务后再来开通。"
+    },
+    "settings": {
+      "button": "设置",
+      "title": "模拟账户设置",
+      "subtitle": "只有你能改，Agent 改不了。",
+      "auto_run": "自动运行",
+      "auto_runDesc": "开盘前、持仓大幅异动和每周六各看一次。没有新情况就不调用模型。",
+      "auto_approve": "额度内自动下单",
+      "auto_approveDesc": "关掉后，每笔模拟单都先问你。",
+      "max_position": "单只股票最多占",
+      "max_sector": "单一行业最多占",
+      "min_cash": "现金至少留",
+      "max_drawdown": "从高点回落多少后只许减仓",
+      "max_orders_a_day": "每天最多",
+      "daily_cny": "自动运行每天最多花",
+      "unit": {
+        "max_orders_a_day": "笔",
+        "daily_cny": "元"
+      },
+      "export": "导出",
+      "exports": {
+        "ledger": "流水",
+        "decisions": "决策",
+        "spend": "费用"
+      },
+      "close": "关闭账户",
+      "closeDesc": "记录会保留，之后可以重新开一个。",
+      "closeAction": "关闭账户",
+      "closeConfirm": "未成交的订单会撤销，自动运行会停止。确定关闭吗？"
+    }
   }
 }

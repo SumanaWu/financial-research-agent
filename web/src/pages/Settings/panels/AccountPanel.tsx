@@ -15,8 +15,9 @@ import { SettingRow, SettingsGroup } from '../components/SettingsLayout';
 import { useSettingCopy } from '../components/useSettingCopy';
 import { SETTINGS } from '../sections';
 import { SaveStatus } from '../components/SaveStatus';
+import { DataSourcesGroup, TradingGroup, UsageGroup } from './AccountActivity';
 
-/** Profile: photo, name and email, and signing out. */
+/** Profile, what runs cost, whether data arrives, the accounts orders go to, and signing out. */
 export function AccountPanel() {
   const { logout } = useAuth();
   const { user: authUser } = useUser();
@@ -147,6 +148,10 @@ export function AccountPanel() {
           </span>
         </SettingRow>
       </SettingsGroup>
+
+      <UsageGroup />
+      <DataSourcesGroup />
+      <TradingGroup />
 
       <SettingsGroup>
         <SettingRow {...copy(SETTINGS.logout)}>

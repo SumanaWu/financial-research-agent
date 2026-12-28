@@ -1,0 +1,94 @@
+.usage-quiet {
+  font-size: 0.75rem;
+  color: var(--color-text-tertiary);
+}
+.usage-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.usage-head strong,
+.usage-amount {
+  font-variant-numeric: tabular-nums;
+}
+.usage-bars {
+  display: flex;
+  align-items: stretch;
+  height: 112px;
+  margin-top: 12px;
+  border-bottom: 1px solid var(--color-border-muted);
+}
+/* The whole column is the target, not only the bar. */
+.usage-day {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-end;
+  padding: 0 1px;
+}
+.usage-day:hover,
+.usage-day:focus-visible {
+  background-color: var(--color-bg-hover);
+}
+.usage-stack {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 2px;
+  width: 100%;
+  max-width: 18px;
+  margin: 0 auto;
+  overflow: hidden;
+  border-radius: 3px 3px 0 0;
+}
+.usage-stack i {
+  flex-basis: 0;
+  min-height: 1px;
+}
+i[data-kind='own'] { background-color: var(--color-series-1); }
+i[data-kind='research'] { background-color: var(--color-series-2); }
+i[data-kind='sim'] { background-color: var(--color-series-3); }
+i[data-kind='automation'] { background-color: var(--color-series-4); }
+.usage-ends {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  font-size: 0.6875rem;
+  color: var(--color-text-tertiary);
+}
+.usage-kinds {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px 32px;
+  margin-top: 14px;
+  font-size: 0.8125rem;
+}
+.usage-kinds li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.usage-kinds i {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+}
+.usage-amount {
+  margin-left: auto;
+}
+
+.source-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-size: 0.8125rem;
+  color: var(--color-text-secondary);
+}
+.source-state[data-state='failing'] {
+  color: var(--color-warning);
+}
+.settings-link {
+  font-size: 0.8125rem;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

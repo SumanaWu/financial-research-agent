@@ -55,14 +55,20 @@ async def snapshot(user_id: str) -> dict[str, Any] | None:
         # The last closes stand in, and the page says so.
         known, sectors, late = {}, {}, error.detail
     closes = {s: Decimal(p) for s, p in (days[-1]["detail"].get("closes") or {}).items()} if days else {}
-    prices = {**{s: closes[s] for s in book.holdings if s in closes}, **{s: q["price"] for s, q in known.items()}}
-    equity = book.value(prices)
     today = datetime.now(desk.NEW_YORK).date()
-    earlier = [d for d in days if d["day"] < today]
+    bench_quote = known.get(desk.BENCHMARK)
+    # Once a session is written and nothing traded since, its closes are the
+    # prices: the live feed is one exchange's last trade, a few cents off.
+    settled = bool(days) and (bench_quote is None or bench_quote["as_of"].astimezone(desk.NEW_YORK).date() <= days[-1]["day"])
+    live = {s: q["price"] for s, q in known.items()}
+    prices = {**live, **closes} if settled else {**closes, **live}
+    equity = book.value(prices)
+    shown = days[-1]["day"] if settled else today
+    earlier = [d for d in days if d["day"] < shown]
     before = Decimal(str(earlier[-1]["equity"] if earlier else account["opening_cash"]))
     opening = Decimal(str(account["opening_cash"]))
     last_bench = (Decimal(str(days[-1]["benchmark"])), Decimal(str(days[-1]["benchmark_close"]))) if days else (opening, Decimal(str(account["benchmark_open"])))
-    bench = last_bench[0] * known[desk.BENCHMARK]["price"] / last_bench[1] if desk.BENCHMARK in known else last_bench[0]
+    bench = last_bench[0] if settled or bench_quote is None else last_bench[0] * bench_quote["price"] / last_bench[1]
     peak = max([opening, equity, *(Decimal(str(d["equity"])) for d in days)])
     limits = desk.limits_of(account)
     since = datetime.combine(today, time(), desk.NEW_YORK)
@@ -82,7 +88,7 @@ async def snapshot(user_id: str) -> dict[str, Any] | None:
             by_sector[h["sector"]] = round(by_sector.get(h["sector"], 0) + h["weight"], 4)
     return {
         "account_id": account_id, "opened_on": account["opened_on"], "opening_cash": _n(opening), "benchmark": account["benchmark"], "as_of": datetime.now(UTC),
-        "equity": _n(equity), "cash": _n(book.cash), "day_change": _n(equity - before), "day_change_pct": _share(equity - before, before),
+        "day": shown, "equity": _n(equity), "cash": _n(book.cash), "day_change": _n(equity - before), "day_change_pct": _share(equity - before, before),
         "total_return": _share(equity - opening, opening), "benchmark_return": _share(bench - opening, opening),
         "realized": _n(book.realized), "dividends": _n(book.dividends), "fees": _n(book.fees), "prices_late": late,
         "holdings": holdings, "open_orders": [order_row(o) for o in waiting],

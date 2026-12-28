@@ -203,6 +203,12 @@ html {
   --color-focus-ring: hsl(var(--ring));
 
 
+  /* Kinds in one chart, in this order and never cycled: the order is what
+     keeps neighbours apart for a colour-blind reader. Not for prices. */
+  --color-series-1: #338CED;
+  --color-series-2: #E76624;
+  --color-series-3: #00A888;
+  --color-series-4: #D28E05;
   --color-profit: #3FB950;
   --color-profit-soft: rgba(63, 185, 80, 0.16);
   --color-profit-border: rgba(63, 185, 80, 0.3);
@@ -429,6 +435,10 @@ html {
   --color-accent-gradient: linear-gradient(90deg, #F8F2EA 0%, #F8F2EA 100%);
 
 
+  --color-series-1: #257DE0;
+  --color-series-2: #F47230;
+  --color-series-3: #00B894;
+  --color-series-4: #F2A600;
   --color-profit: #1A7F37;
   --color-profit-soft: rgba(26, 127, 55, 0.08);
   --color-profit-border: rgba(26, 127, 55, 0.15);

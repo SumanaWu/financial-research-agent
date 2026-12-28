@@ -23,6 +23,7 @@ const routeChunks = {
   news: () => import('../../pages/Detail/NewsDetailPage'),
   automations: () => import('../../pages/Automations/Automations'),
   orders: () => import('../../pages/Orders/Orders'),
+  'sim-account': () => import('../../pages/SimAccount/SimAccount'),
   plugins: () => import('../../pages/Plugins/Plugins'),
   settings: () => import('../../pages/Settings/Settings'),
   // Alias so preloading /connectors (the legacy path) warms the right chunk.
@@ -36,6 +37,7 @@ const MarketView = lazyWithMotion(routeChunks.market);
 const NewsDetailPage = preloadableLazy(routeChunks.news);
 const Automations = lazyWithMotion(routeChunks.automations);
 const Orders = lazyWithMotion(routeChunks.orders);
+const SimAccount = lazyWithMotion(routeChunks['sim-account']);
 const Plugins = lazyWithMotion(routeChunks.plugins);
 const Settings = lazyWithMotion(routeChunks.settings);
 
@@ -49,6 +51,7 @@ const routePreloads = {
   news: NewsDetailPage.preload,
   automations: Automations.preload,
   orders: Orders.preload,
+  'sim-account': SimAccount.preload,
   plugins: Plugins.preload,
   settings: Settings.preload,
   connectors: Plugins.preload,
@@ -134,6 +137,7 @@ function Main() {
           <Route path="/market" element={<MarketView />} />
           <Route path="/automations" element={<Automations />} />
           <Route path="/orders" element={<Orders />} />
+          <Route path="/sim-account" element={<SimAccount />} />
           <Route path="/plugins" element={<Plugins />} />
           <Route path="/connectors" element={<LegacyConnectorsRedirect />} />
           <Route path="/settings" element={<Settings />} />
