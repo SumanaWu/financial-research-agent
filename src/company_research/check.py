@@ -72,7 +72,7 @@ def text_numbers(text: str) -> list[dict]:
         decimals = len(raw.split(".")[1]) if "." in raw else 0
         unit = match.group("unit")
         prefix = text[max(0, match.start() - 8):match.start()].rstrip()
-        negative = bool(match.group("sign")) or bool(re.search(r"(?:下降|下滑|减少|降低|回落|亏损)(?:约|了|达)?$", prefix))
+        negative = bool(match.group("sign")) or bool(re.search(r"(?:下降|下滑|减少|降低|回落|亏损|收缩|萎缩|缩减|缩水|下跌|跌|降|减)(?:约|了|达)?$", prefix))
         if unit in ("%", "％", "个百分点"):
             kind, scale = "ratio", 0.01
         elif unit in ("倍", "x", "X"):
@@ -126,8 +126,8 @@ def paragraph_numbers(text: str) -> list[float]:
     return values
 
 
-_NUMERIC_CELL = re.compile(r"^[\(\-−—$€]*\s*[\d,]+(\.\d+)?\s*[%\)]*$")
-_TABLE_NUMBER = re.compile(r"\(?-?[\d,]*\d(?:\.\d+)?\)?%?")
+_NUMERIC_CELL = re.compile(r"^[\(\-−—$€]*\s*[\d,]+(\.\d+)?\s*(?:[%\)]*|[x×])$")
+_TABLE_NUMBER = re.compile(r"\(?-?[\d,]*\d(?:\.\d+)?(?:\)?%?|[x×])")
 
 
 def table_scale(caption: str) -> float:
@@ -258,13 +258,16 @@ def table_numbers(text: str, scale: float) -> list[float]:
         if not match:
             continue
         negative = cell.startswith("(") or cell.startswith("-")
-        raw = cell.strip("()%-").replace(",", "")
+        raw = cell.strip("()%-x×").replace(",", "")
         try:
             value = float(raw)
         except ValueError:
             continue
         if cell.endswith("%") or cell.endswith("%)"):
             values.append((-value if negative else value) / 100)
+            continue
+        if cell.endswith(("x", "×")):  # "4.9x": a multiple has no unit
+            values.append(value)
             continue
         if re.fullmatch(r"(19|20)\d\d", raw):
             continue
@@ -1117,6 +1120,23 @@ def check_claims(refs, section, claims):
     return issues
 
 
+_CELL_REF = re.compile(r"((.+):r\d+c)(\d+)")
+
+
+def _counted_without_names(refs: References, claim: dict, sources: list[str]) -> dict | None:
+    """A citation of column 1, the row's name, shows a writer who counted the
+    figures only: the cells it cites in that table move one to the right, and
+    only when the whole claim then passes. A cell that exists is otherwise
+    never swapped: a figure of another period stays an error."""
+    cells = {s: m for s in sources if (m := _CELL_REF.fullmatch(s))}
+    tables = {m[2] for s, m in cells.items() if m[3] == "1" and not refs.exists(s)}
+    replaced = {s: f"{m[1]}{int(m[3]) + 1}" for s, m in cells.items() if m[2] in tables}
+    repaired = list(dict.fromkeys(replaced.get(s, s) for s in sources))
+    if not replaced or any(_check_text(refs, 0, text, repaired) for _field, text in _fields(claim)):
+        return None
+    return {"sources": repaired, "replaced": replaced}
+
+
 def repair_citations(refs: References, claims) -> list[dict]:
     """Citations the program can correct on its own, without the writer.
 
@@ -1124,13 +1144,18 @@ def repair_citations(refs: References, claims) -> list[dict]:
     real ID of the same tag at the nearest period, and only when, with every
     such swap made, each field of the claim passes the number and citation
     check. Paragraph IDs are never guessed. One entry per repaired claim:
-    ``{"claim", "sources", "replaced": {old: new}}``.
+    ``{"claim", "sources", "replaced": {old: new}}``. Cells
+    counted without the row's name are put right the same way.
     """
     fixes = []
     for index, claim in enumerate(claims or []):
         if not isinstance(claim, dict) or not isinstance(claim.get("sources"), list):
             continue
         sources = [s for s in claim["sources"] if isinstance(s, str)]
+        moved = _counted_without_names(refs, claim, sources)
+        if moved:
+            fixes.append({"claim": index, **moved})
+            continue
         unknown = [s for s in sources if not refs.exists(s)]
         if not unknown or any(s.count(":") != 2 for s in unknown):
             continue

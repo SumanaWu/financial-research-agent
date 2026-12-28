@@ -213,6 +213,25 @@ def test_a_cell_citation_carries_only_its_own_figure(tmp_path) -> None:
     assert refs.kind_of["a#notetable-p1:r2c2"] == "cell"
 
 
+def test_cells_counted_without_the_rows_name_are_put_right(tmp_path) -> None:
+    import json as _json
+
+    from src.company_research.check import References, check_and_repair
+
+    (tmp_path / "evidence").mkdir()
+    (tmp_path / "evidence" / "a.json").write_text(_json.dumps({"report_date": "2024-12-31", "sections": {"notetable": [
+        {"id": "a#notetable-p1", "heading": "(In millions)", "text": "Americas | 1,000 | 900 | 800",
+         "rows": [["Segment", "2024", "2023", "2022"], ["Americas", "1,000", "900", "800"], ["Net leverage", "4.9x", "5.1x", "5.3x"]]}]}}))
+    refs, cell = References(tmp_path), "a#notetable-p1:r{}c{}".format
+    read = lambda text, *sources: check_and_repair(refs, "trends", [{"text": text, "sources": list(sources)}])  # noqa: E731
+    issues, _, (claim,) = read("美洲收入 10.00 亿美元，上年 9.00 亿美元。", cell(2, 1), cell(2, 2))
+    assert not issues and claim["sources"] == [cell(2, 2), cell(2, 3)]
+    assert not read("净杠杆 4.9 倍。", cell(3, 2))[0]
+    # A real cell of another year is not swapped for the one that fits, nor a wrong figure passed.
+    assert read("2024 年美洲收入 9.00 亿美元。", cell(2, 2))[0]
+    assert read("美洲收入 7.00 亿美元。", cell(2, 1))[0]
+
+
 def test_an_earnings_call_is_cited_by_speaker_turn() -> None:
     from src.company_research.evidence import call_turns
 
