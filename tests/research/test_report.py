@@ -41,6 +41,14 @@ def test_citations_are_numbered_once_and_named_in_words() -> None:
     assert "风险因素 · 第 3 段" in html and "Supply chain disruptions" in html
 
 
+def test_a_run_of_sources_is_one_mark_and_every_source_stays_listed() -> None:
+    more = {f"{ACC}#risk-p{n}": {"text": f"Paragraph {n}.", "url": ""} for n in range(1, 6)}
+    PARAGRAPHS.update(more)
+    html = page({"risks": [{"text": "多处出处。", "sources": list(more)}]})
+    assert re.findall(r'<a class="cite" href="#src-(\d+)">([^<]+)<', html) == [("1", "1–5")]
+    assert all(f'id="src-{n}"' in html and f'id="cite-{n}"' in html for n in range(1, 6))
+
+
 def test_no_raw_accessions_or_paragraph_ids_in_the_body() -> None:
     html = page({"risks": [{"text": "供应链风险。", "sources": [f"{ACC}#risk-p3", ACC]}]})
     text = body_text(html)
@@ -54,10 +62,19 @@ def test_gaps_are_said_in_chinese() -> None:
     assert gap_text("Peer data unavailable: 0000789019") == "同业公司（CIK 0000789019）的数据没有取到，对比表中留空。"
     assert gap_text("Something new") == "Something new"
     assert gap_text("2024-12-31:capex") == "2024-12-31 这一期缺少资本开支。"
+    assert gap_text("Quarterly values unavailable: 2025-03-31:net_income, 2025-06-30:net_income, 2025-06-30:capex …") == "部分季度数值缺失：净利润（2025-03-31、2025-06-30）；资本开支（2025-06-30）等。"
     # Novartis's report opened with two English sentences.
     from src.company_research.core import FOREIGN_GAP, FOREIGN_VALUATION
     for gap in (FOREIGN_GAP, f"Valuation unavailable: {FOREIGN_VALUATION}"):
         assert "境外发行人" in gap_text(gap) and "issuer" not in gap_text(gap)
+
+
+def test_every_metric_read_from_a_filing_has_a_name() -> None:
+    from src.company_research import core
+    from src.company_research.report import metric_name
+
+    read = {m for m in (*core._SELECT_TAGS, *core.IFRS_TAGS) if not m.startswith("_")}
+    assert not [m for m in read if metric_name(m) == m]
 
 
 def test_valuation_rows_render_with_a_citable_anchor() -> None:

@@ -78,6 +78,17 @@ def price_on(closes, splits, day, *, chart_end):
     return traded, round(close * split_factor(splits, traded, chart_end), 4)
 
 
+def month_ends(closes, splits, through):
+    """[[date, close]] of each month's last trading day up to ``through``, in the
+    share terms of that day: one line a split does not break."""
+    kept = {}
+    for day, close in closes:
+        if day <= through:
+            kept[(day.year, day.month)] = (day, close)
+    later = split_factor(splits, through, closes[-1][0]) if closes else 1
+    return [[day.isoformat(), round(close * later, 2)] for day, close in kept.values()]
+
+
 def share_counts(companyfacts, filings, cutoff_at):
     """Cover-page share counts from filings accepted before the cutoff."""
     eligible = {}
@@ -191,6 +202,7 @@ def build_valuation(*, ticker, chart, chart_url, metrics, observations, counts, 
         "method": "Market cap = unadjusted close × cover-page shares outstanding; P/E and P/S on the fiscal year's net income and revenue; FCF yield = free cash flow / market cap; EV = market cap + total debt (long-term debt with its current portion and short-term borrowings, as tagged) − cash and short-term investments at the fiscal year end; EV/EBITDA on the fiscal year's operating income plus depreciation and amortization.",
         "rows": rows,
         "prices": sorted(prices.values(), key=lambda p: p["date"]),
+        "history": month_ends(closes, splits, as_of),
         "splits": [{"date": d.isoformat(), "ratio": r} for d, r in splits],
     }
     if not rows:

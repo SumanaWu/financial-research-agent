@@ -11,6 +11,8 @@ import html
 import json
 import re
 
+from . import charts
+
 esc = html.escape
 
 METRIC_NAMES = {
@@ -52,6 +54,19 @@ METRIC_NAMES = {
     "premiums": "已赚保费",
     "claims": "赔付及给付",
     "loss_ratio": "赔付率（赔付 / 已赚保费）",
+}
+# What the rows above are worked out from: named where a source is, no rows of their own.
+INPUT_NAMES = {
+    "cost_of_revenue": "营业成本",
+    "d_and_a": "折旧和摊销",
+    "buybacks": "股票回购",
+    "dividends": "分红",
+    "debt_current": "一年内到期的长期债务",
+    "short_borrowings": "短期借款",
+    "other_short_borrowings": "其他短期借款",
+    "short_investments": "短期投资",
+    "noncontrolling_interest": "少数股东权益",
+    "mezzanine_equity": "可赎回权益",
 }
 RATIOS = {"net_margin", "revenue_growth", "debt_ratio", "cash_conversion", "gross_margin", "operating_margin", "roe", "payout_of_fcf", "sbc_ratio",
           "efficiency_ratio", "loan_to_deposit", "provision_ratio", "roa", "loss_ratio"}
@@ -108,7 +123,7 @@ GAP_RULES = [
     (r"^Analysis section unavailable:(\w+)$", lambda m: f"「{dict(SECTION_TITLES).get(m[1], m[1])}」这一节没有写出来。"),
     (r"^Workbook recalculation not verified$", lambda m: "Excel 公式没能自动复算，请打开后检查。"),
     (r"^Only (\d+) fiscal quarters available", lambda m: f"截止日前只有 {m[1]} 个季度的数据（目标 8 个）。"),
-    (r"^Quarterly values unavailable: (.*)$", lambda m: f"部分季度数值缺失：{m[1]}"),
+    (r"^Quarterly values unavailable: (.*)$", lambda m: _quarter_gaps(m[1])),
     (r"^Workflow did not finish: (.*)$", lambda m: f"流程没有跑完：{m[1]}"),
     (r"^Historical market data and valuation", lambda m: "未提供估值：历史股价数据无法按截止日核实。"),
     (r"^Valuation unavailable: foreign private issuer", lambda m: "估值未提供：境外发行人的股价按 ADS 计、股数按普通股计，没有可靠的 ADS 比例和汇率，不计算倍数。"),
@@ -116,7 +131,7 @@ GAP_RULES = [
     (r"^Valuation unavailable: market data unavailable", lambda m: "估值未提供：没有取到历史行情数据。"),
     (r"^Valuation unavailable: (.*)$", lambda m: f"估值未提供：{m[1]}"),
     (r"^Filing document too large to read: (.*)$", lambda m: f"申报文件 {m[1]} 过大，没有读取正文；它的财务数据照常使用。"),
-    (r"^(\d{4}-\d{2}-\d{2}):([a-z_]+)$", lambda m: f"{m[1]} 这一期缺少{METRIC_NAMES.get(m[2], m[2])}。"),
+    (r"^(\d{4}-\d{2}-\d{2}):([a-z_]+)$", lambda m: f"{m[1]} 这一期缺少{metric_name(m[2])}。"),
     (r"^Foreign private issuer: ", lambda m: "这是一家境外发行人：按年报（20-F 或 40-F）做年度分析，不提交 10-Q，所以没有季度数据。"),
     (r"^Peer data unavailable: (\d+)$", lambda m: f"同业公司（CIK {m[1]}）的数据没有取到，对比表中留空。"),
     (r"^Financial company: ", lambda m: "这是一家银行或金融机构：经营现金流、自由现金流和现金转化率不能衡量它的现金创造能力，相关数字仅作参考。"),
@@ -125,6 +140,20 @@ GAP_RULES = [
     (r"^Quarterly data starts after the research start: (.*)$", lambda m: f"季度数据从 {m[1]} 才开始，晚于所选的研究开始日期。"),
     (r"^Unsupported capital expenditure sign:(.*)$", lambda m: f"{m[1]} 的资本开支符号异常，未使用。"),
 ]
+
+
+def metric_name(key):
+    return METRIC_NAMES.get(key) or INPUT_NAMES.get(key) or key
+
+
+def _quarter_gaps(items):
+    """"2024-12-31:net_income, ..." as each metric with the quarters it lacks."""
+    more = items.endswith(" …")
+    lacking = {}
+    for item in items.removesuffix(" …").split(", "):
+        end, _, key = item.partition(":")
+        lacking.setdefault(key, []).append(end)
+    return "部分季度数值缺失：" + "；".join(f"{metric_name(k)}（{'、'.join(ends)}）" if k else "、".join(ends) for k, ends in lacking.items()) + ("等" if more else "") + "。"
 
 
 def gap_text(gap):
@@ -206,11 +235,11 @@ class Sources:
             fact = self.facts[ref]
             accession = fact["accession"]
             url = self.filings.get(accession, {}).get("url", "")
-            name = METRIC_NAMES.get(fact["metric"], fact["metric"])
+            name = metric_name(fact["metric"])
             company = self.filings.get(accession, {}).get("company") or ""
             prefix = f"{company} " if company and company != self.company else ""
             detail = f"{prefix}{name}（{fact['end']}）"
-            excerpt = f"申报数值 {fact['value']:,.0f} 美元（{money(fact['value'])} 亿）" if isinstance(fact.get("value"), (int, float)) else ""
+            excerpt = f"{'由申报数值计算' if fact.get('derived') else '申报数值'} {fact['value']:,.0f} 美元（{money(fact['value'])} 亿）" if isinstance(fact.get("value"), (int, float)) else ""
             return accession, self.filing_name(accession), url, detail, excerpt, url
         if ref in self.filings:
             filing = self.filings[ref]
@@ -235,18 +264,39 @@ class Sources:
         return f'<table class="mini">{body}</table>{more}'
 
     def cite(self, refs):
-        """Superscript citation marks for ``refs``, numbered in order of first use."""
-        marks = []
+        """Superscript citation marks for ``refs``, numbered in order of first use.
+        Three or more numbers in a row are one mark: a sentence with fifteen
+        sources stays a sentence."""
+        numbers, anchors = {}, ""
         for ref in dict.fromkeys(refs):
-            first = ref not in self.numbers
-            if first:
+            if ref not in self.numbers:
                 self.numbers[ref] = len(self.numbers) + 1
-            n = self.numbers[ref]
-            _, group, _, detail, excerpt, url = self.describe(ref)
-            card = f'<span class="card"><b>{esc(group)}</b><span>{esc(detail)}</span>' + (f"<q>{esc(excerpt)}</q>" if excerpt else "") + self.table_html(ref) + "</span>"
-            anchor = f'<span id="cite-{n}"></span>' if first else ""
-            marks.append(anchor + f'<a class="cite" href="#src-{n}">{n}{card}</a>')
-        return '<sup class="cites">' + "".join(marks) + "</sup>" if marks else ""
+                anchors += f'<span id="cite-{self.numbers[ref]}"></span>'
+            numbers[self.numbers[ref]] = ref
+        runs = []
+        for n in sorted(numbers):
+            if runs and n == runs[-1][-1] + 1:
+                runs[-1].append(n)
+            else:
+                runs.append([n])
+        marks = []
+        for run in runs:
+            for part in [run] if len(run) > 2 else [[n] for n in run]:
+                marks.append(f'<a class="cite" href="#src-{part[0]}">{part[0] if len(part) == 1 else f"{part[0]}–{part[-1]}"}{self._card([numbers[n] for n in part])}</a>')
+        return '<sup class="cites">' + anchors + " ".join(marks) + "</sup>" if marks else ""
+
+    def _card(self, refs):
+        """What a citation mark shows on hover: one source in full, or the list of several."""
+        if len(refs) == 1:
+            _, group, _, detail, excerpt, _ = self.describe(refs[0])
+            return f'<span class="card"><b>{esc(group)}</b><span>{esc(detail)}</span>' + (f"<q>{esc(excerpt)}</q>" if excerpt else "") + self.table_html(refs[0]) + "</span>"
+        groups = {}
+        for ref in refs:
+            _, group, _, detail, _, _ = self.describe(ref)
+            groups.setdefault(group, []).append(detail)
+        return '<span class="card">' + "".join(
+            f"<b>{esc(group)}</b><span>{esc('；'.join(details[:6]))}{f' 等 {len(details)} 项' if len(details) > 6 else ''}</span>" for group, details in groups.items()
+        ) + "</span>"
 
     def dot(self, refs):
         """A small source dot for a table number: hover names it, click opens the filing."""
@@ -265,7 +315,7 @@ class Sources:
         for ref, n in sorted(self.numbers.items(), key=lambda item: item[1]):
             key, title, url, detail, excerpt, link = self.describe(ref)
             groups.setdefault(key, {"title": title, "url": url, "items": []})["items"].append((n, detail, excerpt, link))
-        out = '<section id="sources"><h2>来源</h2><p class="note">正文中的上标数字对应下列来源；鼠标悬停在数字上可预览摘录。</p><ol class="groups">'
+        out = '<section id="sources"><h2>' + charts.icon("sources") + '来源</h2><p class="note">正文中的上标数字对应下列来源；鼠标悬停在数字上可预览摘录。</p><ol class="groups">'
         for key, group in groups.items():
             title = f'<a href="{esc(group["url"], quote=True)}" target="_blank" rel="noopener">{esc(group["title"])}</a>' if group["url"] else esc(group["title"])
             small = f'<small>SEC 编号 {esc(key)}</small>' if ACCESSION.fullmatch(key) else ""
@@ -291,80 +341,90 @@ def valuation_label(row):
 
 
 STYLE = """
-:root{--ink:#1d2433;--muted:#667085;--line:#e6e8ee;--soft:#f6f7f9;--accent:#2f5bea;--good:#127a4b;--good-bg:#e7f6ee;--bad:#b42318;--bad-bg:#fdecea;--warn:#9a6100;--warn-bg:#fff4e0}
-*{box-sizing:border-box}body{margin:0;background:#fbfbfc;color:var(--ink);font:15px/1.7 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",sans-serif}
-main{max-width:1080px;margin:0 auto;padding:32px 24px 80px}h1{font-size:28px;margin:0 0 4px;line-height:1.3}h2{font-size:19px;margin:40px 0 12px;padding-bottom:8px;border-bottom:1px solid var(--line)}h3{font-size:15px;margin:20px 0 8px}
-.meta{color:var(--muted);font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
-.tag{display:inline-block;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:600;border:1px solid transparent}
-.tag.good{color:var(--good);background:var(--good-bg)}.tag.bad{color:var(--bad);background:var(--bad-bg)}.tag.warn{color:var(--warn);background:var(--warn-bg)}.tag.muted{color:var(--muted);background:var(--soft)}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:24px 0 8px}.kpi{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px}.kpi b{display:block;font-size:21px;font-variant-numeric:tabular-nums}.kpi span{color:var(--muted);font-size:12px}
-.callout{background:var(--warn-bg);border-radius:12px;padding:10px 16px;margin:16px 0;font-size:14px}.callout ul{margin:4px 0;padding-left:20px}
-.claims{list-style:none;padding:0;margin:0}.claims li{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:8px 0}
-.judgment .verdict{margin-right:6px}.judgment .reason,.judgment .proposal{color:var(--muted);font-size:14px;margin-top:4px}
-.table-wrap{overflow-x:auto;background:#fff;border:1px solid var(--line);border-radius:12px}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:14px}
-th,td{padding:8px 12px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}th:first-child,td:first-child{text-align:left}thead th{background:var(--soft);font-weight:600;color:var(--muted);font-size:12px}tr:last-child td,tr:last-child th{border-bottom:0}tbody th{font-weight:500}
-tr.primary td,tr.primary th{background:#f3f6ff}td small,th small{color:var(--muted);font-weight:400}
-.note{color:var(--muted);font-size:13px;margin:6px 0}
-sup.cites{font-size:11px;line-height:0;margin-left:2px}a.cite{position:relative;display:inline-block;min-width:16px;padding:0 4px;margin:0 1px;border-radius:6px;background:#eef2ff;color:var(--accent);text-decoration:none;font-weight:600;text-align:center;line-height:16px}
-a.cite:hover,a.cite:focus{background:var(--accent);color:#fff}
-a.dot{position:relative;display:inline-block;width:6px;height:6px;margin-left:5px;border-radius:50%;background:#b8c4f5;vertical-align:middle}a.dot:hover{background:var(--accent)}
-.card{display:none;position:absolute;z-index:10;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);width:320px;max-width:80vw;background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(16,24,40,.12);padding:10px 12px;font-size:13px;font-weight:400;line-height:1.5;text-align:left;white-space:normal}
+:root{--page:#fff;--raised:#fff;--soft:#f6f6f6;--ink:#1f1f1e;--muted:#5f5e5a;--rule:#e6e6e6;--edge:#cdd2d9;--link:#1b62b8;--amber:#d07d33;--quiet:#b4bac4;--s1:#257de0;--s2:#f47230;--s3:#00b894;--good:#1a7f37;--bad:#cf222e;--warn:#8a5a00;--mono:"JetBrains Mono",Menlo,Consolas,ui-monospace,monospace}
+*{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--ink);font:15px/1.8 Geist,"Noto Sans SC",-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;overflow-wrap:anywhere}
+main{max-width:1120px;margin:0 auto;padding:36px 28px 96px}
+header{display:flex;align-items:flex-start;gap:16px;margin-bottom:28px}header>.px{width:36px;height:36px;margin-top:4px;color:var(--s1)}
+h1{font-size:28px;line-height:1.3;margin:0;font-weight:650;text-wrap:balance}h1 .ticker{font:600 24px var(--mono);margin-left:14px;color:var(--muted)}
+h2{display:flex;align-items:center;gap:10px;font-size:20px;line-height:1.4;margin:0 0 14px;font-weight:650}h2 .px{color:var(--s1)}
+h3{font-size:15px;margin:26px 0 8px}
+.meta{color:var(--muted);font-size:13px;display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center;margin-top:6px}
+.tag{display:inline-block;padding:0 7px;font-size:12px;line-height:20px;font-weight:600;border:1px solid var(--edge);color:var(--muted)}
+.tag.good{color:var(--good);border-color:currentColor}.tag.bad{color:var(--bad);border-color:currentColor}.tag.warn{color:var(--warn);border-color:currentColor}.tag.view{margin-right:8px;border-color:var(--amber);color:var(--ink);font-weight:500}
+.kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));border-block:1px solid var(--edge);margin:0 0 28px}.kpi{padding:14px 12px 12px 0;min-width:0}.kpi+.kpi{padding-left:14px;border-left:1px solid var(--rule)}
+.kpi span{display:block;color:var(--muted);font-size:12px;line-height:1.5}.kpi b{display:block;font:600 21px/1.5 var(--mono);letter-spacing:-.02em;white-space:nowrap}.kpi small{display:block;color:var(--muted);font:400 11px/1.5 var(--mono)}
+.callout{display:flex;gap:12px;border:1px solid var(--edge);border-left:3px solid var(--amber);padding:12px 16px;margin:0 0 24px;font-size:14px;line-height:1.7}.callout .px{margin-top:3px;color:var(--amber)}.callout ul{margin:2px 0 0;padding-left:18px}
+nav{display:flex;gap:0 18px;overflow-x:auto;white-space:nowrap;position:sticky;top:0;z-index:5;background:var(--page);border-bottom:1px solid var(--edge);margin-bottom:36px}
+nav a{padding:11px 0;font-size:13.5px;color:var(--muted);text-decoration:none}nav a:hover{color:var(--ink)}nav hr{display:none}
+section{margin:0 0 60px;scroll-margin-top:64px}
+a{color:var(--link)}a:hover{text-decoration:underline}a:focus-visible,summary:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.claims{list-style:none;padding:0;margin:0;max-width:50em}.claims li{margin:0 0 14px}.claims .lead{font-weight:650}
+#summary .claims,#focus .claims{font-size:16.5px}
+#judgments .claims{counter-reset:j}#judgments .claims>li{counter-increment:j;padding-left:38px;position:relative;margin-bottom:18px}#judgments .claims>li::before{content:counter(j);position:absolute;left:0;top:4px;width:22px;height:22px;border:1px solid var(--edge);font:600 12px/20px var(--mono);text-align:center;color:var(--muted)}
+.judgment .verdict{margin-right:8px}.judgment .reason{color:var(--muted);font-size:14px;margin-top:4px}
+.reading{border-left:3px solid var(--amber);padding:2px 0 2px 20px;margin:24px 0 28px;max-width:51.5em}.reading h3{margin:0 0 8px}.reading h3 small{font-weight:400;font-size:12px;color:var(--muted);margin-left:10px}.reading .claims li:last-child{margin-bottom:0}
+.table-wrap{overflow-x:auto;border-block:1px solid var(--edge);margin:12px 0}table{border-collapse:collapse;width:100%;font-size:13px;line-height:1.5}
+th,td{overflow-wrap:normal;padding:8px 12px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap}td{font-family:var(--mono);font-size:12.5px}th:first-child,td:first-child{text-align:left;padding-left:0}tbody th:first-child{position:sticky;left:0;background:var(--page);padding-right:16px;white-space:normal;min-width:10em}
+thead th{font-weight:500;color:var(--muted);font-size:12px;border-color:var(--edge);vertical-align:bottom;white-space:normal;min-width:5.5em}tr:last-child td,tr:last-child th{border-bottom:0}tbody th{font-weight:500}tbody tr:hover td{background:var(--soft)}
+tr.primary th{font-weight:700}tr.primary td{font-weight:600}td small,th small{color:var(--muted);font-weight:400}
+.note{color:var(--muted);font-size:13px;line-height:1.7;margin:6px 0;max-width:62em}
+sup.cites{font:500 11px/1 var(--mono);margin-left:3px;vertical-align:baseline;position:relative;top:-.45em}a.cite{position:relative;display:inline-block;white-space:nowrap;padding:3px 2px;color:var(--link);text-decoration:none}a.cite:hover,a.cite:focus{background:var(--link);color:var(--page)}
+a.dot{position:relative;display:inline-block;width:5px;height:5px;border:8px solid transparent;margin:-8px -11px -8px -3px;box-sizing:content-box;background:var(--quiet);background-clip:content-box;vertical-align:middle}a.dot:hover{background-color:var(--link)}
+.card{display:none;position:absolute;z-index:10;left:50%;bottom:calc(100% + 6px);transform:translateX(-50%);width:320px;max-width:80vw;background:var(--raised);color:var(--ink);border:1px solid var(--edge);box-shadow:0 6px 20px rgba(0,0,0,.14);padding:10px 12px;font:400 13px/1.55 Geist,"Noto Sans SC",-apple-system,"PingFang SC",sans-serif;text-align:left;white-space:normal}
 .card b{display:block;margin-bottom:2px}.card span{display:block;color:var(--muted)}.card q,#sources q{display:block;margin-top:6px;color:var(--ink);quotes:"“" "”";font-size:13px}
 a.cite:hover .card,a.cite:focus .card,a.dot:hover .card,a.dot:focus .card{display:block}
-table.mini{margin-top:6px;font-size:12px;width:auto}table.mini td{padding:2px 6px;border-bottom:1px solid var(--line);white-space:normal}
-#sources ol.groups{list-style:none;padding:0}.group{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin:10px 0}.gtitle{font-weight:600}.gtitle small{display:block;color:var(--muted);font-weight:400;font-size:12px}
-.group ul{list-style:none;padding:0;margin:8px 0 0}.group li{display:flex;gap:10px;padding:6px 0;border-top:1px dashed var(--line);font-size:14px}.group li:target{background:#fffbe6}
-.num{flex:none;min-width:22px;height:20px;border-radius:6px;background:#eef2ff;color:var(--accent);font-size:12px;font-weight:700;text-align:center;line-height:20px}
-details{margin-top:12px;color:var(--muted);font-size:13px}ul.plain{padding-left:18px}a{color:var(--accent)}
-body{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-header::before{content:"";display:block;width:5px;height:5px;background:#0e9881;box-shadow:7px 0 #0e9881,14px 0 #285789,0 7px #285789,7px 7px #0e9881,0 14px #0e9881;margin:0 0 24px}
-nav{display:flex;gap:4px 14px;flex-wrap:wrap;margin:18px 0;border-block:1px solid var(--line)}
-nav a,summary{padding:9px 0;font-size:14px;text-decoration:none;cursor:pointer}
-a:hover{text-decoration:underline}a:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-section{scroll-margin:16px}.claims{background:white;border:1px solid var(--line);border-radius:12px;padding:0 16px}
-.claims li{border:none;border-radius:0;border-bottom:1px solid var(--line);margin:0;padding:13px 0}
-.claims li:last-child{border:none}#focus li:first-child,#summary li:first-child{font-size:17px;font-weight:550}
-.group li>div,.kpi{min-width:0}.group li>div{overflow-x:auto}
-a.cite{min-width:23px;line-height:23px;margin:2px}a.dot{width:8px;height:8px;border:8px solid transparent;box-sizing:content-box;background-clip:content-box}
-@media screen and (min-width:960px) and (min-height:600px){
-html{scroll-padding-top:64px}
-nav{position:sticky;top:0;z-index:5;background:#fbfbfc;flex-wrap:nowrap;overflow-x:auto;white-space:nowrap}
-nav a:focus-visible{outline-offset:-2px}
-}
-@media screen{
-.table-wrap a.dot .card{position:fixed;left:auto;right:16px;bottom:16px;transform:none;max-height:40vh;overflow:auto;pointer-events:none}
-nav a{white-space:nowrap}
-}
-@media(max-width:640px){nav{gap:0 16px}main{padding:20px 14px 48px}h1{font-size:23px}h2{margin-top:24px}.kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.kpi b{font-size:17px}.card{position:fixed;bottom:12px;max-height:40vh;overflow:auto}.claims{padding:0 12px}a.dot{border-width:10px}}
-.trend{margin:18px 0;break-inside:avoid}.trend li{display:grid;grid-template-columns:4.5em 1fr 6em;align-items:center;gap:10px;font-size:13px;margin:6px 0;text-align:right}
-.trend ol{padding:0}.trend i{height:9px;background:var(--accent);border-radius:2px;opacity:.78}.trend li:last-child i{opacity:1}
-.periods{display:flex;gap:16px;margin-top:28px}
-.periods a{padding:6px 18px;border-radius:8px;border:1px solid var(--line);text-decoration:none}
+table.mini{margin-top:6px;font-size:12px;width:auto}table.mini td{padding:2px 6px;border-bottom:1px solid var(--rule);white-space:normal}
+#sources ol.groups{list-style:none;padding:0;margin:12px 0}.group{border-top:1px solid var(--edge);padding:14px 0}.gtitle{font-weight:600}.gtitle small{display:block;color:var(--muted);font:400 12px var(--mono)}
+.group ul{list-style:none;padding:0;margin:8px 0 0}.group li{display:flex;gap:12px;padding:6px 0;font-size:13.5px;line-height:1.65}.group li:target{background:var(--soft);box-shadow:-3px 0 var(--amber)}.group li>div{min-width:0;overflow-x:auto}
+.num{flex:none;width:26px;color:var(--muted);font:500 12px/22px var(--mono);text-align:right}.back{margin-left:8px;font-size:12px}
+details{margin-top:12px;color:var(--muted);font-size:13px}summary{padding:6px 0;cursor:pointer}ul.plain{padding-left:18px;font-size:14px}
+.periods{display:flex;margin:0 0 20px}.periods a{padding:5px 20px;border:1px solid var(--edge);text-decoration:none;color:var(--muted);font-size:14px}.periods a+a{border-left:0}
 @media screen{main:has(#annual:target) #quarters,main:has(#quarters:target) #annual{display:none}
-main:has(#annual:target) [href="#annual"],main:has(#quarters:target) [href="#quarters"]{background:var(--soft);font-weight:600}}
-@media screen and (prefers-color-scheme:dark){
-:root{--ink:#e1e7ef;--muted:#afbac9;--line:#364050;--soft:#222b36;--accent:#9abaff;--good:#7be2ba;--good-bg:#123c34;--bad:#ffa39b;--bad-bg:#502520;--warn:#ffd47f;--warn-bg:#493615}
-body,nav{background:#121820}.claims,.claims li,.group,.table-wrap,.kpi,.card{background:#19212c}
-a.cite,.num,tr.primary td,tr.primary th{background:#253756}.group li:target{background:var(--warn-bg)}}
-@media print{
-@page{size:A4;margin:16mm}
-main{padding:0}.card{display:none!important}body{background:white;font-size:10pt}
-h1,h2,h3,thead{break-after:avoid}tr,.claims li,.group li,.kpi{break-inside:avoid}
-thead{display:table-header-group}.table-wrap,.group li>div{overflow:visible}th,td,thead th{font-size:8pt;white-space:normal;padding:3px}
-details::details-content{display:block;content-visibility:visible}.back{display:none}#sources{break-before:page}
-a.cite{font-size:8pt;line-height:1;min-width:0}a.dot{display:none}.kpis{grid-template-columns:repeat(3,1fr)}
-}
+main:has(#annual:target) .periods [href="#annual"],main:has(#quarters:target) .periods [href="#quarters"]{background:var(--ink);color:var(--page)}
+.table-wrap a.dot .card{position:fixed;left:auto;right:16px;bottom:16px;transform:none;max-height:40vh;overflow:auto;pointer-events:none}}
+@media screen and (min-width:1060px){
+.sheet{display:grid;grid-template-columns:148px minmax(0,1fr);column-gap:52px}
+nav{display:block;white-space:normal;top:28px;align-self:start;max-height:calc(100vh - 56px);overflow-y:auto;border:0;margin:0}nav a{display:block;padding:5px 0;line-height:1.5}nav hr{display:block;border:0;border-top:1px solid var(--rule);margin:10px 0}section{scroll-margin-top:28px}}
+@media(max-width:760px){main{padding:22px 16px 56px}h1{font-size:23px}h1 .ticker{font-size:18px;margin-left:10px}.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.kpi:nth-child(3n+1){padding-left:0;border-left:0}.kpi:nth-child(n+4){border-top:1px solid var(--rule)}.kpi b{font-size:16px}#summary .claims,#focus .claims{font-size:15.5px}.card{position:fixed;left:12px;right:12px;bottom:12px;width:auto;max-width:none;transform:none;max-height:40vh;overflow:auto}.reading{padding-left:14px}section{margin-bottom:44px}}
+@media screen and (prefers-color-scheme:dark){:root{--page:#191919;--raised:#2a2b2e;--soft:#232426;--ink:#e6e6e4;--muted:#a3a7ae;--rule:#2e3033;--edge:#46494e;--link:#79b5f5;--amber:#e9954a;--quiet:#5c5f65;--s1:#338ced;--s2:#e76624;--s3:#00a888;--good:#6fcf8a;--bad:#ff8f88;--warn:#f0c069}}
+@media print{@page{size:A4;margin:16mm}main{padding:0;max-width:none}body{font-size:10pt}nav,.periods,.back,a.dot{display:none}.card{display:none!important}
+h1,h2,h3,thead{break-after:avoid}tr,.claims li,.group li,.kpis,.reading li{break-inside:avoid}section{margin-bottom:28px}
+thead{display:table-header-group}.table-wrap,.group li>div{overflow:visible}th,td,thead th{font-size:8pt;white-space:normal;padding:3px;min-width:0}tbody th:first-child{position:static}
+details::details-content{display:block;content-visibility:visible}#sources{break-before:page}.kpi b{font-size:13pt}}
 """
 
 
 def _section(title, anchor, inner):
-    return f'<section id="{anchor}"><h2>{esc(title)}</h2>{inner}</section>'
+    return f'<section id="{anchor}"><h2>{charts.icon(anchor)}{esc(title)}</h2>{inner}</section>'
 
 
-def render_claims(claims, sources):
+# "收入增长已放缓：…" opens with what the sentence is about; a figure or a
+# second clause before the colon means it does not.
+_LEAD = re.compile(r"^([^：:，。；,;\d]{2,18}：)(?=.)")
+
+
+def claim_text(text):
+    lead = _LEAD.match(text)
+    return f'<span class="lead">{esc(lead[1])}</span>{esc(text[lead.end():])}' if lead else esc(text)
+
+
+def _claim_list(claims, sources, mark=False):
+    return '<ul class="claims">' + "".join(
+        f"<li>{'<span class=\"tag view\">分析</span>' if mark and c.get('view') else ''}{claim_text(c['text'])}{sources.cite(c['sources'])}</li>" for c in claims
+    ) + "</ul>"
+
+
+def render_claims(claims, sources, *, inline=False):
+    """The facts of a part, then what the writer reads into them, set apart."""
     if not claims:
         return '<p class="note">这一节没有通过出处核验的分析。</p>'
-    return '<ul class="claims">' + "".join(f"<li>{esc(c['text'])}{sources.cite(c['sources'])}</li>" for c in claims) + "</ul>"
+    if inline:
+        return _claim_list(claims, sources, mark=True)
+    facts, views = [c for c in claims if not c.get("view")], [c for c in claims if c.get("view")]
+    out = _claim_list(facts, sources) if facts else ""
+    if views:
+        out += f'<div class="reading"><h3>分析<small>研究员依据所引事实的推断，不是公司的说法</small></h3>{_claim_list(views, sources)}</div>'
+    return out
 
 
 def render_judgments(judgments, sources):
@@ -374,7 +434,7 @@ def render_judgments(judgments, sources):
     out = '<p class="note">以下是研究提出的判断建议，在结果卡片中逐条采纳后才成为正式判断。</p><ul class="claims">'
     for item in items:
         if item["kind"] == "new":
-            out += f'<li class="judgment">{esc(item["statement"])}{sources.cite(item["sources"])}</li>'
+            out += f'<li class="judgment">{claim_text(item["statement"])}{sources.cite(item["sources"])}</li>'
             continue
         name, tone = VERDICTS.get(item["verdict"], (item["verdict"], "muted"))
         if not item.get("sources"):
@@ -403,15 +463,7 @@ def render_annual(rows, observations, sources, *, financial=False, anomalies=(),
     refs = {}
     for o in observations:
         refs.setdefault((o["end"], o["metric"]), []).append(o["source_id"])
-    revenue = [r.get("revenue") for r in rows]
-    trend = ""
-    if len(rows) > 1 and all(v is not None and v >= 0 for v in revenue) and max(revenue):
-        peak = max(revenue)
-        trend = '<figure class="trend"><figcaption>营业收入 · ' + unit() + '</figcaption><ol>' + "".join(
-            f'<li>{esc(r["period"][:4])} 财年<i aria-hidden="true" style="width:{v / peak:.2%}"></i>{money(v)}</li>'
-            for r, v in zip(rows, revenue)
-        ) + "</ol></figure>"
-    out = trend + '<p class="note">金额单位：' + unit() + '；比率为百分比。数字旁的小圆点可查看来源申报。毛利润在公司没有直接披露时为收入减营业成本；现金在公司没有披露“现金及短期投资”合计时只含现金及等价物。</p><div class="table-wrap"><table><thead><tr><th>指标</th>' + "".join(f"<th>{esc(r['period'])}</th>" for r in rows) + "</tr></thead><tbody>"
+    out = '<p class="note">金额单位：' + unit() + '；比率为百分比。数字旁的小圆点可查看来源申报。毛利润在公司没有直接披露时为收入减营业成本；现金在公司没有披露“现金及短期投资”合计时只含现金及等价物。</p><div class="table-wrap"><table><thead><tr><th>指标</th>' + "".join(f"<th>{esc(r['period'])}</th>" for r in rows) + "</tr></thead><tbody>"
     for key in ANNUAL_FIELDS:
         if key in INDUSTRY_ROWS and key not in shown_industry:
             continue
@@ -523,7 +575,7 @@ def render_peer_table(peers, sources):
     fields = ["revenue", "revenue_growth", "gross_margin", "operating_margin", "net_margin", "free_cashflow", "roe", "cash_conversion", "debt_ratio"]
     out = (
         '<p class="note">每家公司取研究区间内最近一个财年，口径相同。金额单位：亿（各公司自己的报告币种，本公司为' + currency_name(CURRENCY.get()) + '；未换算的金额不可直接横比）。</p><div class="table-wrap"><table><thead><tr><th>公司</th><th>财年末</th>'
-        + "".join(f"<th>{METRIC_NAMES[f]}</th>" for f in fields)
+        + "".join(f"<th>{_short(f)}</th>" for f in fields)
         + "<th>市盈率</th><th>市销率</th></tr></thead><tbody>"
     )
     for company in peers["companies"]:
@@ -604,20 +656,121 @@ def render_comparison(comparison):
 
 
 def kpis(rows, valuation):
+    """The six readings a reader looks for first, each beside the year before."""
     if not rows:
         return ""
-    latest = rows[-1]
+    latest, before = rows[-1], rows[-2] if len(rows) > 1 else {}
+
+    def amount(value):
+        return money(value) + " 亿" if value is not None else "—"
+
     cards = [
-        (f"营业收入（{latest['period'][:4]} 财年）", money(latest.get("revenue")) + " 亿"),
-        ("收入增长率", value_text("revenue_growth", latest.get("revenue_growth"))),
-        ("净利率", value_text("net_margin", latest.get("net_margin"))),
-        ("自由现金流", money(latest.get("free_cashflow")) + " 亿" if latest.get("free_cashflow") is not None else "—"),
+        (f"营业收入（{latest['period'][:4]} 财年）", amount(latest.get("revenue")), before.get("revenue") is not None and "上年 " + money(before["revenue"])),
+        *(
+            (METRIC_NAMES[key], value_text(key, latest.get(key)), before.get(key) is not None and "上年 " + value_text(key, before[key]))
+            for key in ("revenue_growth", "net_margin")
+        ),
+        ("自由现金流", amount(latest.get("free_cashflow")), before.get("free_cashflow") is not None and "上年 " + money(before["free_cashflow"])),
     ]
-    now = next((r for r in (valuation or {}).get("rows", []) if r["id"] == "valuation:as_of"), None)
+    priced = (valuation or {}).get("rows", [])
+    now = next((r for r in priced if r["id"] == "valuation:as_of"), None)
     if now:
-        cards.append((f"市值（{now['price_date']}）", money(now["market_cap"]) + " 亿"))
-        cards.append(("市盈率（截止日）", multiple(now.get("pe"))))
-    return '<div class="kpis">' + "".join(f"<div class=\"kpi\"><b>{esc(v)}</b><span>{esc(k)}</span></div>" for k, v in cards) + "</div>"
+        year_end = next((r for r in reversed(priced) if r["id"] != "valuation:as_of"), {})
+        cards.append(("市值（截止日）", money(now["market_cap"]) + " 亿", "收盘 " + now["price_date"]))
+        cards.append(("市盈率（截止日）", multiple(now.get("pe")), year_end.get("pe") is not None and "财年末 " + multiple(year_end["pe"])))
+    return '<div class="kpis">' + "".join(f"<div class=\"kpi\"><span>{esc(k)}</span><b>{esc(v)}</b><small>{esc(note or '')}</small></div>" for k, v, note in cards) + "</div>"
+
+
+# The rates a kind of company is read by, in the order the figure draws them.
+RATE_LINES = {
+    "general": ("gross_margin", "operating_margin", "net_margin"),
+    "bank": ("efficiency_ratio", "net_margin", "roe"),
+    "lender": ("efficiency_ratio", "net_margin", "roe"),
+    "broker": ("efficiency_ratio", "net_margin", "roe"),
+    "insurance": ("loss_ratio", "net_margin", "roe"),
+}
+
+
+def _short(key):
+    return METRIC_NAMES[key].split("（")[0]
+
+
+def trend_figures(rows, quarters, kind):
+    """Revenue, the rates the business is read by, the recent quarters and cash."""
+    years = [r["period"][:4] for r in rows]
+
+    def amounts(source, key):
+        return [None if r.get(key) is None else r[key] / 1e8 for r in source]
+
+    def percent(value):
+        return f"{value:.1f}%"
+
+    rates = [(_short(k), [None if r.get(k) is None else r[k] * 100 for r in rows], i) for i, k in enumerate(RATE_LINES.get(kind, RATE_LINES["general"]), 1)]
+    found = [
+        charts.columns("营业收入", f"{unit()}，按财年", years, amounts(rows, "revenue"), show=lambda v: f"{v:,.1f}"),
+        charts.lines("利润率" if kind == "general" else "主要比率", "按财年", years, rates, unit="%", show=percent),
+    ]
+    if kind == "general":
+        found.append(charts.lines("现金流", f"{unit()}，按财年", years, [(_short(k), amounts(rows, k), i) for i, k in enumerate(("operating_cashflow", "capex", "free_cashflow"), 1)], zero=True))
+        found.append(charts.lines("净债务", f"{unit()}，财年末，负数为净现金", years, [(_short("net_debt"), amounts(rows, "net_debt"), 1)], zero=True))
+    recent = (quarters or {}).get("quarters") or []
+    if len(recent) >= 4:
+        flat = [{k: (v or {}).get("value") for k, v in q["values"].items()} for q in recent]
+        labels = [q["label"].replace("FY", "") for q in recent]
+        # Every other quarter is named, counted back from the latest.
+        axis = [label[2:].replace(" ", "") if (len(labels) - 1 - i) % 2 == 0 else "" for i, label in enumerate(labels)]
+        for key in ("revenue", "net_income"):
+            found.append(charts.lines(f"季度{_short(key)}", f"{unit()}，最近 {len(recent)} 个财季", labels, [(_short(key), amounts(flat, key), 1)], axis=axis))
+    return _figures(found)
+
+
+def _figures(found):
+    found = [f for f in found if f]
+    return '<div class="figs">' + "".join(found) + "</div>" if found else ""
+
+
+def peer_figures(peers, kind):
+    def of(company, key):
+        value = (company.get("values") or {}).get(key)
+        return value if value is not None else (company.get("valuation") or {}).get(key)
+
+    companies = [c for c in peers["companies"] if not c.get("missing")]
+    found = []
+    for key, title, show in (
+        ("revenue_growth", "收入增长率", lambda v: f"{v:.1%}"),
+        ("operating_margin", "营业利润率", lambda v: f"{v:.1%}") if kind == "general" else ("roe", "ROE", lambda v: f"{v:.1%}"),
+        ("net_margin", "净利率", lambda v: f"{v:.1%}"),
+        ("debt_ratio", "资产负债率", lambda v: f"{v:.1%}"),
+        ("pe", "市盈率", multiple),
+        ("ps", "市销率", multiple),
+    ):
+        found.append(charts.ranked(title, "最近财年" if key not in ("pe", "ps") else "截止日股价", [(short_name(c["name"]), of(c, key), bool(c.get("primary"))) for c in companies], show=show))
+    return _figures(found)
+
+
+def short_name(name):
+    """A filer's name without its legal form and state suffix, for a figure's labels."""
+    plain = re.sub(r"\s*/[A-Z]{2,3}/?\s*$", "", name)
+    plain = re.sub(r"[,.]?\s+(?:INC|CORP|CORPORATION|CO|LTD|LLC|PLC|N\.?V|S\.?A|HOLDINGS?|COMPANY|GROUP|INCORPORATED)\.?$", "", plain, flags=re.I)
+    if not plain.isupper() or len(plain) <= 5:
+        return plain
+    return " ".join(w if len(w) <= 3 or not w.isalpha() else w.capitalize() for w in plain.split())
+
+
+def valuation_figures(valuation):
+    rows = valuation.get("rows") or []
+    labels = [f"{r['basis_period'][:4]} 财年末" if r["id"] != "valuation:as_of" else f"截止日 {r['price_date']}" for r in rows]
+    axis = [r["basis_period"][:4] if r["id"] != "valuation:as_of" else "截止日" for r in rows]
+    return _figures([
+        charts.lines(title, "财年末与截止日", labels, [(title, [r.get(key) if key != "fcf_yield" or r.get(key) is None else r[key] * 100 for r in rows], 1)], show=show, axis=axis, unit="%" if key == "fcf_yield" else "")
+        for key, title, show in (("pe", "市盈率", multiple), ("ps", "市销率", multiple), ("ev_ebitda", "EV/EBITDA", multiple), ("fcf_yield", "自由现金流收益率", lambda v: f"{v:.1f}%"))
+    ])
+
+
+def price_figure(valuation):
+    history = (valuation or {}).get("history") or []
+    marks = [(r["price_date"], f"市盈率 {multiple(r.get('pe'))}，市销率 {multiple(r.get('ps'))}") for r in (valuation or {}).get("rows", [])]
+    return charts.price_line(history, marks, note="美元，月末收盘，按最新股本还原拆股；橙色方块是估值取价日")
 
 
 def load_peer_filings(root, peers):
@@ -709,7 +862,7 @@ def build_sources(root, *, company, observations, sources_list, quarters, peers,
     }
     for accession, filing in load_peer_filings(root, peers).items():
         filings.setdefault(accession, filing)
-    facts = {o["source_id"]: {"metric": o["metric"], "end": o["end"], "value": o["value"], "accession": o["accession"]} for o in observations}
+    facts = {o["source_id"]: {k: o.get(k) for k in ("metric", "end", "value", "accession", "derived")} for o in observations}
     for q in (quarters or {}).get("quarters", []):
         for metric, value in q["values"].items():
             for part in value["parts"]:
@@ -750,26 +903,30 @@ def render(root, *, spec, company, rows, observations, sources_list, checks, ana
     period = f"研究区间 {spec.start} 至 {spec.as_of}" if spec.start else f"截止日 {spec.as_of}"
     ticker = (valuation or {}).get("ticker")
     head = (
-        f"<header><h1>{esc(company)}</h1><div class=\"meta\"><span class=\"tag {tone}\">{esc(state_name)}</span>"
-        + (f"<span>{esc(ticker)}</span>" if ticker else "")
-        + f"<span>CIK {esc(spec.cik)}</span><span>{esc(period)}</span><span>数据来源：SEC EDGAR 申报文件</span></div>"
-        + "</header>"
+        f"<header>{charts.icon('trends')}<div><h1>{esc(company)}"
+        + (f'<span class="ticker">{esc(ticker)}</span>' if ticker else "")
+        + f"</h1><div class=\"meta\"><span class=\"tag {tone}\">{esc(state_name)}</span>"
+        + f"<span>CIK {esc(spec.cik)}</span><span>{esc(period)}</span><span>数据来源：SEC EDGAR 申报文件</span></div></div>"
+        + "</header>" + kpis(rows, valuation) + price_figure(valuation)
     )
     gaps = [gap_text(g) for g in checks["gaps"]]
-    callout = '<div class="callout"><b>阅读前请注意</b><ul>' + "".join(f"<li>{esc(g)}</li>" for g in gaps) + "</ul></div>" if gaps else ""
+    callout = '<div class="callout">' + charts.icon("risks") + '<div><b>阅读前请注意</b><ul>' + "".join(f"<li>{esc(g)}</li>" for g in gaps) + "</ul></div></div>" if gaps else ""
     pending = quality.get("pending") or []
     if pending:
-        callout += '<div class="callout"><a href="#quality">部分交付 · 待核实</a>　' + esc("、".join(SECTION_NAMES.get(k, k) for k in pending)) + '</div>'
+        callout += '<div class="callout">' + charts.icon("gaps") + '<div><a href="#quality">部分交付 · 待核实</a>　' + esc("、".join(SECTION_NAMES.get(k, k) for k in pending)) + '</div></div>'
+    from .core import industry_kind, is_financial, research_industry
+
+    snapshot = _load_json(root / "snapshot.json") if root is not None else None
+    kind = research_industry(root) if root is not None else industry_kind((snapshot or {}).get("sic"))
     body = ""
     if analysis.get("focus") and spec.focus:
-        body += _section(f"研究重点：{spec.focus}", "focus", render_claims(analysis["focus"], sources))
+        body += _section(f"研究重点：{spec.focus}", "focus", render_claims(analysis["focus"], sources, inline=True))
     if analysis.get("summary"):
-        body += _section("执行摘要", "summary", render_claims(analysis["summary"], sources))
+        body += _section("执行摘要", "summary", render_claims(analysis["summary"], sources, inline=True))
     for key, title in SECTION_TITLES:
         if key == "business":
             if judgments is not None:
                 body += render_judgments(judgments, sources)
-            body += kpis(rows, valuation)
         claims = analysis.get(key)
         if key == "changes":
             if comparison is None and not claims:
@@ -781,23 +938,21 @@ def render(root, *, spec, company, rows, observations, sources_list, checks, ana
         elif key == "peers":
             if not peers:
                 continue
-            body += _section(title, key, (render_claims(claims, sources) if claims else "") + render_peer_table(peers, sources))
+            body += _section(title, key, peer_figures(peers, kind) + (render_claims(claims, sources) if claims else "") + render_peer_table(peers, sources))
         elif key == "valuation":
             if not valuation:
                 continue
-            body += _section(title, "valuation", (render_claims(claims, sources) if claims else "") + render_valuation_table(valuation, sources))
+            body += _section(title, "valuation", valuation_figures(valuation) + (render_claims(claims, sources) if claims else "") + render_valuation_table(valuation, sources))
         else:
-            body += _section(title, key, render_claims(claims or [], sources))
-    from .core import industry_kind, is_financial, research_industry
-
-    snapshot = _load_json(root / "snapshot.json") if root is not None else None
+            figures = trend_figures(rows, quarters, kind) if key == "trends" else ""
+            body += _section(title, key, figures + render_claims(claims or [], sources))
     body += '<div class="periods"><a href="#annual">年度</a><a href="#quarters">季度</a></div>'
     body += render_annual(
         rows,
         observations,
         sources,
         financial=is_financial((snapshot or {}).get("sic")),
-        kind=research_industry(root) if root is not None else industry_kind((snapshot or {}).get("sic")),
+        kind=kind,
         anomalies=(_load_json(root / "anomalies.json") if root is not None else None) or [],
     )
     body += render_quarters(quarters, sources)
@@ -815,13 +970,13 @@ def render(root, *, spec, company, rows, observations, sources_list, checks, ana
     if gaps:
         body += _section("资料缺口", "gaps", '<ul class="plain">' + "".join(f"<li>{esc(g)}</li>" for g in gaps) + "</ul>")
     body += sources.source_list([s["id"] for s in sources_list])
-    sections = re.findall(r'<section id="([a-z]+)"><h2>([^<]+)</h2>', body)
+    sections = re.findall(r'<section id="([a-z]+)"><h2>(?:<svg.*?</svg>)?([^<]+)</h2>', body)
     links = "".join(
-        f'<a href="#{key}">{"研究重点" if key == "focus" else title}</a>'
+        ("<hr>" if key == "annual" else "") + f'<a href="#{key}">{"研究重点" if key == "focus" else title}</a>'
         for key, title in sections
     )
-    body = '<nav aria-label="报告目录">' + links + '</nav>' + body
+    body = '<div class="sheet"><nav aria-label="报告目录">' + links + '</nav><div>' + callout + body + '</div></div>'
     return (
         '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-        f"<title>{esc(company)} · 公司研究</title><style>{STYLE}</style></head><body><main>{head}{callout}{body}</main></body></html>"
+        f"<title>{esc(company)} · 公司研究</title><style>{STYLE}{charts.STYLE}</style></head><body><main>{head}{body}</main></body></html>"
     )
