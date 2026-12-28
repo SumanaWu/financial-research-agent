@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * The screen as a machine comes up: its setup log fades out under the picture
  * fading in, rather than leaving the screen empty between the two.

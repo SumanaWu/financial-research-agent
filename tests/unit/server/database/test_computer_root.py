@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """A reinstall's root move and a reconnect's repoint: the fences and what each writes.
 
 A mock cannot tell a CAS holds, so what these lock is the SQL: each write is

@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 // @vitest-environment node
 /**
  * The desktop notification rules: what a feed event becomes in the shell, when

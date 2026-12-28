@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Starting the Claude Code CLI for a turn: its options, its launch, and reading what it says.
 
 The options give Claude Code none of its own prompt, settings or tools, so a

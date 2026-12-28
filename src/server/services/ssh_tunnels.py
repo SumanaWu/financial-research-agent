@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The tunnel gateway as the server sees it: where it is, and its keys.
 
 A machine the server cannot dial, behind a home router or a firewall,

@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Claude-only request fields never reach any other model.
 
 The preserved-thinking work changes how requests to Claude are built: a fixed

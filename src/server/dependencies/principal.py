@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Caller identity, and what it may do, for the routes that also serve tokens.
 
 Opt-in on purpose. ``get_current_user_id`` refuses every token but a session,

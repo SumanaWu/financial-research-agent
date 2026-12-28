@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * Adding this Mac by remote control, through the New computer dialog, against
  * a stubbed desktop bridge: when the option is offered, the disclosure that

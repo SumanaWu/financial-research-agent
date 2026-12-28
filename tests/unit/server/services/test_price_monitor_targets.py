@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Unit tests for market-watch targets in PriceMonitorService: evaluation,
 the database claim on a hit, loading, the sweep and the change nudge."""
 

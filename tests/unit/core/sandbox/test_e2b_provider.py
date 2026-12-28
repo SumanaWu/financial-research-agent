@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Contracts of the E2B provider that the rest of the system leans on.
 
 E2B's SDK connects by resuming, sets deadlines outright, and raises on any

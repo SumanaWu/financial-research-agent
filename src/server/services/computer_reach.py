@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The user's other computers, as Home's agent reaches one for a tool call.
 
 The Chief of Staff runs on the computer Home is on, and its machine tools take

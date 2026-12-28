@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * Deleting a workspace on a machine the user brought leaves its folder there
  * unless the user ticks the box; every other computer's folder goes as before.

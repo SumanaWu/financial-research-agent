@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """A loopback stand-in for the Anthropic Messages API, for keyless runs of the real CLI.
 
 The runtime's launcher points the bundled claude binary at it with

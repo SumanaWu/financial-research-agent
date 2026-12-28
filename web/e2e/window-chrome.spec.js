@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * The desktop shell hides the macOS titlebar and lets the window buttons float
  * over the top-left of the page. Two things have to stay true for that to work,

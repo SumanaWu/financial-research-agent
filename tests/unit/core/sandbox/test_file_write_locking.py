@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Per-path write serialisation and read-back verification in ``sandbox/files.py``.
 
 One sandbox already serves concurrent threads and subagent fan-out, and after the

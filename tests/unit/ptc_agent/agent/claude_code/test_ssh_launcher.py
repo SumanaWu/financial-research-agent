@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """SSHLauncher's remote command, run here: the login shell's boot, the shim and a stand-in CLI.
 
 The script the launcher sends is the one a machine runs; here ``sh`` stands

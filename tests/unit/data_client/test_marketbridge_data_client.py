@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Pagination + sort behavior for the marketbridge-data aggregates client.
 
 The client defaults to ``sort=desc`` so upstream pagination walks newest →

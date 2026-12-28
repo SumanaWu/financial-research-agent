@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Skills lock file (skills-lock.json) — types and helpers.
 
 The lock file lives at ``.agents/skills/skills-lock.json`` in the sandbox and

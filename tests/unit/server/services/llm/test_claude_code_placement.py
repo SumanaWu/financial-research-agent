@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Where a Claude Code turn may run: on the user's own computer on any server,
 on a hosted sandbox only where the backend runs the CLI, and refused at
 admission only on a computer's kept answer, never by dialing it."""

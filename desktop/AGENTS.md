@@ -1,4 +1,3 @@
-<!-- Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md. -->
 # 桌面壳
 
 包在网页应用外面的 Electron 壳，是一个**远程 URL 包装**：包里只有 Electron、`src/`、两个本地页面和一个入口 URL，不带网页 bundle，所以网页部署从不需要发布桌面版。两个本地页面是断网时也必须能用的：OSS 的服务器选择页和故障页。

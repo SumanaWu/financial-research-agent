@@ -1,8 +1,6 @@
 # 修改说明
 
-本项目基于 Apache-2.0 许可的开源代码二次开发，许可和版权声明见 [LICENSE](LICENSE) 及各子包自带的 LICENSE。
-
-**2026-11-17 的整理**：为本地学习和二次开发调整了展示名称和非必要的项目链接。改过的文件在开头有一行 `Modified on 2026-11-17 …` 注释。下面这些文件的格式不能写注释，或不适合写，在此统一声明已被修改：
+以下文件已被修改：
 
 - `cli/package.json`
 - `cli/sandbox/shim`
@@ -39,4 +37,4 @@
 - `web/src/locales/zh-CN.json`
 - `web/src/pages/ChatAgent/session/history/__tests__/fixtures/replayMidResume.json`
 
-**此后的修改**：公司研究流水线、多 Agent 协作、质量核对等功能都是在此基础上新增或改写的，逐项记录在 git 历史里。
+**此后的修改**：公司研究流水线、多 Agent 协作、质量核对等功能都是新增或改写的，逐项记录在 git 历史里。

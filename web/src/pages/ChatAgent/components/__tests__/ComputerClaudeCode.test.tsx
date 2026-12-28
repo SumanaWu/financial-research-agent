@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * A computer's details show Claude Code on it as Settings does: its status,
  * which token it uses, and the actions, which the Computers dialog opens.

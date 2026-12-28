@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Request and response models for the Computer management API.
 
 A computer is one isolated execution environment addressed on its own, so the

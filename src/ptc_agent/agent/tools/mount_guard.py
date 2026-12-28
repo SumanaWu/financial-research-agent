@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """What Bash and ExecuteCode share around a command: the store-backed path
 guard, and the call id its mount saves and paid relay calls are filed under."""
 

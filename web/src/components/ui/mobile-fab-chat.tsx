@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 import React, { useRef } from 'react';
 import { motion, AnimatePresence } from '@/lib/framer';
 import { TWEEN } from '@/lib/motion';

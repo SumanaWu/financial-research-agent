@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * Run the shell against a web build that has not deployed yet.
  *

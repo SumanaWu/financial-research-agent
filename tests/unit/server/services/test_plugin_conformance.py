@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Agent Plugins conformance suite: one fixture per failure-ladder rung.
 
 Each test asserts the *scope* of a failure, not just that it fails: a

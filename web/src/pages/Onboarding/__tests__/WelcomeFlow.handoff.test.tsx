@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * The welcome flow as a conversation, and its hand-off into the chat: what
  * Start and the composer send, what the flow waits for first (a fresh

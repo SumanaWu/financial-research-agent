@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 //! The contract the backend's SSH provider holds a machine to, checked against
 //! the helper's server over an in-memory stream: nothing listens and nothing
 //! outside the test process can reach it.

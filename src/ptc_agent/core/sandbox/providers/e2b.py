@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """E2B sandbox provider: sandboxes as E2B microVMs, built from per-tier templates."""
 
 from __future__ import annotations

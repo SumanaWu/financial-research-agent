@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The sandbox-side authoritative merge must match lock.py's merge_lock_files.
 
 The asset-sync path used to compute merge_lock_files on the host from a stale

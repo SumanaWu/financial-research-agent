@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Workspace persistence with migration 046 write-through computer shadows.
 
 Rolling-deploy readers and platform capacity accounting still read sandbox_id,

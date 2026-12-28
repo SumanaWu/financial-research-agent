@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Canonical computer and workspace paths, shared without I/O or sandbox imports.
 
 SandboxLayout owns machine-wide paths; WorkspaceLayout adds a project folder.

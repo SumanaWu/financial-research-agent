@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Routes for adding a machine its owner brings, reached over SSH.
 
 The key, the probe and the pairing the dialog walks through, and the public

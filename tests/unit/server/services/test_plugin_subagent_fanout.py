@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Who holds a plugin subagent's name: the deployment, then the bundles, then
 plugins in install order, at install and in every user's roster alike."""
 

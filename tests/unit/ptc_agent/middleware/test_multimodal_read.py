@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The write side: getting an image or PDF onto the tool result that produced it.
 
 Its counterpart, the strip that decides what the model about to be called can

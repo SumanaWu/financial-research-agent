@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 # Kept in step with deploy/Dockerfile.backend.
 # The chart render page chartkit snapshots with: the web app's chart alone,
 # built apart from the app (web/vite.chart-render.config.js) and shipped into

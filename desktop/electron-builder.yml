@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 # The committed identity is the SELF-HOSTED one, matching config/default.json
 # and DESKTOP_EDITION, both of which default to oss. scripts/build.mjs swaps all
 # three lines for the hosted values when it packages the saas edition, and fails

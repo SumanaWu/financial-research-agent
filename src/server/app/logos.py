@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """A company's logo as an image, relayed from the data service.
 
 No credential, since an ``<img>`` cannot send one and a logo is the company's

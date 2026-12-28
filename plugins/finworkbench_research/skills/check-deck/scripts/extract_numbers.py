@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Check that a deck tells one story about every number: same metric, same period, same value.
 
 Usage:

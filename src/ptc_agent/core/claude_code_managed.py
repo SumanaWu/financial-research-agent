@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """An organization's managed Claude Code settings on a computer, by name.
 
 FinWorkbench does not run Claude Code where an organization manages it: the CLI

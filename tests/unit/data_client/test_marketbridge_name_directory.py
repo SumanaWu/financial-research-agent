@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The CN/HK name directory under a slow or busy marketbridge-data.
 
 Quote reads wait on it for every CN/HK row, so a stalled lookup must cost

@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Migration 124: when a newer pairing of a tunnel's machine superseded it.
 
 A Mac under remote control holds one pairing. Pairing it again, as from a

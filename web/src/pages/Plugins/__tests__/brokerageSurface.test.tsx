@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 import type { ReactElement } from 'react';
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import { act, screen, fireEvent, waitFor, within } from '@testing-library/react';

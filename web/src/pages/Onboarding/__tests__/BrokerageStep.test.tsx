@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * The welcome flow's brokerage step says what this window cannot connect and
  * asks the trading permission beside the brokers. A broker only the desktop

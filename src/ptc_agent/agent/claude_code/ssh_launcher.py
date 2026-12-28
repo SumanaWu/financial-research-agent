@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Claude Code on a machine: the user's own computer over its SSH connection,
 or a cloud computer's sandbox (``sandbox_launcher``), both as a ``ShellLink``.
 

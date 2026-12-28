@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 import pytest
 
 from ptc_agent.core.sandbox.providers._ssh_authorized_key import authorized_key_line

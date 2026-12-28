@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Claude Code on a cloud computer, inside the computer's own sandbox.
 
 The CLI runs in the sandbox as it runs on a computer of the user's own

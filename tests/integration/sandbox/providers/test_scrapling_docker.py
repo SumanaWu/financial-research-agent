@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Integration tests for Scrapling inside Docker sandbox.
 
 Builds the sandbox Docker image and verifies Scrapling, yfinance, and

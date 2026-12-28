@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Which of our apps sent the request being served, for telemetry.
 
 Turns record ``web`` for the browser, the desktop app and the phone app

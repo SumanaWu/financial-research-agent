@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 // Carries cross-tab auth wakeups — both OAuth popup completion and email-link
 // confirmations. Name value is kept stable so tabs on older code still match.
 export const AUTH_BROADCAST_CHANNEL = 'finworkbench-oauth';

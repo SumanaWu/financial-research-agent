@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Where an installed plugin's mark comes from.
 
 What its author wrote decides, in order: the icon the manifest names for the

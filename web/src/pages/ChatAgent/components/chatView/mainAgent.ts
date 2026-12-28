@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 import { ZERO_USAGE } from '../../utils/tokenUsage';
 import type { AgentInfo } from './types';
 

@@ -1,4 +1,3 @@
-<!-- Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md. -->
 # Agent-Facing Market-Data Contract
 
 The agent's only knowledge of these tools comes from their docstrings (parsed into

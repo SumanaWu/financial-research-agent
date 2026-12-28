@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """marketbridge-data's liquidity tables: Redis shared across workers, a memory copy
 of it, a refresh every six hours, five minutes' memory of a failure, and no
 use of a table built long ago."""

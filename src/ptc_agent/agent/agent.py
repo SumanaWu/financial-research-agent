@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """PTC Agent - Main agent using create_agent with Programmatic Tool Calling pattern.
 
 This module creates a PTC agent that:

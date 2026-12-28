@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * The choice of what Claude Code turns do at a Claude plan's limit: Stop by
  * default, saved as it is picked. Where a row of the view reports its

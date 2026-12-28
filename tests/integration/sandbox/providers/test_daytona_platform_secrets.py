@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Live Daytona Secret tests: placeholder mount, egress substitution, host restriction, rotation.
 
 FMP is the substitution oracle: a request via the ``apikey`` header returns

@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * The one derivation of "what the header shows" from the raw quote inputs:
  * price and change, the day's figures, the extended-hours pair, the session

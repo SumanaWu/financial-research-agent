@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * Set an SSH computer up again on its machine after a start that failed on
  * its folder: take the folder back from whatever computer holds it now, or

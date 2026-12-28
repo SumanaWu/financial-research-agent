@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Phase 3 Series container (envelope v4) + key cutover + pinning contracts.
 
 Covers the storage format (v4 header + records), the canonical

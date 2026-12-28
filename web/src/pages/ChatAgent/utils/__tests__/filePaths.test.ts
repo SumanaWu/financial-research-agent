@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { isFilePath, normalizeFilePath, parseWsPath } from '../filePaths';

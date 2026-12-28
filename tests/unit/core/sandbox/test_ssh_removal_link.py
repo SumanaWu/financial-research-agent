@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """A removed computer's delete leaves its connection for the removal's last steps.
 
 Taking the key's line away runs there, not on a new login: a machine the

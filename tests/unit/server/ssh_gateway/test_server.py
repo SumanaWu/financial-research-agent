@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The tunnel gateway's liveness writes and its one-instance rule.
 
 The gateway is the only writer of whether a machine's tunnel is up, so a

@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 # pyright: ignore
 """Daily OHLCV price history: fetch_daily_prices and its table/summary formatting."""
 

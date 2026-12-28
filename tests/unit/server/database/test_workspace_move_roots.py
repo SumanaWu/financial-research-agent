@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """A moved workspace keeps the roots of the computers it left.
 
 The agent spells a file under its computer's root, and a computer its owner

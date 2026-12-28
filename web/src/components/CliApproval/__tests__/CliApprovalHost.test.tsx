@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * The approval dialog the agent's command requests open on every page: what
  * each request says, who it names, how an answer goes out, and what happens

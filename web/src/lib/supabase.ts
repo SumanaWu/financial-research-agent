@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 import { AuthClient, type GoTrueClient } from '@supabase/supabase-js';
 import type { CookieOptions, CookieOptionsWithName } from '@supabase/ssr';
 // Not exported from the package root, but @supabase/ssr has no `exports` map,

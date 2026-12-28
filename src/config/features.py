@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Feature-flag registry: code-declared catalog, deployment overrides, user opt-ins.
 
 Each feature carries two orthogonal controls:

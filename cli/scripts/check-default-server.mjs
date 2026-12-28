@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 // The server a release defaults to, asked what `finworkbench login` will ask it:
 // that it offers a browser sign-in from an https issuer, and that the issuer
 // publishes settings for itself with https endpoints. A release whose default

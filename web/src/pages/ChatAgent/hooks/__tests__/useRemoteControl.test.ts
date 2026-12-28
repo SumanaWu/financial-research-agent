@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * When this Mac is offered, which row is this Mac, and when remote control is
  * turned off on the way out: only once no computer logs in to the helper.

@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """How marketbridge-data spells a symbol on its v1 routes and its realtime feed."""
 
 from __future__ import annotations

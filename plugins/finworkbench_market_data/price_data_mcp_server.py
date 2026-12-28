@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Price Data MCP Server.
 
 Provides normalized OHLCV time series data and short sale analytics via MCP.

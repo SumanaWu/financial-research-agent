@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The dashboard kit is copied into built pages and never updated, so a method,
 scope or protocol version it names that the web bridge lacks fails only in a
 user's page. The web suite cannot read ``plugins/``, so the pin lives here."""

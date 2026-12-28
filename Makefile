@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 .PHONY: help config up down clean dev dev-web install test test-sandbox e2b-templates daytona-snapshots test-web test-bridge test-market-protocol test-chartkit test-all lint data-probe setup-db migrate venv-link
 
 help: ## Show available targets

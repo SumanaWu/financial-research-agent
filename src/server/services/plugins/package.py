@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The pure phase of an install: extract, discover, validate, write nothing.
 
 Everything a fatal problem could refuse is decided here, before the first

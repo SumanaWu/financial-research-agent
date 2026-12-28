@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Which vault secrets a plugin references, and which of those the user already had.
 
 Declaring a secret is a request, and the answer is yes. A plugin the user chose

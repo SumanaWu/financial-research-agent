@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Path-style workspace file serving (`/api/v1/wsfiles/g/<grant>/...`)."""
 
 from __future__ import annotations

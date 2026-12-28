@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * The effort and speed list in the composer's effort menu, reached the way
  * someone without a mouse reaches them.

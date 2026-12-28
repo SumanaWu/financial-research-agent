@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """113 against real PostgreSQL: a user who chose the API key reads as local, and the way back.
 
 Seeds a database at 112 with one user per choice, the API key's among them

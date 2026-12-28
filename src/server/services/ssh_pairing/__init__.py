@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Adding an SSH machine by running one command on it.
 
 The dialog mints a pairing and shows ``curl ... | sh``. The script, run on the

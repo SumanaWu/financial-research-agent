@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Unit tests for the server-side PDF renderer's browser-free logic.
 
 Exercises ``_is_request_allowed`` and ``_viewport_from_page_size`` directly

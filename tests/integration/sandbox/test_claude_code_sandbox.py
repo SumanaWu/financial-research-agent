@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """A Claude Code turn on a cloud computer, live: the CLI in the provider's sandbox, the tools and session in this process.
 
 Runs the real runtime (``ClaudeTurn``) through ``sandbox_launcher`` on each

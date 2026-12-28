@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * A sidebar thread row's right-click menu, and the workspace row's. Radix
  * opens a context menu on a real contextmenu event and portals it to the

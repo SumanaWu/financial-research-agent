@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """An options snapshot row carries exchange-local times and says when its session is stale."""
 
 from __future__ import annotations

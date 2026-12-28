@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """MCP server entrypoints must import in their real subprocess context.
 
 The registry spawns these servers with only ``src/`` effectively on

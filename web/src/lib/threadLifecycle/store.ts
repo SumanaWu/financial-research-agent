@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * threadLifecycleStore — the single render source for per-thread run state:
  * spinner (live run), needs-input (interrupted), and the unseen dot.

@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 import { bind, type Command, flagList, GLOBAL, parseFor, select, synopsis } from "./commands/command.js";
 import { COMMANDS } from "./commands/index.js";
 import { resolveCredential } from "./credentials.js";

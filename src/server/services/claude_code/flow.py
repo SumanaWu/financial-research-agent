@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Changing a setup token, wherever it is kept: one flow over a ``TokenHome``.
 
 A token reaches the backend from a sign-in (the code Claude's page shows,

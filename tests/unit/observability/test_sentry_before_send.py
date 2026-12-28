@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """What an event keeps on its way to Sentry: the route, not the path; no
 headers, query, extra or integration context; text scrubbed of credential
 shapes and, on a failed turn, of the user's own secrets."""

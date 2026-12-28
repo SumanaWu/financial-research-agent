@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * Claude Code on the user's own computers in Settings: Model access lists
  * Claude Code as one row, whose view has one row per computer that says which

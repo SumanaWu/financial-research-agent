@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """A Claude Code turn, built from the agent a finworkbench turn would run.
 
 The agent is built as for any turn, and Claude Code takes from it the system

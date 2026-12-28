@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Settled contracts of the per-thread runtime-context baseline.
 
 Four things here are load-bearing enough to pin.

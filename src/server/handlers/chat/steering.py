@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Steering for chat workflows.
 
 A main-thread steer is a ``hook_outbox`` row (``admission_gate.wait_or_steer``

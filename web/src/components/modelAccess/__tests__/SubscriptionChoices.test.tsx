@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * Settings lists Claude Code under the Claude sign-in (listed here as the
  * server lets the user start one), with where it stands; the setup wizard,

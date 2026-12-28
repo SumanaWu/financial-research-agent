@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Background news refresh poller.
 
 Keeps the GLOBAL news feeds (curated "Top" + the Market general feed) warm by

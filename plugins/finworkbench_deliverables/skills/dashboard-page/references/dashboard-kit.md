@@ -1,4 +1,3 @@
-<!-- Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md. -->
 # FinWorkbench dashboard kit
 
 Use the kit when a page or an app shows the user's market data, lists or work: prices, charts, watchlists, news, the daily brief, earnings, portfolio, recent threads. Inside FinWorkbench (the user's Dashboard, the file panel, a private link), FinWorkbench reads that data as the signed-in user and keeps it fresh. The page holds no key and writes no data code. Opened anywhere else, kit components show a short note instead of data.

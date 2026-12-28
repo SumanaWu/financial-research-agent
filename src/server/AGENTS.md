@@ -1,4 +1,3 @@
-<!-- Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md. -->
 # 服务端
 
 FastAPI 服务：Agent 运行、对话和线程管理、工作区的 REST 与 SSE 接口。端点在 `/api/v1/threads/*`、`/api/v1/workspaces/*` 等，以 `app/` 里的路由为准。

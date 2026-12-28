@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Options snapshots as the agent reads them.
 
 marketbridge-data's snapshot rows carry Unix-ns times and say nothing about whether a

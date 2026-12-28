@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Regression tests for ``chat_turn_observed`` invariants.
 
 - in-flight gauge goes +1 on entry, -1 on exit, including the exception path.

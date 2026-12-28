@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 import { print, table } from "../output.js";
 import { type Command, command } from "./command.js";
 

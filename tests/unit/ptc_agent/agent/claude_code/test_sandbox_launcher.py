@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """A cloud computer's launcher here: a cloud computer's runtime stood in for by this machine, the bundled CLI, the loopback API.
 
 ``local_sandbox`` runs the sandbox's side locally through the same code a

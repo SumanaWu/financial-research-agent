@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Calibrate per-model ``speed`` and ``intelligence`` (1-5) in models.json from
 Artificial Analysis's free Data API.
 

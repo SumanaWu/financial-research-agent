@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Which app a request came from, and what a turn's computer start is for.
 
 Both feed only telemetry, so what matters is that the apps users actually

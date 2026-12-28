@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Server-side HTML→PDF rendering via headless Chromium (Playwright).
 
 Renders a workspace HTML document — loaded from the server's own loopback

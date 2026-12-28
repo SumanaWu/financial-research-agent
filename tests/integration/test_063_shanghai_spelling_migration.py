@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """063 against real PostgreSQL: what each collision merges to, and the way back.
 
 The unit test reads 063's statements off a mock bind, so none of its SQL ever

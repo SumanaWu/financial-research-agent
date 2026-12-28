@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Graceful restart: hand this process's running work to the next process.
 
 A drain starts when ``DRAIN_FILE`` is created after the process started,

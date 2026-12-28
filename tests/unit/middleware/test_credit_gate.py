@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Runtime credit gate — the invariants the module promises in its docstring.
 
 Fail-open is the load-bearing one: mid-run, inability to check must never stop

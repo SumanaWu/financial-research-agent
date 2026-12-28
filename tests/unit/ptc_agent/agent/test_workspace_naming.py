@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The `<workspace>` block's name and computer come from the rows, read once per turn.
 
 Reading it where the turn's agent is built (rather than inside the model call)

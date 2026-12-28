@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """How a Claude Code session compacts: when the CLI does it, the launch that
 has it compact between requests of ours, and what a compaction reports.
 

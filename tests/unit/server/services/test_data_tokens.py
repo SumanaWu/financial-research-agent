@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """A minted market-data token reaches the sandbox only through the row's
 fence and generation, and the sweep writes each computer from one worker."""
 

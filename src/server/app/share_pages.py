@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The branded page a browser gets when a shared report link no longer serves.
 
 Separate from the routes so both the file half and the replay half can render

@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """059 against real PostgreSQL: which threads its backfill seeds with a model.
 
 The suite's own database is upgraded while empty, so the seed never ran on

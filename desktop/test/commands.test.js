@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 'use strict'
 
 // Menu commands (commands.js): what the shell's menus ask the main window's

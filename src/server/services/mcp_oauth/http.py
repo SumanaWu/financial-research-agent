@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """SSRF-pinned HTTP for OAuth hops (httpx2 — the SDK's request objects).
 
 Every host-side request to a user-supplied URL (server probe, PRM, AS

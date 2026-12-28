@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 //! The tunnel: one login to the gateway holding a `finworkbench:22` forward, made
 //! again whenever it drops, with the waits `tunnel.sh`'s loop keeps. And its
 //! end once this machine paired again: a login that tells the gateway a newer

@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Model-availability error responses + stale-preference scrubbing.
 
 When a selected model can't be served — a custom model with no usable key, a

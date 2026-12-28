@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Building an LLM client for a model, and recording which credential built it.
 
 The OAuth / BYOK / platform ladder, and the provider walk that finds a stored

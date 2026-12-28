@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Migration 100: what a computer's agent did through the ``la`` CLI.
 
 One row per request a computer's token makes to a route that takes tokens,

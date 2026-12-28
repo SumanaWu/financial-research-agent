@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """MarketDataSource implementation backed by yfinance.
 
 Free fallback provider — requires no API key. Used when both marketbridge-data

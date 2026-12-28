@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """What a run tells the user, and the ``user_notification`` outbox executor.
 
 A background run announces its start on the user's feed (``compose_started``,

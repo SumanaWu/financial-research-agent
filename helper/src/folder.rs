@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 //! The folder the helper serves and every file in it. The app that installed
 //! the helper writes `pairing` and reads `state`; the rest is the helper's
 //! own. Its records are `key=value` lines, as the deployment's answers are,

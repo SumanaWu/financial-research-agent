@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """What a failed start leaves on its computer for the owner to act on.
 
 The server decides the repair, so the client never reads a code it does not

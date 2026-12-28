@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """What reaches a Claude Code turn while it runs, and what holds it.
 
 The agent's steering takes in what is sent into the thread for the run, as it

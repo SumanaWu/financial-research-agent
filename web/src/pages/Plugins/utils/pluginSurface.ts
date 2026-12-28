@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * What the Plugins page needs to know about a package, asked as questions
  * rather than as `source_type === 'bundled'` spread across the surfaces.

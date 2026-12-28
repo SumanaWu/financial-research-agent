@@ -1,5 +1,4 @@
 #!/bin/bash
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 # Start PostgreSQL 18 and Redis in Docker for local development
 
 set -e

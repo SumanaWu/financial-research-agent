@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 // What npm would ship, checked before it ships: only the bundle and the
 // package's own docs, and a bundle that runs and reports this version.
 // `npm pack` decides the list, so a new file in `files` or a missing build

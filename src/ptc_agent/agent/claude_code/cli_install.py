@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The Claude Code CLI on a user's own computer, installed where only FinWorkbench looks.
 
 The CLI the SDK bundles is built for the backend's own platform, and a user's

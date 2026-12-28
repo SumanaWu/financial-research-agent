@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Where a Claude Code turn's CLI runs when the workspace's cloud computer,
 Home's included, runs none for the user (``hosted.picks_own``): on the own
 computer of theirs ``machine.pick_cli_computer`` finds signed in with its own

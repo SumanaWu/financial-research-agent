@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Error-sanitization guard for the sandbox-side marketbridge-data client.
 
 ``MarketBridgeMCPClient.fetch_short_data`` runs inside a Daytona sandbox and returns

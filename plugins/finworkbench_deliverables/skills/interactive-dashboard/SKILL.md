@@ -2,7 +2,6 @@
 name: interactive-dashboard
 description: "Interactive web apps served from the computer via preview URL: dashboards, trackers, screeners, monitors, tools, multi-page or React apps, anything that needs a running server"
 ---
-<!-- Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md. -->
 
 # Interactive Web Apps
 

@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Regressions from an AAPL overview taken on its FY26 Q4 report day.
 
 FMP's filings search ignored ``formType`` (an 8-K and Form 4s printed as

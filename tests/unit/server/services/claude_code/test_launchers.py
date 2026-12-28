@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Where a Claude Code turn's CLI runs: on the user's own computer, on its
 machine with the token kept there (or the saved one, relayed where the
 server may); anywhere else on the backend with the saved token. Picked by

@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Shared machinery for synthetic notification turns.
 
 Two dispatch relationships post system-authored turns into a watching

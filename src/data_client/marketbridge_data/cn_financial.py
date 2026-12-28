@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """CN fundamentals, market intel and news served by marketbridge-data's protocol routes.
 
 The rows already carry finworkbench's per-method shapes (FMP camelCase for

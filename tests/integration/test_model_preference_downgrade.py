@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Rolling 034 back must not take the column's data with it.
 
 The first cut of the downgrade carried keys back only for rows still holding one

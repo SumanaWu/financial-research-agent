@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 'use strict'
 
 // The registered scheme: where each link the OS hands the shell is sent, and

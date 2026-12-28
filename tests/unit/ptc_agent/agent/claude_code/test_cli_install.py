@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The CLI installer's contract, run against this machine through a real Link on a local stand-in connection.
 
 The install script is the same bash a user's computer runs, sent through the

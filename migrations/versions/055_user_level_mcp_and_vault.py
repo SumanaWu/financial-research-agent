@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Migration 055: MCP servers and vault secrets belong to the user, chosen per workspace.
 
 A name now means one server and one secret across all of a user's workspaces.

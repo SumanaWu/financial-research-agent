@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * Render + wiring tests for ``MarketChartSurface`` — the self-contained replica
  * of the MarketView chart panel. The heavy child (lightweight-charts

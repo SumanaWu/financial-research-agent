@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 import React, { useRef, useCallback, useState, useEffect } from 'react';
 import { motion, useMotionValue, useAnimationControls, type PanInfo } from '@/lib/framer';
 import { SPRING_DRAG, TWEEN } from '@/lib/motion';

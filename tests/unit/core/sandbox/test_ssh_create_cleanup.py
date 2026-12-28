@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """A create that fails after the layout takes the computer's folder back.
 
 The root's mark names the computer, and a root marked by a computer whose

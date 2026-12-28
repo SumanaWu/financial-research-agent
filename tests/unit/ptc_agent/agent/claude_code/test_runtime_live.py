@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The runtime on a real Claude plan, with a setup token made for FinWorkbench read from ``TOKEN_FILE``.
 
 Integration tests, deselected by default. No sandbox and no command runs: the

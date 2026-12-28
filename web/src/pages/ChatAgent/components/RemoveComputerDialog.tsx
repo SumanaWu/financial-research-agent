@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * Confirm removing a computer. Removal deletes a sandbox and its disk, but
  * leaves the files on a machine the user brings, so the dialog says which,

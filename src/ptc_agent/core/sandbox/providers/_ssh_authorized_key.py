@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The line that lets the deployment log in to a machine its owner adds.
 
 The client key authorizes the deployment on every machine the user adds, so

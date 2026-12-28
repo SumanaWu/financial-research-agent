@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The Chief of Staff's `<activity>` block.
 
 The baseline files a row whenever the block's text changes, so the text has to

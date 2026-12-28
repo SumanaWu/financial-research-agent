@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * The provider vocabulary: what each sandbox backend is called, how it is
  * described, and whether it is a machine the user brings. One table, read by

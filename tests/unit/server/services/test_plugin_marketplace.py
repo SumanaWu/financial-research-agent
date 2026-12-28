@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The plugin marketplace's settled contract.
 
 Two halves. What a catalog index normalizes to: the index is fetched data

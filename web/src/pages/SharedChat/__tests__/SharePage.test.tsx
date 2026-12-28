@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * `/s/` and `/a/` are one page: a metadata read and a dispatch on its `kind`.
  * The views are stubbed: what is under test is which one the page hands off

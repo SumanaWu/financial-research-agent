@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """What the user has been doing, as the Chief of Staff's ``<activity>`` block states it.
 
 Read once per turn as the agent is built. The baseline freezes it with the rest

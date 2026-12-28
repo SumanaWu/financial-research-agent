@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /* eslint-disable react-refresh/only-export-components -- a test harness, which nothing hot-reloads */
 /**
  * What the welcome flow's tests share: the stand-ins for what the flow reaches

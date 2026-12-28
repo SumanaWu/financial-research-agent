@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The turn's opening context, written once into history.
 
 This used to be four sections of the per-call envelope, re-rendered on every

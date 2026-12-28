@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The workspace listing answers with a short row per workspace.
 
 The tool reads the user from the run config, so the owner's user_id is never

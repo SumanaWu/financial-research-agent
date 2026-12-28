@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Tests for the price-data server's CN daily branch.
 
 Locks the branch contract: CN daily requests are served from marketbridge-data's

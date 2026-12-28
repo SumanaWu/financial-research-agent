@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """An SSH machine outlives every create, so a change to the env this deployment
 gives a computer (a key added, ``sandbox.ssh.trusted_host`` turned on or off)
 reaches an existing one only at its next open. The MCP supervisor holds the

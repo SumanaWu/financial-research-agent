@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """A pairing as Redis holds it: one hash, each writer with a field of its own.
 
 The mint, the script's reports and the dialog's polls may each land on a

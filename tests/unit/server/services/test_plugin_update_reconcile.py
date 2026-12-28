@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Update-path reconciliation invariants (services/plugins/update.py).
 
 Install and update reach the same rows by different roads: install goes through

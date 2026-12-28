@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Which steers came through a chat gateway.
 
 A gateway resubmits what its run missed itself, so its steers are returned on

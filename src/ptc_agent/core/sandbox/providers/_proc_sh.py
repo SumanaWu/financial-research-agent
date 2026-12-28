@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Shell that tells whether a recorded process is still the one recorded, and
 signals its process group only then.
 

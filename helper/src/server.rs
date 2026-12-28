@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 //! The SSH server at the far end of the tunnel's forward. It offers what the
 //! backend uses of a machine's sshd: a command or SFTP as this account, and a
 //! connection to a port on this machine's loopback for previews. It refuses

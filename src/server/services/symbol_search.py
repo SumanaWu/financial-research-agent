@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Symbol search ranked by relevance, then by how much each listing trades.
 
 No search source orders its rows usefully (FMP answers the shortest symbols

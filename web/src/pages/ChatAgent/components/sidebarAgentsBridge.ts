@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 // Bridge carrying the ACTIVE ChatView's subagent registry to the global
 // AppSidebar. Desktop nav renders NavigationPanel outside the ChatAgent tree
 // (components/Sidebar/AppSidebar), so it can't receive `agents` as props the

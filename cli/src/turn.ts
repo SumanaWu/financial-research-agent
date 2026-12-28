@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 import type { Ctx } from "./commands/command.js";
 import { CliError, Exit } from "./errors.js";
 import { type Api, p, type RequestOptions } from "./http.js";

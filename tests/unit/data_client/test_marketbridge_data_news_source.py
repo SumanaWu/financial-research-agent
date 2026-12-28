@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Multi-ticker merge on the marketbridge-data news source."""
 
 from __future__ import annotations

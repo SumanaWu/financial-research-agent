@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * Settled-contract lock for the lifecycle store's watermark algebra: which
  * absences from a snapshot are allowed to switch an indicator off, and which

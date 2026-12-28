@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The script ``curl ... | sh`` runs on the machine.
 
 Rendered per pairing from the parts in ``scripts/``, filled in by :func:`_fill`.

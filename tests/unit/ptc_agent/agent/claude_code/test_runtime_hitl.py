@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Calls that stop a Claude Code turn: the real CLI against the loopback API.
 
 A call that waits for the user, or one the credit gate stops, is deferred: the

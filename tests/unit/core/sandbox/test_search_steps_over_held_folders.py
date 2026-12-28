@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """A Grep or Glob of a folder above one a machine holds back from the file
 tools (its Claude Code tokens) never reaches into it, run as the sandbox runs
 them: real rg and the shipped glob script, against a real tree."""

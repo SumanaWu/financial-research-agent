@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The Bash tool over the job layer: what a call returns, and when it hands off.
 
 A command that ends within the wait returns as before, with its MCP trace on

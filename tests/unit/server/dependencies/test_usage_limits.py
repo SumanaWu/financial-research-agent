@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """
 Tests for usage_limits dependency — service-to-service auth headers,
 credit limit enforcement (platform + BYOK paths), and burst guard.

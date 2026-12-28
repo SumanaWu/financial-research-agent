@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * A failed start and its fixes, as the computer surfaces read them: whether
  * a row shows the failure, which fix it offers beside Start, how this client

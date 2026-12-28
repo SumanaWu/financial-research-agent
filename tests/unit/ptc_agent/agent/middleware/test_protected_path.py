@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The agent's own tools refuse a call that names a protected path and warn on
 output that shows one; a Claude Code setup token in any output is redacted
 by its shape, whether or not the output names the file it came from."""

@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """ChatOpenRouter held to the contracts the factory keeps for every other client.
 
 ``ChatOpenRouter`` talks to OpenRouter through the ``openrouter`` SDK rather

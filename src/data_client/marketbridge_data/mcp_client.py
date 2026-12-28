@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """MarketBridge-data client for MCP servers running in Daytona sandboxes.
 
 Authenticates with the short-lived token the server writes into the sandbox

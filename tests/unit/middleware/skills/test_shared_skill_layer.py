@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """research-conventions is a shared layer: the research skills mandate reading
 it, so a user disable of it alone must not strand their first mandated read."""
 

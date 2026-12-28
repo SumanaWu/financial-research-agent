@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Credential-agnostic host-side probe of a remote MCP server.
 
 One network routine for everything that asks a remote server what it offers

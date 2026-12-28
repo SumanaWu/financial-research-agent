@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 import { readFileSync } from "node:fs";
 import { CliError, Exit, unreachable } from "./errors.js";
 import { type OAuthLogin, putLogin, readStore, withStoreLock } from "./store.js";

@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 import { CliError, Exit, usage } from "../errors.js";
 import { Api } from "../http.js";
 import { browserLogin, discover, readSecret } from "../login.js";

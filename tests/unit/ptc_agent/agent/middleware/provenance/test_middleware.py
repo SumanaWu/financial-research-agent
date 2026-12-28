@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Tests for ProvenanceMiddleware's per-tool source extraction + emission.
 
 Covers web_search multi-URL (shared tool_call_id), web_fetch url-from-args,

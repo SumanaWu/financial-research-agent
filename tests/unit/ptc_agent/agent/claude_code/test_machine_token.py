@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The machine's token as the backend reaches it, run here through a real Link
 on a local stand-in connection: the writes and reads a user's computer runs,
 the one rule set that says whether a token file is usable, and where the

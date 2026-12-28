@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Integration test: prompt cache breakpoint placement across the middleware chain.
 
 Verifies that the system message ends up with 2 content blocks in the correct

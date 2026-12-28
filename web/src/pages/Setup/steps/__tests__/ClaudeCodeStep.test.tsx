@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * Claude Code in the setup wizard: listed with the subscriptions, connected on
  * its own step, and once connected on to its models, or straight back to the

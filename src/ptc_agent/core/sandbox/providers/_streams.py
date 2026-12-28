@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """What every provider's ``StreamProcess`` shares.
 
 A provider hands a stream's output over in pieces, through callbacks or a

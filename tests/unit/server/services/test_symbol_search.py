@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Symbol search ranking: relevance tiers, liquidity inside a tier, and the
 quote fill's failure and timeout falling back to tier order."""
 

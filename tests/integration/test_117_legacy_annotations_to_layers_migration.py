@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """117 against real PostgreSQL: each chart's legacy annotations become layers.
 
 Seeds a database at 116 with the rows ``draw_chart_annotation`` wrote (every

@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * Where a build sends a user who needs more than the app gives them: the plan
  * page of the account portal, the first support address, and the privacy

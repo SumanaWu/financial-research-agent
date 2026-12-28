@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """A process drains when asked, and only when asked of it, and says so on
 /health in the words the caller that restarts it reads.
 

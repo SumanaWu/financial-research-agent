@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """chartkit snapshots' settled contract, short of a browser: the render page ships with chartkit,
 a computer without it degrades to a printed line (never an exception that would skip a publish),
 the routed API answers the chart's requests in the backend's shapes from the market-data tool (the

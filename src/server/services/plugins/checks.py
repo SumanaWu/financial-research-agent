@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Every server a plugin writes has passed its check.
 
 The plugin doors follow the rule every server write follows

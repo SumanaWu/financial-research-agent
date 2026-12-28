@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The two plugin writes that come after its install, replayed from the
 stored manifests: an sse entry's consented upgrade, and a new value for a key
 the plugin asks for.

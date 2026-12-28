@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * Terms of Service a data vendor asks each user to accept before FinWorkbench
  * sets up an account with it for them. The server marks a vendor pending the

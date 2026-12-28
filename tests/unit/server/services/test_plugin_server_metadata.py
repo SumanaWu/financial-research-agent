@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """A plugin says how its servers read; the installed rows say the same thing.
 
 ``mcp.json`` is closed at every level, so a package has nowhere in the portable

@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Taking tunnels off machines no computer uses: at a removal, and in a sweep.
 
 A pairing that reaches a machine through a tunnel leaves a service there

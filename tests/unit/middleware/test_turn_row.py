@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Settled contract of the turn's anchor row.
 
 The row is the one piece of runtime context that is written once and read for

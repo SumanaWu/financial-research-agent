@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """An SSH computer's env file points the data client at the root's token file.
 
 The path comes from the computer's root, not from the env it was created with,

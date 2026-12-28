@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Core configuration classes for Open PTC Agent infrastructure.
 
 This module defines pure data classes for core configuration:

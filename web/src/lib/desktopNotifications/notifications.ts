@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * What the desktop shell is told about threads: the notification a feed event
  * becomes, when a posted one comes down, and the attention summary behind the

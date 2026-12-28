@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """075 against real PostgreSQL: the per-provider key, the seeded sequence, the way back.
 
 Seeds a database at 074 the way a deployment that switched providers holds it:

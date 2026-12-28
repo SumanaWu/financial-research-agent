@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Wire format between the sandbox MCP client and the supervisor daemon.
 
 Newline-delimited JSON over a Unix socket: one request per line, then zero or

@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Tests for the Computers API router (src/server/app/computers.py).
 
 Two surfaces in one file, because they are one implementation: the

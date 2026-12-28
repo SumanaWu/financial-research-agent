@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The scripts a user's computer runs, under a Mac's bash (3.2) and BusyBox.
 
 The official ``bash:3.2`` image is Alpine, so its userland is BusyBox's;

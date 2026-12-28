@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Integration tests for fundamentals_mcp_server — hits real FMP API.
 
 Run with:  uv run python -m pytest tests/integration/ -m integration -v

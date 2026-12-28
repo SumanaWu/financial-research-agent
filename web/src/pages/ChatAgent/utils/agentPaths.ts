@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 // The sandbox layout is emitted from src/ptc_agent/core/paths.py: see
 // agentPaths.generated.ts. Re-exported here so callers keep one import.
 import {

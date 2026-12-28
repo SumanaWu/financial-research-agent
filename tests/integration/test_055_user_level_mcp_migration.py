@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """055 against real PostgreSQL: the data it moves, and what it leaves armed.
 
 The unit tests plan against a mock bind, and the suite's own database is

@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 // One file, no runtime dependencies: the sandbox installs it by copying.
 import { build } from "esbuild";
 import { readFileSync } from "node:fs";

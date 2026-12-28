@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Provider normalizer contract (Phase 1: implemented — xfails flipped).
 
 Each provider data_source exposes ``normalize_series(rows, *, ref, schema)

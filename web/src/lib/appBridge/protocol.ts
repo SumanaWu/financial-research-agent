@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * The messages between an app the user's agent built and the FinWorkbench page
  * framing it. The app holds no credential: it asks, and this page reads what

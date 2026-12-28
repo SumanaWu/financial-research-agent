@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The tunnel gateway, for machines the server cannot dial.
 
 A machine behind a home router or a firewall connects out instead: it runs

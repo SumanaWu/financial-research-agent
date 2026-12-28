@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The machine side of repairing an ssh computer that will not start.
 
 Two failures need their owner and recur on every start until they act: the

@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Two pins on what chartkit hands out: the layer JSON a script publishes and the snapshot report
 text an agent reads. Both are contracts, so a refactor of the builders or the report must leave the
 fixtures' output untouched (``UPDATE_GOLDEN=1 pytest tests/test_golden.py`` rewrites them on purpose)."""

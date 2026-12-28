@@ -1,4 +1,3 @@
-<!-- Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md. -->
 # 提示词模板
 
 主 Agent 和子 Agent 系统提示的 Jinja2 源文件，由 `PromptLoader`（`../loader.py`）渲染，默认值在 `../config/prompts.yaml`。

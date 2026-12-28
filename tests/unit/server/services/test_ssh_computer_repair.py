@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Repairing an ssh computer that will not start: a reinstall or a reconnect.
 
 What is pinned is who may be cleared from a machine and through which login:

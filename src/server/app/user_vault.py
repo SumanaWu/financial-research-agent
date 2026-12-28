@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Vault Secrets API Router (Plugins backing store).
 
 CRUD for per-user encrypted secrets, the one vault every workspace of the user

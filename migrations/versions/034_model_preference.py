@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Give model configuration its own column, and a per-model layer inside it.
 
 ``other_preference`` had become a junk drawer: thirteen finworkbench keys spanning

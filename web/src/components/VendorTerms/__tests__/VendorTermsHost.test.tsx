@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * The vendor terms dialog that opens on every page when the agent first needs
  * a vendor: what it says, how an answer goes out, and how it takes turns with

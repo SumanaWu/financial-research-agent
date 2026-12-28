@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The file routes of a shared thread: list, resolve, read, download and serve.
 
 Five routes, one resolution of the token (``share_access.resolve_shared_files``)

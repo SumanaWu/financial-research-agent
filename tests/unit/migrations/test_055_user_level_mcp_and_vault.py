@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """055's plan: which user server and vault name each workspace-local one becomes.
 
 The migration reads once, plans in pure Python and writes the plan, so these

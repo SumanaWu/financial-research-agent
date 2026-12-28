@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """A rotated plugin key reaches the vault only after every row reading it passed.
 
 The check runs before the fan-out lock with the new value standing in for the

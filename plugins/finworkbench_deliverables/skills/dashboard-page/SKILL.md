@@ -2,7 +2,6 @@
 name: dashboard-page
 description: "The user's own FinWorkbench Dashboard: build or change the page they see when they open FinWorkbench, with live market data and custom data refreshed on a schedule"
 ---
-<!-- Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md. -->
 
 # Dashboard page
 

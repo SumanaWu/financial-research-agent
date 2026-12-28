@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The user's OK before a computer's token deletes, creates a workspace,
 removes a computer, or starts work on a computer other than its own.
 

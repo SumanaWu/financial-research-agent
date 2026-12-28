@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """A sandbox process that ends once the backend stops renewing its lease.
 
 A provider keeps a stream's stdin open for as long as its own end lives, so a

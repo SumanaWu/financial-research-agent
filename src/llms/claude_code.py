@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Claude Code models: catalog rows whose turns the Claude Code runtime runs.
 
 finworkbench never calls a ``claude-code`` row over an API. The factory builds a

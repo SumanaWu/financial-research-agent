@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * The widget's side of the live-bars rebuild contract: a reload a rebuilt
  * series asked for must report back whether it put bars on screen, or the

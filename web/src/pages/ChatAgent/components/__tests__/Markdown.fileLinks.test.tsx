@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * A relative link in agent output is a workspace file. Left to the browser it
  * opens the app itself in a new tab, which is what "I click and no file opens"

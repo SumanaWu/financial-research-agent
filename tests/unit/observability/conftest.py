@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """OTel capture fixture for test isolation.
 
 Each test using ``otel_capture`` gets fresh ``TracerProvider`` + ``InMemorySpanExporter``

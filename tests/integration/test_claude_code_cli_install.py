@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The Claude Code CLI installer against real sshd machines in Docker, glibc and BusyBox.
 
 Downloads the real release (about 290 MB per platform) from Anthropic's

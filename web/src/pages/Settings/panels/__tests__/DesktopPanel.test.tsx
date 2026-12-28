@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * DesktopPanel's menu bar and panel rows: each list is written back whole,
  * the shell's later views redraw it, and a platform without text beside the

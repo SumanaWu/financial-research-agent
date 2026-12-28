@@ -1,4 +1,3 @@
-<!-- Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md. -->
 # FinWorkbench Web
 
 React frontend for FinWorkbench — a vibe investing agent with AI-powered research, trading charts, and automated workflows.

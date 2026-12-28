@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Live contract tests for the public data API surface backed by FMP.
 
 Pins the contract that callers depend on so the FMP stable-API migration

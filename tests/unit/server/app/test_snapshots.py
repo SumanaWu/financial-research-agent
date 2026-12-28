@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Batch snapshot endpoint guards on the market-data router.
 
 The per-request symbol cap is enforced before any upstream fetch; the quote

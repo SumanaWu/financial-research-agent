@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Text writes: one script on the machine that stages, checks and renames.
 
 Built on the upload, verification and failure classification in

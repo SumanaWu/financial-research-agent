@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 # Interactive setup wizard for FinWorkbench.
 # Configures .env and agent_config.yaml based on your available services.
 set -euo pipefail

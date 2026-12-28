@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 // Shared expansion state for the workspace nav panel (which workspace folders and
 // which threads' agent groups are open). One NavigationPanel mounts per cached
 // ChatView instance, so this state must live OUTSIDE any component to stay

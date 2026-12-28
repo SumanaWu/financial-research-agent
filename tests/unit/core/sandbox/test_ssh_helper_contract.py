@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """What the server and FinWorkbench's helper must agree on, read from both sides.
 
 The helper is built and tested on its own, so nothing else would notice one

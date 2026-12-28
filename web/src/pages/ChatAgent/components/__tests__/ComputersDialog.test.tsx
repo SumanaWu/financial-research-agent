@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * The computer surface, rendered against the live `GET /api/v1/computers`
  * payload from the wt3 stack. Its details and an opening onto New computer

@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """NonRetainingTracer posts every run as the stock tracer does, without the tree.
 
 A turn has no step cap, so a root that keeps its children grows for as long as

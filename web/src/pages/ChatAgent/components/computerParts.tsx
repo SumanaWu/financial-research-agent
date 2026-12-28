@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * What a machine's card on the rail and its details both show: the drawing
  * in its frame, the notes under its name, its spec rows, and Start or Stop.

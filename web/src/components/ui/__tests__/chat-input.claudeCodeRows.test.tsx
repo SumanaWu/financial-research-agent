@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * What the composer's picker says of a Claude Code model in each state the
  * server reports: a token that works, or one the check could not reach (which

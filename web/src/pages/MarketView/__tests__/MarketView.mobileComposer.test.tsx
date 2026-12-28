@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * The mobile market composer lives in a FAB that unmounts it after every
  * send and fold, so the page holds the model and Subagents picks and hands

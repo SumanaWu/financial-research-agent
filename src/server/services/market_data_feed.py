@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """
 MarketDataFeed — one upstream WebSocket to marketbridge-data per (market, interval, tier),
 shared by all consumers (frontend WS proxy clients, PriceMonitorService, etc.).

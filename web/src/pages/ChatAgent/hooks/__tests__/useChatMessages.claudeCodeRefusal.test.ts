@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * A Claude Code turn the server cannot run, refused at admission or by
  * Anthropic mid-turn, reads as the server's own answer: its words, and no

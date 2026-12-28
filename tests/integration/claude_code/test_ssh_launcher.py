@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """SSHLauncher end to end: the bundled CLI on a real sshd, against the loopback Messages API.
 
 The machine is a container of ``tests/integration/sandbox/ssh_target`` on the

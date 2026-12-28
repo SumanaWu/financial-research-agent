@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 import React, { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Mail, Link2 } from 'lucide-react';

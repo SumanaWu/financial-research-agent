@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Shared builders for the plugin install, update, rotation and pending-commit
 tests: a validated package from its servers and secrets, a catalog row as the
 database returns it, and a fan-out lock that records whether it is held.

@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """SSH provider: computers on Linux machines and Macs their owners bring, reached over SSH.
 
 The machine belongs to the person who added it, so the provider is the

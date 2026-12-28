@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Wire mapping for the CN market-data source over marketbridge-data's v2 routes.
 
 The fake transport answers with wire that ``market_protocol`` builds itself,

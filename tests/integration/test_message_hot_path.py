@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Integration tests for PTC message hot path — cold and warm session paths.
 
 Exercises WorkspaceManager session resolution with real PostgreSQL and a

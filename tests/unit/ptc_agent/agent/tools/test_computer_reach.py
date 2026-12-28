@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The Chief of Staff's machine tools take a `computer` and run there."""
 
 from __future__ import annotations

@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The brokerage connectors FinWorkbench ships, and what makes each one unusual.
 
 A brokerage is an ordinary user-tier MCP server with one thing held back from

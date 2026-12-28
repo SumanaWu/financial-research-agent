@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Local-language display names for CN/HK listings, from marketbridge-data's directory.
 
 The directory is the only source in the stack with Chinese names for the full

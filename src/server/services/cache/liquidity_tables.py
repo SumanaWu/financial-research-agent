@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """How much each listing trades, from marketbridge-data's daily liquidity tables.
 
 marketbridge-data builds one table per market after each session: every listing's

@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """``sdk: "openrouter"`` builds ``ChatOpenRouter`` with the shared config shape
 moved onto the fields that send it.
 

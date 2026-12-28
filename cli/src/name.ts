@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 import { basename } from "node:path";
 
 /** The name to put in usage lines and hints: `la` only when that is what was

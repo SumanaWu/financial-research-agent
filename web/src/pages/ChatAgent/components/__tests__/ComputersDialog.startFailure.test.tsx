@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * A start that failed, as the Computers dialog keeps it: the card and the
  * details say why next to Stopped, with the fix the server named beside

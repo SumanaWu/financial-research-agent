@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """What the agent reads for comments on files, and what the chat shows."""
 
 from __future__ import annotations

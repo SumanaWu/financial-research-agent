@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 'use strict'
 
 // The menu bar feature as the shell composes it (glance.js, menubar.js, main):

@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Credential values a request hands a plugin, from the request to the vault.
 
 Install, update and key rotation take values for the secrets a plugin asks

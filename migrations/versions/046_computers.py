@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Migration 046: separate computers while retaining workspace shadows for old readers.
 
 Keep shadows for rolling deployments and platform quotas; deploy 046, then

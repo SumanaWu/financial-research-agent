@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """send_message and list_message_targets: when they exist, what they send, and
 what the model reads back.
 

@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """A start refused by another computer's mark names that computer, as a probe does.
 
 The owner's repair, taking the folder back, needs the id the mark holds; a

@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Relay JWT: the only credential a sandbox holds.
 
 Minted host-side at turn-start, written into the sandbox at 0600, and accepted

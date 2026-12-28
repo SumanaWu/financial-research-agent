@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * The one place an automation's state and a run's status become a group, a
  * word and a glyph, so the feed, the list and the inspector cannot disagree.

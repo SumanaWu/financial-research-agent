@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """What an ``/s/`` or ``/a/`` code opens on the public router.
 
 A file share link answers no file route: its visitors read the version they

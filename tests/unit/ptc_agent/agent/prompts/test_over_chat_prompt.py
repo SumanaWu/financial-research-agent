@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The standing rules for talking with the user over chat, in the system prompt.
 
 A turn from a chat app brings that app's own delivery rules; what stays the

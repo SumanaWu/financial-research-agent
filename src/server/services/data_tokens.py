@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The market-data token each computer's sandbox holds.
 
 The server mints from the platform a short-lived token bound to the computer,

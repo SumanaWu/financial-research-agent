@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The setup tokens FinWorkbench keeps on a user's own computer, as the backend reaches them.
 
 Each computer has its own token file on the machine, named by its computer id

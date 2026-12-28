@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Which listing a market-watch target is on, and the names it goes by.
 
 A target is read by a price automation's rules, so it names what an alert

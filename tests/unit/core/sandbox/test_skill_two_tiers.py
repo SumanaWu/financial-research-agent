@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The two skill tiers a computer serves, exercised as real directories.
 
 A computer keeps one shared skill dir at its root and one per workspace. The

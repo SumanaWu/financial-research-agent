@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The platform contract: one surface vocabulary, and who writes its rules.
 
 The surface a turn arrives on is declared by the caller, pointed at by the

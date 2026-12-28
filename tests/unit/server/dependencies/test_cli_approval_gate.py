@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The user's OK before a computer's token acts (``dependencies.cli_approval``).
 
 Two layers. The gate's flow (``gate``) runs against a scripted store: each

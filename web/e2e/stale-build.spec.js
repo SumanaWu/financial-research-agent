@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * A tab left on an old build takes the new one on its next switch between app
  * sections, without asking, and never inside a section, where chat keeps the

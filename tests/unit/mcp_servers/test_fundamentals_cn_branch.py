@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Tests for the fundamentals server's CN branch (marketbridge-data, vendor Tushare).
 
 Locks the routing contract: `_tushare_for` gates on the cn market, a populated

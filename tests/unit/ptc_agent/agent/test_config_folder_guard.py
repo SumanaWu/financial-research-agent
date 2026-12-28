@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Bash and ExecuteCode refuse a command naming FinWorkbench's config folder by
 the path of the login's custom config home, which holds the machine's Claude
 Code tokens and which no fixed spelling names: a glob there would read them

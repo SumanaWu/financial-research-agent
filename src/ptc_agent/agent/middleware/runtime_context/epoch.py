@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The checkpointed baseline record: one frozen snapshot, one observation cursor.
 
 The snapshot is what the model already has in front of it, so it never changes

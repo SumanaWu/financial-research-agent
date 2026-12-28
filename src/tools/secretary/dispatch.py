@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Starting a question as a background turn of a workspace's own agent.
 
 The Chief of Staff's ``delegate_to_analyst`` hands work over through

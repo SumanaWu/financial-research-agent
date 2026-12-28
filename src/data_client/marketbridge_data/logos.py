@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The data service's logo route, fetched without this server's credential.
 
 The route is public, and the relay that calls it serves anyone, so the request

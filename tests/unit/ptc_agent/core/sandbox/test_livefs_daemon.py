@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """What the file mount's daemon promises, pinned without FUSE, root or a server.
 
 The daemon runs as root in the sandbox, so its link handling decides what

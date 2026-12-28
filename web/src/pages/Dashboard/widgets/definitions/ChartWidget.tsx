@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { TickerLogo } from '@/components/TickerLogo';
 import { useTranslation } from 'react-i18next';

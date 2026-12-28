@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * The picker's Claude Code rows follow where the workspace's turn would run
  * them: on one of the user's own computers, that computer's token, and its

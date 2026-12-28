@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * Pair an SSH computer's machine again after a start that could not reach it
  * or log in: the same one-line command a new machine runs, minted for this

@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Host-side materialization of user skills + the per-turn bundle.
 
 ``resolve_user_skill_dir`` maintains a content-addressed cache view on the

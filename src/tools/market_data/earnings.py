@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Earnings reports, each joined to the fiscal quarter it announced.
 
 An earnings row carries an announcement date and its EPS; the income

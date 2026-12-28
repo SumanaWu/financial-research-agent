@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 'use strict'
 
 // Remote control hands this Mac to a server, so most of what is worth testing

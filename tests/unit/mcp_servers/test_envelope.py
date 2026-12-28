@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Tests for the shared envelope helpers (mcp_servers/_envelope.py).
 
 The status→code mapping and the sanitized-exception rule are the security

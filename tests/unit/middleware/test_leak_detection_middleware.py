@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Tests for LeakDetectionMiddleware.
 
 Verifies that tool outputs containing known secret values are redacted

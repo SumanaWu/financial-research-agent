@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * Where the server lets the user choose how Claude Code runs on cloud
  * computers, Model access offers the choice. Storing the setup token needs

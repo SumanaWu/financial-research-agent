@@ -1,4 +1,3 @@
-<!-- Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md. -->
 # 前端
 
 React 19 + Vite + TypeScript 单页应用，通过 REST（`api/client.ts`，很薄的 `fetch` 客户端）和 SSE（原生 fetch）与 FastAPI 后端通信。路径别名 `@` → `src/` 只在各 tsconfig 的 `paths` 里声明一次，Vite 和 Vitest 经 `resolve.tsconfigPaths` 读取；`@e2e/` 只存在于 `tsconfig.vitest.json`，应用代码不能导入 e2e 夹具。

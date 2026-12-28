@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """What a removed ssh computer leaves on its machine: the folders its owner
 asked to have deleted, FinWorkbench's files when they asked for those too, the
 key's line and the tunnel.

@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """CN A-share market data served by marketbridge-data's protocol (v2) routes.
 
 The upstream vendor is still Tushare, so this source sits in the chain under

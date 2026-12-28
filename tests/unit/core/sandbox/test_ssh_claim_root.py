@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """A folder taken back from another computer is marked as the taker's at once.
 
 Until a start marked it, the cleared computer's mark stayed, and that

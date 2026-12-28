@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Determinism guard for `DeltaChannel`-backed `messages` — THE P1 regression test.
 
 Under `DeltaChannel`, non-snapshot steps persist the *raw* write (a sentinel in

@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The MCP supervisor's wire contract over a real AF_UNIX socket.
 
 What is worth locking only shows up on the wire: the non-terminal ack before

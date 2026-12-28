@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Claude Code's own session records, kept verbatim in the thread's checkpoint.
 
 A Claude Code thread resumes Claude's session each turn instead of rebuilding

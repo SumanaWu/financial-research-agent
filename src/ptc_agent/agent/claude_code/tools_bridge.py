@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """finworkbench's tools, offered to Claude Code through one in-process MCP server.
 
 Claude never runs a finworkbench tool itself. The CLI asks the server for a

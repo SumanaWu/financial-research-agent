@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Tests for the MarketDataProvider chain-of-responsibility pattern."""
 
 from __future__ import annotations

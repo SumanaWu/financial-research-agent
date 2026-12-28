@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Per-symbol quote cache with batched upstream fill and in-flight dedup.
 
 Replaces the inline snapshot caches that keyed on the full sorted symbol

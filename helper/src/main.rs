@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 //! Holds this machine's tunnel to a finworkbench deployment and answers the
 //! deployment's SSH logins over it itself, so the machine needs no sshd.
 //!

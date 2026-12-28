@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * This Mac among the computer rows, in the desktop app: the row whose host key
  * is the helper's says so, says when remote control is paused, and removing it

@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The Python runtime an SSH computer's agent works with, installed without root.
 
 Everything lands under ``~/.finworkbench`` on the machine and nothing outside it

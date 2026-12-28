@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """``ChannelsBackend``: the user's chat-app settings as files the gateway keeps.
 
 The gateway is faked at the HTTP transport and the workspace names at the

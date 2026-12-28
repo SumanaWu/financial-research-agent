@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Claude Code on the user's own computers, for Settings: each computer's
 state without waking or dialing one that sleeps, and the token placed on its
 machine only once Claude serves it there, never kept by the backend."""

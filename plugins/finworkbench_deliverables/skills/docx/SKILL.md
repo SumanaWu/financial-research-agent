@@ -2,7 +2,6 @@
 name: docx
 description: "Word documents a human will review and edit: build with python-docx, edit an existing file in place with tracked changes and comment threads, render, validate"
 ---
-<!-- Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md. -->
 
 # DOCX
 

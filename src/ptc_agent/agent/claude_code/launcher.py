@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Where a Claude Code turn's CLI runs, and with what environment.
 
 The SDK client, the in-process MCP server and the session store run in the

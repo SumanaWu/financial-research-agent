@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The runtime half of the SSH provider: one computer on a machine its owner brings.
 
 The agent runs as the SSH login, in the computer's root folder, with the

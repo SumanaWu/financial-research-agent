@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Locks the two sandbox layout tiers to the paths that exist on disk.
 
 Layout v4 split the one layout object in two: ``SandboxLayout`` is the

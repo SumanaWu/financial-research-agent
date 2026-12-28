@@ -1,5 +1,4 @@
 #!/bin/sh
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 # Builds the helper for both Mac architectures and joins them into the one
 # binary that ships, so a single download or app bundle runs on either.
 #

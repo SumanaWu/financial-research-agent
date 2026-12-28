@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """What the approval and order hooks see on a finworkbench turn.
 
 Both read the newest assistant message and the results after it, which a

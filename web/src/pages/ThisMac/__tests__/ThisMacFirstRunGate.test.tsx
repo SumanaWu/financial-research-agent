@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * The desktop app's first run: asked only in the desktop app on a Mac that
  * can pair itself, once per account and Mac, while no computer is this Mac,

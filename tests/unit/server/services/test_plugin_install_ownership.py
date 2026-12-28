@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Install refuses a skill name another plugin already owns.
 
 A hand-made skill of the same name is left to the fan-out, which skips that

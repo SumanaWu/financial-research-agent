@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Per-project MCP resolution + composite caching on a machine's session.
 
 Covers the session-lifecycle deliverables: the session caches the resolved

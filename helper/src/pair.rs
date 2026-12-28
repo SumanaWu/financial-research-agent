@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 //! Pairs this machine through the endpoints the pairing command's script
 //! reports to, so a deployment takes a helper as it is. The helper reports its
 //! own host key and that it is reached only through a tunnel, the deployment

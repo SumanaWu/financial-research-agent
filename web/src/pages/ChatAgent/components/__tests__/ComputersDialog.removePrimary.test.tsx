@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * Removing the primary when it is a machine the user brings: the confirmation
  * asks where Home moves and sends one DELETE naming it (`home_to`). The

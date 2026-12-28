@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Keep the exported market-data tool list in step with the servers.
 
 A deployment may serve the four market-data servers over HTTP from another

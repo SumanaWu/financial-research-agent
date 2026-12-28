@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 import { describe, expect, it, vi } from "vitest";
 import { type Flags, parse } from "../src/args.js";
 import { bind, parseFor, select } from "../src/commands/command.js";

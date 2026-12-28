@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * The setup-token sheet: the token stays masked and out of the cache, a save
  * waits on Claude's check, each refusal reads in our words, and a saved token

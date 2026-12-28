@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """What a settled run tells the user: what its news says, the desktop notice
 its feed is told (``user_notification``), who of their phones gets the push,
 and what APNs' answers do to the devices and the job."""

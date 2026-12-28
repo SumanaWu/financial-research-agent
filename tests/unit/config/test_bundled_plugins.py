@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The servers that ship with the app are declared by the bundles, not YAML.
 
 ``plugins/`` is the source of truth for the built-in MCP set: each directory

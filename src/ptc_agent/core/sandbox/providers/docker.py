@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Docker sandbox provider — runs sandboxes as local Docker containers.
 
 Uses ``aiodocker`` for all container operations. Two file-I/O modes are

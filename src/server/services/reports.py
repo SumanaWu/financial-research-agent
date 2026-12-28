@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Reports to the platform: bug reports, feedback and failed-turn reports, and
 the reports a thumbs-down sends.
 

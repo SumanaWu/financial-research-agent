@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The shell an SSH computer runs on its machine, as text.
 
 Kept apart from the channels that carry it so every script can be read whole,

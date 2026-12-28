@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """The snapshot chart's bars: its bar requests answered as the app's backend would, from the market-data tool."""
 
 from __future__ import annotations

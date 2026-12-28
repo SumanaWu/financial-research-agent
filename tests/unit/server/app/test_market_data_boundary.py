@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Protocol boundary on the market-data router: spelling collapse + reverse map.
 
 Every inbound spelling of one instrument must map to a single legacy-form

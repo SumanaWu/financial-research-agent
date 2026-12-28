@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * Front elevations of the machines a computer runs on, for the Computers
  * dialog. A machine the user brings is drawn in millimetres from its maker's

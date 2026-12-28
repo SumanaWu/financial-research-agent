@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Each deployment's tunnel on a machine goes by a name of its own, and taking
 one away finds it by its id, never by a name another deployment may share."""
 

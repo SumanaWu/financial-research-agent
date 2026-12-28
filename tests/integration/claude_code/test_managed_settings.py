@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Turns on a computer under an organization's Claude Code policy: the bundled
 CLI on a real sshd, against the loopback Messages API. The machine and its
 fixtures are ``test_ssh_launcher``'s.

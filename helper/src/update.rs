@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 //! Makes way for an update. launchd keeps the helper it started running when
 //! the app's bundle is swapped for a new one, and starts it again only once it
 //! exits, so the old build would otherwise go on serving for weeks. The helper

@@ -1,4 +1,3 @@
-# Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 """Unit tests for the two-phase MCP OAuth connect flow.
 
 Phase 1 (``start_connect``) parks a state + PKCE record in Redis and hands the

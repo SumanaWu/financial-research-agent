@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * User thread-events feed client: one SSE connection per tab (mounted at the
  * authenticated shell) driving the lifecycle store for EVERY thread — the

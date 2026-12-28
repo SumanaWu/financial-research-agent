@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 import type { Credential } from "./credentials.js";
 import { CliError, detailMessage, detailReason, Exit, exitFor, unreachable } from "./errors.js";
 

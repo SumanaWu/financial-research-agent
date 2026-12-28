@@ -1,4 +1,3 @@
-// Modified on 2026-11-17 for local study distribution; display names and nonessential project links adjusted. See MODIFICATIONS.md.
 /**
  * Claude Code's view in Model access: what each state says and offers,
  * adding a first token turns Claude Code on before its sheet opens, and
