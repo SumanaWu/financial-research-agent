@@ -20,12 +20,13 @@ from langgraph.config import get_config
 
 from ptc_agent.agent.transcript.classify import TASK_BUDGET_SOURCE
 
-#: Size -> (seconds, usual model calls). From 54 real open tasks: the median took 43
-#: calls, three in four took 62 or fewer, the longest 137.
+#: Size -> (seconds, model calls before taking stock). Of 54 real open tasks the
+#: median took 43 calls. Told at 60, three tasks of a run all ended at 59 to 63:
+#: what they lacked had long been settled, so they are asked sooner.
 SIZES: dict[str, tuple[float, int]] = {
-    "small": (600.0, 20),
-    "standard": (1800.0, 60),
-    "large": (3600.0, 120),
+    "small": (600.0, 15),
+    "standard": (1800.0, 40),
+    "large": (3600.0, 80),
 }
 DEFAULT_SIZE = "standard"
 #: A teammate's question is one lookup, not a task.

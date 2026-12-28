@@ -93,7 +93,7 @@ async def test_a_gap_is_filled_by_another_role_before_the_answer_without_a_new_p
     ])
     assert [c["subagent_type"] for c in calls] == ["general-purpose", "data-prep", "research", "equity-analyst", "verifier"]
     fill = calls[2]["prompt"]
-    assert calls[2]["call_limit"] == 20 and calls[1]["call_limit"] is None
+    assert calls[2]["call_limit"] == 15 and calls[1]["call_limit"] is None
     # Whoever reported the gap has already looked; it is told what is missing and what was done.
     assert "微软管理层对 2025 财年投入的说法" in fill and "苹果同期资本开支" in fill and "444.77 亿美元" in fill
     assert "微软预计继续增加" in calls[3]["prompt"]

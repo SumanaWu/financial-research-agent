@@ -202,9 +202,9 @@ Args:
         match is sent back once for correction, then the task fails);
         acceptance lists checks the answer must pass. Use deliverable when
         you will act on the answer's fields rather than read it.
-    size: How much work it is, on "init" and "resume". "small": about 20 model
+    size: How much work it is, on "init" and "resume". "small": about 15 model
         calls, for one lookup, check or rewrite. "standard" (default): about
-        60. "large": about 120, for many companies or documents in one task.
+        40. "large": about 80, for many companies or documents in one task.
         Past that the subagent is asked to take stock, not stopped; it ends
         at 10, 30 or 60 minutes and says what is left.
 
