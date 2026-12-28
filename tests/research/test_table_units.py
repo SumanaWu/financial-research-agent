@@ -72,7 +72,7 @@ def test_a_figure_that_follows_from_the_sentence_s_own_figures(monkeypatch, text
 def test_a_price_in_a_per_share_column_is_a_price() -> None:
     text = "Three months ended March 31, 2025 | Total shares repurchased | Average price paid per share\nFirst quarter | 29,953,018 | $252.50 | 7,563"
     assert 252.5 in table_values(text, 1e6, 1e6)
-    assert 252.5 not in table_values(text.replace(" per share", ""), 1e6, 1e6)
+    assert 252.5 not in table_values(text.replace("Average price paid per share", "Cost"), 1e6, 1e6)
 
 
 def test_an_outflow_in_parentheses_is_its_amount_and_a_result_keeps_its_sign():
@@ -314,3 +314,17 @@ def test_a_sum_s_short_id_may_leave_its_ending_out() -> None:
     quarters = [{"label": f"FY2026 Q{n}", "start": "2026-01-01", "end": "2026-03-31", "values": {"revenue": {"value": n * 1e9, "sources": [f"a:r:{n}"]}}} for n in (1, 2)]
     aliases = fact_aliases([], [], quarters)
     assert aliases["calc:revenue:FY2026Q1-Q2"] == aliases["calc:revenue:FY2026Q1-Q2:sum"]
+
+
+def test_a_sign_kept_in_the_cell_is_part_of_the_figure() -> None:
+    from src.company_research.check import table_numbers
+
+    assert table_numbers("$3,448 | (6.1%) | (6.1)% | $(95) | ($95) | −12 | 4.9x | 2026 | $2,026 | 6.1%", 1.0) == [
+        3448.0, -0.061, -0.061, -95.0, -95.0, -12.0, 4.9, 2026.0, 0.061]
+
+
+def test_a_row_of_net_income_and_eps_holds_amounts_and_prices(tmp_path) -> None:
+    refs = _table(tmp_path, [["EPS", "EPS"], ["Adjusted Net income and Adjusted EPS", "$10,398", "$2.90", "$12,909", "$3.46"], ["Basic and diluted earnings per share", "2.90", "3.46"]])
+    assert _wrong(refs, "调整后净利润 103.98 亿美元、每股 2.90 美元", ":r2c2", ":r2c3") == []
+    assert _wrong(refs, "每股收益 2.90 美元", ":r3c2") == []
+    assert _wrong(refs, "调整后净利润 103.98 亿美元、每股 2.80 美元", ":r2c2", ":r2c3") == ["2.80 美元"]

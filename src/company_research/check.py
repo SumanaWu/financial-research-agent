@@ -135,8 +135,9 @@ def paragraph_numbers(text: str) -> list[float]:
 
 
 _DASH = re.compile(r"[$€]?\s*[—–-]\s*%?")
-_NUMERIC_CELL = re.compile(r"^[\(\-−—$€]*\s*[\d,]+(\.\d+)?\s*(?:[%\)]*|[x×])$")
-_TABLE_NUMBER = re.compile(r"\(?-?[\d,]*\d(?:\.\d+)?(?:\)?%?|[x×])")
+_NUMERIC_CELL = re.compile(r"^[\(\-−—+$€£]*\s*[\d,]+(\.\d+)?\s*(?:[%\)]*|[x×])$")
+# "$3,448", "(6.1%)", "(6.1)%", "$(95)": some filings keep the sign in the cell.
+_TABLE_NUMBER = re.compile(r"[$€£]?\s*[(\-−+]?\s*[$€£]?\s*[\d,]*\d(?:\.\d+)?\s*(?:%?\)?%{0,2}|[x×])")
 
 
 def usual_scale(captions: list[str]) -> float:
@@ -169,6 +170,8 @@ _SHARE_ROW = re.compile(r"\bshares (?:used|outstanding)|\bweighted.average.*\bsh
 _PER_SHARE_ROW = re.compile(r"\bper\b.{0,40}\b(?:shares?|units?|ads|adss)\b|/\s*share\b|\bEPS\b", re.I)
 # "Average sales price per ton": what one of something costs is written in full.
 _PER_UNIT_ROW = re.compile(r"\b(?:price|cost|revenue|rent|yield|margin)s?\b.{0,60}?\bper\s+(?!cent\b|annum\b|year\b|quarter\b|month\b|day\b)[a-z]", re.I)
+# "Adjusted net income and adjusted EPS": the row holds amounts, and prices beside them.
+_BOTH_ROW = re.compile(r"\b(?:income|earnings|loss|profit)\b(?! per\b)(?!.{0,12}\bper share and\b).*\band\b.*(?:\bper\b|\bEPS\b)", re.I)
 _BASIC_OR_DILUTED = re.compile(r"\b(?:basic|dilut)", re.I)
 
 
@@ -212,7 +215,7 @@ def row_scales(rows: list[list[str]], scale: float, shares: float) -> list[float
         if alone and not bare:
             heading = label
         name = heading if _BASIC_OR_DILUTED.search(label) and not (_SHARE_ROW.search(label) or _PER_SHARE_ROW.search(label)) else label
-        if _PER_SHARE_ROW.search(name) and not _SHARE_ROW.search(name):
+        if _PER_SHARE_ROW.search(name) and not _SHARE_ROW.search(name) and not _BOTH_ROW.search(name):
             scales.append(1.0)
         elif unit and not alone:
             scales.append(unit)
@@ -306,7 +309,7 @@ def unsigned_rates(rows: list[list[str]], headed: bool = False) -> list[list[lis
     return out
 
 
-_PRICE = re.compile(r"\$?\s*\d{1,3}(?:,\d{3})?\.\d{2}")
+_PRICE = re.compile(r"\$?\s*\(?\$?\s*\d{1,3}(?:,\d{3})?\.\d{2}\)?")
 
 
 # "Average Sales Price", "Incentives Per Home Delivered": a column of what one
@@ -331,7 +334,7 @@ def price_cells(rows: list[list[str]]) -> list[float]:
     like a price is read as one beside its scaled value."""
     if not any(_PER_SHARE_ROW.search(str(cell)) for row in rows for cell in row):
         return []
-    return [float(re.sub(r"[$,\s]", "", str(cell))) for row in rows for cell in row if _PRICE.fullmatch(str(cell).strip())]
+    return [v for row in rows for cell in row if _PRICE.fullmatch(str(cell).strip()) for v in table_numbers(str(cell), 1.0)]
 
 
 def table_numbers(text: str, scale: float) -> list[float]:
@@ -345,8 +348,8 @@ def table_numbers(text: str, scale: float) -> list[float]:
         match = _TABLE_NUMBER.fullmatch(cell)
         if not match:
             continue
-        negative = cell.startswith("(") or cell.startswith("-")
-        raw = cell.strip("()%-x×").replace(",", "")
+        negative = cell.lstrip("$€£ ").startswith(("(", "-", "−"))
+        raw = re.sub(r"[^\d.]", "", cell)
         try:
             value = float(raw)
         except ValueError:
