@@ -272,9 +272,28 @@ class TestGetStockData:
 
         with _force_fmp_path(mod), \
              patch(f"{_MOD}.get_fmp_client", side_effect=RuntimeError("no key")):
-            result = await mod.get_stock_data("AAPL")
+            result = await mod.get_stock_data("AAPL", interval="5min", start_date="2026-01-05", end_date="2026-01-06")
 
         assert_error(result, "client_unavailable")
+
+    @pytest.mark.asyncio
+    async def test_daily_bars_come_from_yahoo_without_an_fmp_key(self):
+        import plugins.finworkbench_market_data.price_data_mcp_server as mod
+
+        bar = {"time": 1767589200000, "open": 1.0, "high": 2.0, "low": 0.5, "close": 1.5, "volume": 10}
+        daily = AsyncMock(return_value=[bar, {**bar, "time": bar["time"] + 86_400_000}])
+        with _force_fmp_path(mod), \
+             patch(f"{_MOD}.get_fmp_client", side_effect=RuntimeError("no key")), \
+             patch.object(mod._yahoo, "get_daily", new=daily):
+            result = await mod.get_stock_data("AAPL", start_date="2026-01-05", end_date="2026-01-06")
+
+        assert_ok_envelope(
+            result, symbol="AAPL", interval="1day", currency="USD",
+            timezone="America/New_York", count=2, source="yfinance",
+        )
+        assert [r["date"] for r in result["data"]] == ["2026-01-05", "2026-01-06"]
+        assert result["price_treatment"] == "split_adjusted"
+        assert daily.await_args.args == ("AAPL", "2026-01-05", "2026-01-06")
 
     @pytest.mark.asyncio
     async def test_api_error(self):

@@ -204,11 +204,12 @@ class TestCnDailyBranch:
 
         with patch.object(mod._cn, "get_daily", side_effect=RuntimeError("boom")), \
                 _force_fmp_path(mod), \
-                patch(f"{_MOD}.get_fmp_client", side_effect=RuntimeError("no key")):
+                patch(f"{_MOD}.get_fmp_client", side_effect=RuntimeError("no key")), \
+                patch.object(mod._yahoo, "get_daily", side_effect=RuntimeError("down")):
             result = await mod.get_stock_data("920799.BJ", interval="1day")
 
-        assert_error(result, "client_unavailable", detail_excludes=("boom", "no key"))
-        assert result["detail"].startswith("tushare failed (RuntimeError) and FMP client unavailable")
+        assert_error(result, "upstream_error", detail_excludes=("boom", "no key"))
+        assert result["detail"].startswith("tushare failed (RuntimeError) and Yahoo fetch failed")
 
     @pytest.mark.asyncio
     async def test_cn_daily_upstream_miss_logs_one_line(self, caplog):

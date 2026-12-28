@@ -56,6 +56,7 @@ from data_client.normalize import (
 )
 from data_client.marketbridge_data.cn_source import MarketBridgeDataCnSource
 from data_client.marketbridge_data.directory import NameDirectory
+from data_client.yfinance.data_source import YFinanceDataSource
 from market_protocol import (
     InstrumentRef,
     index_families,
@@ -212,6 +213,7 @@ def _series_labels(env: dict, ref: Optional[InstrumentRef], interval: str) -> di
 
 _names = NameDirectory(_marketbridge.get_instruments_v2, deadline=2.0)
 _cn = MarketBridgeDataCnSource(_marketbridge)
+_yahoo = YFinanceDataSource()
 
 
 def _http_miss(exc: httpx.HTTPError) -> str:
@@ -410,11 +412,15 @@ async def _fetch_chain_bars(
     try:
         client = await get_fmp_client()
     except Exception:  # noqa: BLE001
-        return miss or (None, make_error(
-            "client_unavailable",
-            "FMP client unavailable (FMP_API_KEY not configured).",
-            symbol=display,
-        ))
+        if miss:
+            return miss
+        if intraday:
+            return None, make_error(
+                "client_unavailable",
+                "FMP client unavailable (FMP_API_KEY not configured). yf_price serves recent intraday bars without a key.",
+                symbol=display,
+            )
+        return await _fetch_yahoo_daily(resolved, start_date, end_date)
 
     places = minor_unit_places(legacy)
     window = None
@@ -454,6 +460,26 @@ async def _fetch_chain_bars(
         "currency": currency,
         "timezone": timezone,
         "truncated": truncated,
+    }, None
+
+
+async def _fetch_yahoo_daily(
+    resolved: _Resolved, start_date: Optional[str], end_date: Optional[str]
+) -> tuple[Optional[dict], Optional[dict]]:
+    """Daily bars for a deployment that holds no FMP key: Yahoo asks for none."""
+    display, legacy, currency, timezone, ref = resolved
+    try:
+        rows = await _yahoo.get_daily(legacy, start_date, end_date, is_index=ref is not None and is_family_index(ref))
+    except Exception as e:  # noqa: BLE001
+        return None, error_from_exception(e, "Yahoo fetch failed.", symbol=display, interval="1day")
+    return {
+        # Already in major units.
+        "data": _display_rows(rows, legacy, intraday=False),
+        "source": "yfinance",
+        "symbol": display,
+        "interval": "1day",
+        "currency": currency,
+        "timezone": timezone,
     }, None
 
 

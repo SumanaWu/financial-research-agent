@@ -27,7 +27,6 @@ from market_protocol import InstrumentRef, Series, to_canonical, to_major_units
 from market_protocol.calendars import get_calendar, session_bounds
 from market_protocol.enums import AssetClass
 from market_protocol.symbology import ALWAYS_24_7, FUTURES_MIC, WEEKDAYS_24_5
-from src.utils.market_hours import interval_seconds
 
 from .yahoo import yahoo_symbol, yahoo_ticker
 
@@ -181,6 +180,8 @@ def _place_in_sessions(
     trading and is dropped; one that starts in it holds the reopen's trades, so
     it starts at the reopen.
     """
+    from src.utils.market_hours import interval_seconds  # not in a sandbox, which reads daily bars only
+
     try:
         ref = to_canonical(symbol, asset_class=AssetClass.INDEX if is_index else None)
         tz = get_calendar(ref.calendar_id).tz
