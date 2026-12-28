@@ -56,11 +56,20 @@
 | `acceptance` | 验收条件，会同时交给执行者 |
 | `optional` | 失败时不影响整体 |
 | `closed` | 不给工具，只凭提示作答；适合写作和核验，便宜且容易命中缓存 |
+| `size` | `small`、`standard`、`large`，决定这一步的时间和模型调用次数；到七成时提醒收尾，用完就交已有的部分 |
 | `timeout`、`max`、`title`、`when` | 时限（秒）、最多几条、显示名、执行条件 |
 
 `claims` 里的对比数字按单元格写：`{"text": "微软 FY2025 资本开支为 645.51 亿美元", "sources": ["b3"], "cell": {"table", "row", "col", "value"}}`。每格单独核对，成稿时程序拼成表格；某一格没通过，只有这一格显示“—”。
 
-程序动作：`evidence`、`lookup`（查证）、`check_claims`（核对）、`render_claims`（成稿，带编号来源）、`board_read`、`board_post`。
+自己算出来的比率、增速、合计要附算式：`"calc": ["(9804 - 7210) / 7210 = 36.0%"]`，数字取自所引条目，由程序重算后比对。只覆盖一部分的发现带上 `"scope"`（如某个分部），句子没有写明这个范围就会被程序拦下。
+
+### 缺口和讨论
+
+- **缺口当场补**：交付 `findings` 的步骤用 `needs: [{"what", "by", "blocks"}]` 报缺口。只有写明 `"blocks": true`（没有它这一步达不到目标、而且应当查得到）的，程序才立即派一位去补，任务为小档；每步最多 2 个，每次运行最多 6 个，只补一轮。公司没有披露的不算缺口，写成一条发现。不想要就在流程里写 `"fill": false`。
+- **来源冲突**：至少一方还没有查到原始来源时，程序加一步去查原始申报；双方都已是原始来源（如原报数和重述数）就只列出来，不再派人。
+- **有界讨论** `discuss.run({question, evidence, ids, sides, judge, choices})`（脚本里用）：双方闭卷各写最强理由，回应一轮，承认或拿证据反驳，由没参与的一方裁定。不投票。例子见 [`workflows/investment-review/`](../workflows/investment-review/)。
+
+程序动作：`data`（取数，见下表的 `data.read`）、`evidence`、`lookup`（查证）、`check_claims`（核对）、`render_claims`（成稿，带编号来源）、`board_read`、`board_post`。
 
 最多 24 步。某一步失败会变成一条写明的缺口，不会让整个流程崩掉。
 
@@ -69,6 +78,7 @@
 | 权限 | 作用 | 谁能用 |
 | --- | --- | --- |
 | `evidence.read` | 读取参数 `research` 指定的、本人同一工作区内已交付的公司研究 | 所有来源 |
+| `data.read` | 用 `data` 动作取公开数据：`{"by": "action:data", "with": {"call": "decision_brief", "args": {"symbol": "{params.symbol}"}}}`。返回的事实自动登记到协作板。可用的调用在 `src/server/services/open_data/__init__.py` | 所有来源 |
 | `output.write` | 写结果文件 | 所有来源 |
 | `research.produce` | 取数、生成和封存公司研究 | 仅仓库自带流程 |
 
@@ -96,7 +106,7 @@ return { briefs, gaps }
 | `agentResult(prompt, opts)` | 同上，返回 `{ok, value, reason, detail}`，可按原因处理 |
 | `parallel(list)`、`pipeline(items, ...stages)` | 并行；逐项过多个阶段 |
 | `act(name, opts)`、`workflow(name, params)` | 程序动作；调用另一条流程 |
-| `gate.verified(unit)`、`plan.run(PLAN, args)` | 质量关口；执行一组声明式步骤 |
+| `gate.verified(unit)`、`plan.run(PLAN, args)`、`discuss.run({...})` | 质量关口；执行一组声明式步骤；有界讨论 |
 | `inbox()` | 读取用户在运行中补充的要求。脚本不读，系统就会答复“不接受中途指令” |
 | `askUser(question, {key, options})` | 需要用户决定时暂停，用户回答后续跑 |
 

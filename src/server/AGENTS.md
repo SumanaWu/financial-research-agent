@@ -66,6 +66,13 @@ FastAPI 服务：Agent 运行、对话和线程管理、工作区的 REST 与 SS
   - 监视器（`services/commands/watcher.py`，每个进程都有）按 `next_check_at` 认领，租约长于每台计算机的预算；一次 exec 读完一台计算机的任务，由 `services/commands/settle.py` 结算；计算机正在启动或停止时等待，不判丢失。
   - 用户自己的机器停止时要从机器上读取，因为它没应答的停止并没有结束任何东西。隧道断开的不拨号，每分钟再看（`AWAY_RECHECK_S`）；直接拨号而无应答的每五分钟（`DIAL_RECHECK_S`）。行里记录离开起点（`away_since`，任何一次成功读取都会清除）；离开一周（`AWAY_LIMIT`），或已停止计算机的直拨机器沉默一天，命令按丢失结算。
 
+### 公开数据、模拟账户和费用
+
+- **沙箱里没有任何数据源的 key。** MCP 工具经 `POST /api/v1/open-data/{call}` 向服务端取数（`services/open_data/`，登记在 `CALLS`）；key、SEC 身份、限速、缓存和熔断都在这一处。新数据源写成一个 `Source`，失败返回带代码的 `SourceError`，不返回空表。
+- **模拟账户沿用券商订单的账本**（`order_attempts`，vendor 为 `simulated`）：审批、一次性授权和回执都一样，不另写一套。账户本身是只追加的 `sim_ledger`，余额和持仓每次由流水重算，不存第二份。限额在 `db.locked(account_id)` 之内检查；只有账户页的接口能改限额，工具不能。
+- **每天的费用上限只管带 `sim_account` 标记的运行**（`services/sim_account/spend.py`），即账户自己定时启动的运行和它们派出的子任务。用户发的消息，即使在同一线程，也不计入、不受限。不要把这个闸门接到别的运行上。
+- **模型断供时任务等待，不失败**：等待期间写 `waiting_since`，界面显示已等多久，恢复后从断点继续。等待不计入任务自己的时限。
+
 ## 配置
 
 `.env` 放凭证（数据库、API key）和 `HOST_MODE=oss|platform`（`platform` 模式下每轮向平台请求准入，`oss` 独立运行）。`config.yaml` 放行为设置（`workflow_timeout` 21600 秒、`sse_keepalive_interval` 15 秒、CORS `allowed_origins`），通过 `src/config/settings.py` 的类型化访问函数读取（如 `get_workflow_timeout`），不要用 `os.getenv`。
