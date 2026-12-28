@@ -35,6 +35,14 @@ async def _run(monkeypatch, behaviors, brief=BRIEF, **params):
     driver, _, dispatcher, backend = await _make_driver(
         entry.script, source="builtin", card=entry.card, catalog=CATALOG, subagent_types=ROLES, script_args={"symbol": "ko", **params}, behaviors=behaviors,
     )
+    if isinstance(behaviors, dict):  # by who was sent: some run side by side
+        send = dispatcher.dispatch
+
+        async def by_label(**kwargs):
+            dispatcher.behaviors = [behaviors[kwargs["description"]]] * (len(dispatcher.calls) + 1)
+            return await send(**kwargs)
+
+        dispatcher.dispatch = by_label
     await driver.run()
     return json.loads(backend.writes[f"{driver.base_rel}/result.json"]), dispatcher.calls, asked, backend
 
@@ -58,6 +66,32 @@ async def test_a_decision_is_argued_ruled_on_and_checked(monkeypatch) -> None:
     # The analysts get the program's figures with ids to cite, not a task to fetch them.
     assert all("[b1]" in c["prompt"] and "133.80" in c["prompt"] for c in calls[:2])
     assert result["argued"] == 2 and result["conceded"] == 1
+
+
+@pytest.mark.asyncio
+async def test_one_analyst_can_judge_alone_and_is_checked_all_the_same(monkeypatch) -> None:
+    result, calls, *_ = await _run(monkeypatch, [
+        found("市盈率 25 倍", "https://sec.gov/10q"), ruling("不买", ("b3",)), answer(("不买：市盈率 25 倍", ["b3"])), receipts(True),
+    ], mode="quick")
+    assert result["status"] == "done" and result["decision"] == "不买" and "views" not in result and "argued" not in result
+    assert [c["subagent_type"] for c in calls] == ["equity-analyst", "equity-analyst", "equity-analyst", "verifier"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("alone", "decision"), [("买入", None), ("不买", "不买")])
+async def test_side_by_side_neither_way_of_judging_outvotes_the_other(monkeypatch, alone, decision) -> None:
+    said = {"独立判断": ruling(alone, ("b3",)), "裁定": ruling("不买", ("b3",))}
+    result, calls, _, backend = await _run(monkeypatch, {
+        **said, "业务与估值": STAGES[0], "消息与催化": STAGES[1], "buy": STAGES[2], "pass": STAGES[3], "buy 回应": STAGES[4], "pass 回应": STAGES[5],
+        "结论": answer(("市盈率 25 倍", ["b3"])), "Verify 结论": receipts(True),
+    }, mode="both")
+    assert result["status"] == "done" and result["decision"] == decision
+    assert [(v["by"], v["decision"]) for v in result["views"]] == [("独立判断", alone), ("正反讨论", "不买")]
+    # Judged from the same evidence, without hearing the argument.
+    judge = next(c for c in calls if c["description"] == "独立判断")
+    assert "[b3]" in judge["prompt"] and "对方" not in judge["prompt"]
+    if decision is None:
+        assert "reason" not in result and "两种判断不一致" in result["file"]
 
 
 @pytest.mark.asyncio

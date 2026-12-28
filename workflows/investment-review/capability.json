@@ -1,8 +1,8 @@
 {
-  "purpose": "Decides whether to buy, add, hold, trim or sell one US stock: the program collects the figures, two analysts look into the business and the news, both sides argue once from the same evidence, someone who argued neither rules, and every sentence of the conclusion is checked.",
+  "purpose": "Decides whether to buy, add, hold, trim or sell one US stock: the program collects the figures, analysts look into the business and the news, and the judgment comes from one analyst, from an argument between two sides ruled on by a third, or from both side by side. Every sentence of the conclusion is checked.",
   "use_when": "The user asks whether to buy, add to, trim or sell one stock, or wants an investment decision on it with the case for and against.",
   "avoid_when": "A question of fact or a price; why it moved (skill why-moving); a full company report (StartCompanyResearch); an order whose reasons the user has already decided.",
-  "returns": "The decision, its reason, the strongest objection, what would show it wrong, when to review it, how much the simulated account's limits still allow, what is missing, and the file with numbered sources.",
+  "returns": "The decision (null when the two ways of judging disagree, with both under views), its reason, the strongest objection, what would show it wrong, when to review it, how much the simulated account's limits still allow, what is missing, and the file with numbered sources.",
   "side_effects": "Writes reports/<title>-<run>.md and posts to the thread's board. It places no order.",
   "params": {
     "type": "object",
@@ -22,6 +22,11 @@
         "type": "string",
         "maxLength": 60,
         "description": "How long it would be held; six to twelve months when left out."
+      },
+      "mode": {
+        "type": "string",
+        "enum": ["quick", "debate", "both"],
+        "description": "quick: one analyst looks and judges, fastest and cheapest. debate: two analysts, two sides argue, a third rules. both: one judge and the debate on the same evidence, shown side by side. debate when left out."
       },
       "holds": {
         "type": "boolean",

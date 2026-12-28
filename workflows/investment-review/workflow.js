@@ -1,10 +1,11 @@
 export const meta = {
   name: 'investment-review',
-  description: 'Decide on one stock: program data, two analysts, one round of argument, a ruling by neither side, a checked conclusion',
+  description: 'Decide on one stock: program data, analysts, a judgment by one, by argument or by both side by side, a checked conclusion',
 }
 
 const symbol = String(args.symbol || '').trim().toUpperCase()
 const horizon = args.horizon || '6 到 12 个月'
+const mode = args.mode || 'debate'
 
 // The figures are the program's: one call, no model. Two analysts then look
 // side by side at what the figures do not say about the business and its
@@ -32,42 +33,57 @@ const analysts = [
     goal: `${context}\n\n上面的数字和申报是程序取的，直接引用编号，不用再查。查清：最近一个月影响它的主要消息（先用 tools.market_checks.verify_news 核实，注明是官方、多家还是单一来源），未来半年有日期的事件（财报、监管、产品、宏观发布），以及市场主要在担心什么。最多 8 条发现，正反都要有，没有查到就直说。`,
   },
 ]
-const steps = [data, ...analysts]
+const alone = {
+  id: 'view', by: 'equity-analyst', title: '快速研究', deliverable: 'findings', size: 'small', needs: ['data'],
+  goal: `${context}\n\n上面的数字是程序取的，直接引用编号，不用再查。只补最影响买卖判断的几件事：价格和它自己过去几年、和两三家同类公司比贵不贵（写出算式）；最近一个月最重要的消息和未来半年有日期的事件；最强的看多理由和最强的看空理由。最多 8 条发现，正反都要有。`,
+}
+const steps = [data, ...(mode === 'quick' ? [alone] : analysts)]
 // What an analyst could not find is named in the ruling; nobody is sent again.
 const team = await plan.run({ steps, fill: false }, args, { results, keep: true })
 
 phase('Discuss')
 const board = await act('board_read', { steps: steps.map((s) => s.id), limit: 40000 })
-const debate = await discuss.run({
-  question: `${context}\n现在应当怎么做？和把这笔钱放在 SPY 里相比，值不值得？`,
-  evidence: board.text, ids: board.ids,
-  sides: held
-    ? [{ key: 'more', stance: '应当继续持有或加仓', by: 'equity-analyst' }, { key: 'less', stance: '应当减仓或卖出，换成 SPY 更好', by: 'research-editor' }]
-    : [{ key: 'buy', stance: '现在应当买入', by: 'equity-analyst' }, { key: 'pass', stance: '现在不应当买，持有 SPY 更好', by: 'research-editor' }],
-  judge: 'research-editor', choices,
+const asked = {
+  question: `${context}\n现在应当怎么做？和把这笔钱放在 SPY 里相比，值不值得？`, evidence: board.text, ids: board.ids, choices,
   rules: `“${held ? '不动' : '不买'}”是正常的结论：证据没有明显偏向一方，或关键事实只有单一来源时，就选它。`,
-})
-if (!debate.ruling) {
-  return { status: 'partial', summary: `${symbol}：没有得到裁定（${debate.reason || '双方没有站得住的论点'}）`, points: debate.points, gaps: [...brief.gaps, ...team.gaps], needs: debate.needs }
 }
-const ruling = debate.ruling
+// Side by side they judge the same evidence, and neither sees the other.
+const [single, debate] = await parallel([
+  () => mode === 'debate' ? null : discuss.decide({ ...asked, by: 'equity-analyst' }),
+  () => mode === 'quick' ? null : discuss.run({ ...asked, judge: 'research-editor', sides: held
+    ? [{ key: 'more', stance: '应当继续持有或加仓', by: 'equity-analyst' }, { key: 'less', stance: '应当减仓或卖出，换成 SPY 更好', by: 'research-editor' }]
+    : [{ key: 'buy', stance: '现在应当买入', by: 'equity-analyst' }, { key: 'pass', stance: '现在不应当买，持有 SPY 更好', by: 'research-editor' }] }),
+])
+const views = [['独立判断', single], ['正反讨论', debate]].filter(([, v]) => v && v.ruling).map(([by, v]) => ({ by, ...v.ruling }))
+const points = debate ? debate.points : []
+const needs = debate ? debate.needs : []
+if (!views.length) {
+  return { status: 'partial', summary: `${symbol}：没有得到裁定（${(debate || single || {}).reason || '没有站得住的论点'}）`, points, gaps: [...brief.gaps, ...team.gaps], needs }
+}
+// Two that disagree are shown as two. Nobody votes and nothing picks one.
+const split = views.length > 1 && views[0].decision !== views[1].decision
+const ruling = split ? null : views[views.length - 1]
+const decided = split ? `两种判断不一致（${views.map((v) => `${v.by}：${v.decision}`).join('；')}）` : ruling.decision
+const lost = mode === 'both' && views.length === 1 ? [`${views[0].by === '独立判断' ? '正反讨论' : '独立判断'}没有得到结论，只有${views[0].by}的结果`] : []
 
 // The conclusion a reader acts on is written from the ruling and checked like
 // any answer: the program on its figures, a verifier on its sentences.
 phase('Conclude')
 const FINAL = 'conclusion'
-const points = debate.points.map((p) => `- ${p.text}（依据 ${p.sources.join('、')}）${p.answer ? `；对方${{ concede: '承认', rebut: '反驳', qualify: '部分承认' }[p.answer.stance]}：${p.answer.text}` : ''}`).join('\n')
+const argued = points.map((p) => `- ${p.text}（依据 ${p.sources.join('、')}）${p.answer ? `；对方${{ concede: '承认', rebut: '反驳', qualify: '部分承认' }[p.answer.stance]}：${p.answer.text}` : ''}`).join('\n')
 const end = await plan.run({
   fill: false,
   steps: [
     ...steps,
     {
       id: FINAL, by: 'equity-analyst', title: '结论', deliverable: 'claims', gate: 'verified', max: 12, needs: steps.map((s) => s.id),
-      inputs: [`裁定：${JSON.stringify(ruling)}`, `双方论点：\n${points}`],
-      goal: `${context}\n\n把下面已经作出的裁定写成给投资者看的结论，不改变裁定：先用一句话说做什么（${ruling.decision}），再写两到四条最重要的依据，然后是最强的反对意见、什么情况说明判断错了、以及和持有 SPY 相比的看法。每句都要引用协作板编号，观点写明是判断。`,
-      acceptance: ['第一句就是结论', '最强的反对意见单独成句，不弱化', '没有依据的推测不写'],
+      inputs: [...views.map((v) => `${v.by}的裁定：${JSON.stringify(v)}`), ...(argued ? [`双方论点：\n${argued}`] : [])],
+      goal: split
+        ? `${context}\n\n同一份资料，两种做法得出了不同的结论：${decided}。写给投资者看，不改变也不评判哪一个对：先用一句话说明两者不一致；再分别用一到三条写出各自最重要的依据；然后写分歧在哪一点上；最后写什么情况会证明哪一方对。每句都要引用协作板编号，观点写明是谁的判断。`
+        : `${context}\n\n把下面已经作出的裁定写成给投资者看的结论，不改变裁定：先用一句话说做什么（${decided}），${views.length > 1 ? '并说明两种做法得出同一结论，' : ''}再写两到四条最重要的依据，然后是最强的反对意见、什么情况说明判断错了、以及和持有 SPY 相比的看法。每句都要引用协作板编号，观点写明是判断。`,
+      acceptance: [split ? '第一句就说明两种判断不一致' : '第一句就是结论', split ? '两边的依据各自成句，不偏向一方' : '最强的反对意见单独成句，不弱化', '没有依据的推测不写'],
     },
-    { id: 'file', by: 'action:render_claims', needs: [FINAL], goal: `${symbol} 投资讨论：${ruling.decision}` },
+    { id: 'file', by: 'action:render_claims', needs: [FINAL], goal: `${symbol} 投资讨论：${split ? '两种判断不一致' : decided}` },
   ],
   output: 'file',
 }, args, { results })
@@ -80,10 +96,13 @@ const room = account ? Math.max(0, Math.floor(Math.min(
 return {
   ...(end.how_to_report ? { how_to_report: end.how_to_report } : {}),
   status: end.status,
-  symbol, decision: ruling.decision, reason: ruling.reason, objection: ruling.strongest_objection, wrong_if: ruling.wrong_if || [], review_on: brief.review_on,
+  symbol, mode, decision: split ? null : ruling.decision,
+  ...(split ? {} : { reason: ruling.reason, objection: ruling.strongest_objection, wrong_if: ruling.wrong_if || [] }),
+  ...(views.length > 1 ? { views: views.map((v) => ({ by: v.by, decision: v.decision, reason: v.reason, objection: v.strongest_objection, wrong_if: v.wrong_if || [] })) } : {}),
+  review_on: brief.review_on,
   answer: end.summary || null,
   ...(room === null ? {} : { account_room_usd: room }),
-  argued: debate.points.length, conceded: debate.agreed.length, missing: [...new Set([...(ruling.missing || []), ...debate.needs])].slice(0, 6),
+  ...(debate ? { argued: points.length, conceded: debate.agreed.length } : {}), missing: [...new Set([...views.flatMap((v) => v.missing || []), ...needs])].slice(0, 6),
   file: ((results.file && results.file.files) || [{}])[0].path || null,
-  gaps: [...brief.gaps, ...team.gaps, ...end.gaps], removed: end.removed,
+  gaps: [...lost, ...brief.gaps, ...team.gaps, ...end.gaps], removed: end.removed,
 }

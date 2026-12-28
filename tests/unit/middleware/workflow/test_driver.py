@@ -1016,7 +1016,7 @@ async def test_cancel_children_cancels_live_ones_with_the_run_s_reason() -> None
     driver, _, dispatcher, _ = await _make_driver(
         _script("return await agent('park');"),
         behaviors=[Hang(started)],
-        caps=_caps(run_timeout=0.3),
+        caps=_caps(run_timeout=1.5),
     )
 
     with pytest.raises(WorkflowRunError, match="timed out"):

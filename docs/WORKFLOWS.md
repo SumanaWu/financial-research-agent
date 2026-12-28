@@ -67,7 +67,7 @@
 
 - **缺口当场补**：交付 `findings` 的步骤用 `needs: [{"what", "by", "blocks"}]` 报缺口。只有写明 `"blocks": true`（没有它这一步达不到目标、而且应当查得到）的，程序才立即派一位去补，任务为小档；每步最多 2 个，每次运行最多 6 个，只补一轮。公司没有披露的不算缺口，写成一条发现。不想要就在流程里写 `"fill": false`。
 - **来源冲突**：至少一方还没有查到原始来源时，程序加一步去查原始申报；双方都已是原始来源（如原报数和重述数）就只列出来，不再派人。
-- **有界讨论** `discuss.run({question, evidence, ids, sides, judge, choices})`（脚本里用）：双方闭卷各写最强理由，回应一轮，承认或拿证据反驳，由没参与的一方裁定。不投票。例子见 [`workflows/investment-review/`](../workflows/investment-review/)。
+- **有界讨论** `discuss.run({question, evidence, ids, sides, judge, choices})`（脚本里用）：双方闭卷各写最强理由，回应一轮，承认或拿证据反驳，由没参与的一方裁定。不投票。`discuss.decide({question, evidence, ids, by, choices})` 是对照用的单人判断：看同样的材料，不看讨论。例子见 [`workflows/investment-review/`](../workflows/investment-review/)。
 
 程序动作：`data`（取数，见下表的 `data.read`）、`evidence`、`lookup`（查证）、`check_claims`（核对）、`render_claims`（成稿，带编号来源）、`board_read`、`board_post`。
 

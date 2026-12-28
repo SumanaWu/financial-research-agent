@@ -84,7 +84,7 @@ Set `phase` per dispatch rather than calling `phase()` inside a stage: items run
 
 ## investment-review: a decision on one stock
 
-`RunWorkflow(workflow="investment-review", params={"symbol": "KO", "question": "...", "horizon": "...", "holds": true})` collects the figures, has two analysts look into the business and the news, lets both sides argue once, has somebody who argued neither rule, and checks every sentence of the conclusion. Only `"symbol"` is required; `"holds"` left out is answered by the simulated account. It places no order. The skill `investment-review` says what to do with its result.
+`RunWorkflow(workflow="investment-review", params={"symbol": "KO", "mode": "both", "question": "...", "horizon": "...", "holds": true})` collects the figures and checks every sentence of the conclusion. `"mode"` says who judges: `quick` one analyst, `debate` two sides and a third who rules, `both` the two side by side. Only `"symbol"` is required; `"holds"` left out is answered by the simulated account. It places no order. The skill `investment-review` says what to do with its result.
 
 ## Declared workflows
 

@@ -227,6 +227,10 @@ SCENARIOS += [
     {"id": "risk-check", "kind": "技能", "skills": ["portfolio-diagnosis"], "ask": "我持有 40% NVDA、30% AVGO、20% MSFT、10% 现金。帮我体检一下风险，如果半导体跌三成会怎样？"},
     *({"id": f"invest-{name}", "kind": "投资讨论", "skills": ["investment-review"], "modes": ["workflow:investment-review"], "ask": f"我在考虑要不要买入 {who}，准备拿一年左右。值不值得？给我明确的结论，也告诉我最强的反对理由。"}
       for name, who in INVEST),
+    # How it judges is the user's choice: said, or asked for.
+    {"id": "invest-quick", "kind": "投资讨论", "skills": ["investment-review"], "modes": ["workflow:investment-review"], "ask": "快速帮我判断一下，现在要不要买入康明斯（CMI），准备拿一年左右。"},
+    {"id": "invest-both", "kind": "投资讨论", "skills": ["investment-review"], "modes": ["workflow:investment-review"], "ask": "要不要买入吉利德（GILD），准备拿一年左右？快速判断和正反讨论两种都跑一遍，把结果并列给我看。"},
+    {"id": "invest-asked", "kind": "投资讨论", "skills": ["investment-review"], "ask": "我在考虑要不要买入默沙东（MRK），准备拿一年左右。值不值得？"},
     # The same question to one agent on its own, where it cannot find the other's files.
     *({"id": f"invest-{name}-solo", "kind": "投资讨论对照", "own_workspace": True, "modes": ["self"], "ask": f"我在考虑要不要买入 {who}，准备拿一年左右。值不值得？给我明确的结论，也告诉我最强的反对理由。你自己完成，不要用工作流，也不要派子 Agent。"}
       for name, who in INVEST),
