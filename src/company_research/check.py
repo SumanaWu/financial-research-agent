@@ -1105,6 +1105,33 @@ def direction_issues(text: str) -> list[str]:
     return found
 
 
+_YOY = re.compile(
+    r"(?P<amount>\d[\d,]*(?:\.\d+)?\s*(?:万亿|亿)" + _CURRENCY + r"?)[\s，,、（(]*同比(?:大幅|小幅|仅|约|再)?"
+    r"(?P<verb>增长|增加|上升|提高|增|升|下降|下滑|减少|降低|回落|收缩|下跌|降|减|跌)(?:了|约|近)*\s*(?P<pct>\d+(?:\.\d+)?)\s*[%％]")
+_FALLS = re.compile(r"下|减|降|回落|收缩|跌")
+
+
+def yoy_issues(refs, text: str, sources) -> list[str]:
+    """A year-on-year rate told right after a reported figure, worked out again
+    from that figure and the one of a year earlier. Two rows of a release (net
+    income in all, and the shareholders' part) each hold a true number, and a
+    rate of one beside the amount of the other passes any look-up."""
+    found = []
+    for match in _YOY.finditer(str(text)):
+        amount = text_numbers(match["amount"])[0]
+        told = float(match["pct"]) / 100 * (-1 if _FALLS.search(match["verb"]) else 1)
+        slack = 0.5 * 10 ** -len(match["pct"].partition(".")[2]) / 100 + 0.0015
+        rates = []
+        for alias, entry in refs.aliases.items():
+            name = re.fullmatch(r"(fact:[a-z_]+:FY)(\d{4})(.*)", alias)
+            before = refs.aliases.get(f"{name[1]}{int(name[2]) - 1}{name[3]}") if name else None
+            if before and before["value"] > 0 and matches(amount, [entry["value"]]) and set(entry["sources"]) & set(sources):
+                rates.append(entry["value"] / before["value"] - 1)
+        if rates and all(abs(rate - told) > slack for rate in rates):
+            found.append(f"{match[0]}；按申报值算是 {rates[0] * 100:+.1f}%")
+    return found
+
+
 def check_claims(refs, section, claims):
     issues = []
     for index, claim in enumerate(claims or []):
@@ -1117,6 +1144,9 @@ def check_claims(refs, section, claims):
             for wrong in direction_issues(text):
                 issues.append({"claim": index, "field": field, "problem": f"变化方向与数字不符：“{wrong}”",
                                "fix": "按前后两个数字的大小改写升降，或改正数字和期间"})
+            for wrong in yoy_issues(refs, text, claim.get("sources") or []):
+                issues.append({"claim": index, "field": field, "problem": f"同比与这个数字不是同一口径：“{wrong}”",
+                               "fix": "改用这个数字自己的同比，或改写成那个同比对应的金额和口径"})
     return issues
 
 

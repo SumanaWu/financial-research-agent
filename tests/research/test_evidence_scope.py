@@ -397,3 +397,23 @@ def test_a_document_too_large_to_read_is_a_gap_not_a_failure() -> None:
     out = fold_delivery(checks, analysis={}, snapshot={"skipped_documents": ["0000019617-23-000231"]})
     assert out["state"] == "partial"
     assert out["gaps"] == ["Filing document too large to read: 0000019617-23-000231"]
+
+
+def test_a_year_on_year_rate_belongs_to_the_amount_before_it() -> None:
+    from types import SimpleNamespace
+
+    from src.company_research.check import yoy_issues
+
+    entry = lambda value, source: {"value": value, "sources": [source]}  # noqa: E731
+    refs = SimpleNamespace(aliases={
+        "fact:net_income:FY2025Q3": entry(853e6, "old"), "fact:net_income:FY2026Q3": entry(766e6, "new"),
+        "fact:revenue:FY2026Q3": entry(2785e6, "sales"),
+    })
+    assert not yoy_issues(refs, "净利润 7.66 亿美元，同比下降约 10.2%。", ["new"])
+    assert not yoy_issues(refs, "净利润 7.66 亿美元 同比降 10%。", ["new"])
+    # The fall of net income in all, beside the shareholders' part.
+    assert "-10.2%" in yoy_issues(refs, "净利润 7.66 亿美元 同比降 14%。", ["new"])[0]
+    assert yoy_issues(refs, "净利润 7.66 亿美元 同比增 10%。", ["new"])
+    # Nothing to work it out from, or another source's figure: not judged here.
+    assert not yoy_issues(refs, "收入 27.85 亿美元 同比增 9%。", ["sales"])
+    assert not yoy_issues(refs, "分部利润 7.66 亿美元 同比降 14%。", ["segment"])
