@@ -254,6 +254,36 @@ _SELECT_TAGS = {**TAGS, **EXTRA_TAGS, "_lse": [LSE_TAG], "noncontrolling_interes
 _INSTANT = ("assets", "liabilities", "equity", "_lse", "noncontrolling_interest", "mezzanine_equity", *EXTRA_INSTANT)
 
 
+# What customers' contracts bring in is not the revenue of a company that also
+# leases, insures or lends, nor of one that gives rebates or hedges its prices.
+_CONTRACT_REVENUE = ("RevenueFromContractWithCustomerExcludingAssessedTax", "RevenueFromContractWithCustomerIncludingAssessedTax")
+
+
+def _contracts_only(companyfacts, taxonomy, currency, eligible):
+    """(filing, start, end) where the filing also tags the total, so that the
+    contract figure is not the company's revenue. A larger figure under a
+    total's tag is the total; a smaller one is when the company uses that tag
+    in its quarterly reports too, which have the statement but few notes."""
+    group = (companyfacts.get("facts") or {}).get(taxonomy) or {}
+
+    def facts(tag):
+        for fact in ((group.get(tag) or {}).get("units") or {}).get(currency, []):
+            if fact.get("accn") in eligible and isinstance(fact.get("val"), (int, float)):
+                yield (fact["accn"], fact.get("start"), fact.get("end")), fact["val"]
+
+    contracts = {}
+    for tag in _CONTRACT_REVENUE:
+        for key, value in facts(tag):
+            contracts[key] = max(value, contracts.get(key, value))
+    found = set()
+    for tag in TAGS["revenue"]:
+        if tag not in _CONTRACT_REVENUE:
+            totals = list(facts(tag))
+            on_statement = any(eligible[key[0]].get("form") in QUARTERLY_FORMS for key, _ in totals)
+            found |= {key for key, value in totals if key in contracts and (value > contracts[key] or (on_statement and value < contracts[key]))}
+    return found
+
+
 def _derive_liabilities(result):
     """Annual observations: add liabilities = L&SE - equity where none is tagged."""
     totals = {r["end"]: r for r in result if r["metric"] == "_lse"}
@@ -298,6 +328,7 @@ def select_facts(companyfacts, filings, end, *, annual=True, profile=None):
             stamp = stamp.replace(tzinfo=ZoneInfo("America/New_York"))
         if stamp <= end and filing.get("form") in forms:
             eligible[filing["accessionNumber"]] = filing
+    contracts_only = _contracts_only(companyfacts, taxonomy, currency, eligible)
     result = []
     for metric, tags in _tag_table(taxonomy).items():
         candidates = {}
@@ -312,6 +343,8 @@ def select_facts(companyfacts, filings, end, *, annual=True, profile=None):
             for fact in records:
                 filing = eligible.get(fact.get("accn"))
                 if not filing or fact.get("end", "") > end.date().isoformat():
+                    continue
+                if tag in _CONTRACT_REVENUE and (fact["accn"], fact.get("start"), fact["end"]) in contracts_only:
                     continue
                 value = fact.get("val")
                 if (
@@ -965,6 +998,7 @@ def _days(start, end):
 def _fact_versions(companyfacts, eligible, end):
     """(metric, start, end) -> list of fact versions from eligible filings, oldest first."""
     versions = {}
+    contracts_only = _contracts_only(companyfacts, "us-gaap", "USD", eligible)
     for metric, tags in _SELECT_TAGS.items():
         for rank, tag in enumerate(tags):
             records = (
@@ -983,6 +1017,7 @@ def _fact_versions(companyfacts, eligible, end):
                     or isinstance(value, bool)
                     or not isinstance(value, (int, float))
                     or not math.isfinite(value)
+                    or (tag in _CONTRACT_REVENUE and (fact["accn"], fact.get("start"), fact["end"]) in contracts_only)
                 ):
                     continue
                 key = (metric, fact.get("start"), fact["end"])

@@ -6,6 +6,8 @@ import pytest
 from snapshot_files import complete
 from src.company_research.core import (
     ResearchRequest,
+    _eligible_filings,
+    _fact_versions,
     calculate,
     select_facts,
     validate_bundle,
@@ -52,6 +54,49 @@ def test_future_restatement_is_not_visible():
     }
     found = select_facts(facts, filings, datetime(2024, 12, 31, tzinfo=UTC))
     assert [r["value"] for r in found] == [100]
+
+
+@pytest.mark.parametrize("total_tag", ["Revenues", "RegulatedAndUnregulatedOperatingRevenue", "RevenuesNetOfInterestExpense"])
+def test_revenue_is_the_total_when_contracts_are_only_a_part_of_it(total_tag):
+    # Leasing, insurance and interest income are not contracts with customers.
+    def usd(value, accn="k"):
+        return {"units": {"USD": [{"start": "2023-01-01", "end": "2023-12-31", "val": value, "accn": accn}]}}
+
+    contract = "RevenueFromContractWithCustomerExcludingAssessedTax"
+    end = datetime(2024, 12, 31, tzinfo=UTC)
+
+    def revenue(tags):
+        facts = {"facts": {"us-gaap": tags}}
+        annual = [r["value"] for r in select_facts(facts, [filing("k", "2024-02-01T12:00:00Z")], end)]
+        versions = _fact_versions(facts, _eligible_filings([filing("k", "2024-02-01T12:00:00Z")], end), end)
+        assert [versions[("revenue", "2023-01-01", "2023-12-31")][-1]["value"]] == annual
+        return annual
+
+    assert revenue({contract: usd(60), total_tag: usd(100)}) == [100]
+    # A smaller figure under a total's tag is something else, and a total in
+    # another filing says nothing about this one.
+    assert revenue({contract: usd(60), total_tag: usd(40)}) == [60]
+    assert revenue({contract: usd(60), total_tag: usd(100, "other")}) == [60]
+
+
+def test_a_total_below_the_contracts_counts_when_the_quarterly_reports_use_it_too():
+    # Rebates and hedges take the total below what the contracts brought in; a
+    # figure tagged only in the annual report's notes is something else.
+    contract = "RevenueFromContractWithCustomerExcludingAssessedTax"
+    year = {"start": "2023-01-01", "end": "2023-12-31", "accn": "k"}
+    quarter = {"start": "2023-07-01", "end": "2023-09-30", "val": 10, "accn": "q"}
+    filings = [filing("k", "2024-02-01T12:00:00Z"), {**filing("q", "2023-11-01T12:00:00Z", "2023-09-30"), "form": "10-Q"}]
+
+    def revenue(totals, at=datetime(2024, 12, 31, tzinfo=UTC), known=filings):
+        facts = {"facts": {"us-gaap": {contract: {"units": {"USD": [{**year, "val": 60}]}}, "Revenues": {"units": {"USD": totals}}}}}
+        return [r["value"] for r in select_facts(facts, known, at)]
+
+    total = {**year, "val": 40}
+    assert revenue([total, quarter]) == [40]
+    assert revenue([total]) == [60]
+    # What a later quarterly report shows is not known yet.
+    later = [filings[0], {**filings[1], "acceptanceDateTime": "2025-05-01T12:00:00Z"}]
+    assert revenue([total, quarter], known=later) == [60]
 
 
 def test_annual_instant_rejects_quarterly_period():
