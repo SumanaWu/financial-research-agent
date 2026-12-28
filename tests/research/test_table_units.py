@@ -40,7 +40,7 @@ def test_points_words_and_declines_in_a_filing_s_paragraph() -> None:
     ratio = paragraph_numbers("Our operating ratio of 60.3% improved 3.1 points; margins fell 40 basis points.")
     assert [round(v, 6) for v in ratio] == [0.603, 0.031, 0.004, -0.004]
     assert paragraph_numbers("a hypothetical one percentage point decrease in interest rates") == [0.01, -0.01]
-    assert paragraph_numbers("net sales decreased 8% and $1.2 billion") == [0.08, -0.08, 1.2e9]
+    assert paragraph_numbers("net sales decreased 8% and $1.2 billion") == [0.08, -0.08, 1.2e9, -1.2e9]
 
 
 class _Refs:
@@ -167,3 +167,27 @@ def test_a_wrong_citation_is_told_where_the_figure_stands(tmp_path) -> None:
     refs = References(tmp_path)
     issues = _check_text(refs, 0, "资本开支指引为 380 亿至 420 亿美元", ["0001-25-1#mdna-p15"])
     assert len(issues) == 2 and all("0001-25-1#mdna-p20" in i["fix"] for i in issues)
+
+
+def test_a_dash_and_a_rate_in_a_row_s_name_are_cells_too(tmp_path) -> None:
+    import json
+
+    from src.company_research.check import References, _check_text
+
+    rows = [["USD millions", "2024", "Change"], ["iPhone", "201,183", "—%"], ["Loans, weighted average interest rate 20.8% (2023: 13.2%)", "785", "12"]]
+    text = "\n".join(" | ".join(r) for r in rows)
+    (tmp_path / "evidence").mkdir()
+    (tmp_path / "evidence" / "a.json").write_text(json.dumps({"report_date": "2024-12-31", "sections": {"table": [{"id": "a#table-p1", "text": text, "rows": rows}]}}))
+    refs = References(tmp_path)
+    assert not _check_text(refs, 0, "iPhone 收入 2,011.83 亿美元，与上年持平", ["a#table-p1:r2c2", "a#table-p1:r2c3"])
+    assert not _check_text(refs, 0, "平均利率由 13.2% 升至 20.8%", ["a#table-p1:r3c1"])
+    # A row that is not there is still no source, and its table is named.
+    assert "a#table-p1" in _check_text(refs, 0, "收入 2,011.83 亿美元", ["a#table-p1:r9c2"])[0]["fix"]
+
+
+def test_what_is_left_and_a_flow_named_further_on(monkeypatch) -> None:
+    from src.company_research import check
+
+    monkeypatch.setattr(check, "quarter_totals", lambda *a, **k: [])
+    assert all(ok for _, ok, _ in check.match_text(_Refs([11e8, 8.64e8]), [], "总额度 11 亿美元，已募资 8.64 亿美元，年末仅剩约 2.36 亿美元"))
+    assert all(ok for _, ok, _ in check.match_text(_Refs([-3.47e8]), [], "按当年 3.47 亿美元的经营现金流出速度"))

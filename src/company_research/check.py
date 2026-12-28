@@ -88,7 +88,7 @@ def text_numbers(text: str) -> list[dict]:
             {
                 "text": match.group(0).strip(),
                 "context": re.split(r"[。；;\n]", text[:match.start()])[-1][-100:],
-                "after": re.split(r"[，。；、,;（(\n]", text[match.end(): match.end() + 6])[0],
+                "after": re.split(r"[，。；、,;（(\n]", text[match.end(): match.end() + 9])[0],
                 "kind": kind,
                 "value": (-value if negative else value) * scale,
                 # Half a unit of the last digit written, in the value's scale.
@@ -101,13 +101,13 @@ def text_numbers(text: str) -> list[dict]:
 
 def paragraph_numbers(text: str) -> list[float]:
     """Values an English evidence paragraph states, scaled to USD or fractions.
-    A ratio beside a word of decline ("decreased 8%", "a 1% decrease") is also
-    a change of minus that much."""
+    A figure beside a word of decline ("decreased 8%", "decreasing $275
+    million") is also a change of minus that much."""
     # "USD 1 394 million": thousands parted with a space, as some foreign issuers write.
     text = re.sub(r"(?<![\d.,])\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?=[ \u00a0](?:million|billion|thousand)\b)",
                   lambda m: re.sub(r"\D", "", m[0]), text or "")
 
-    def ratio(value: float, start: int, end: int) -> None:
+    def add(value: float, start: int, end: int) -> None:
         values.append(value)
         around = re.split(r"[.;]\s", text[max(0, start - 40): start])[-1] + " " + re.split(r"[.;,]", text[end: end + 16])[0]
         if value and _EN_FALL.search(around):
@@ -123,14 +123,15 @@ def paragraph_numbers(text: str) -> list[float]:
         except ValueError:
             continue
         if unit in _EN_SCALE:
-            values.append(value * _EN_SCALE[unit])
+            add(value * _EN_SCALE[unit], match.start(), match.end())
         else:
-            ratio(value / (1e4 if unit.startswith(("basis", "bps")) else 100), match.start(), match.end())
+            add(value / (1e4 if unit.startswith(("basis", "bps")) else 100), match.start(), match.end())
     for match in _EN_WORD_RATIO.finditer(text):
-        ratio(_EN_WORDS[match.group(1).lower()] / 100, match.start(), match.end())
+        add(_EN_WORDS[match.group(1).lower()] / 100, match.start(), match.end())
     return values
 
 
+_DASH = re.compile(r"[$€]?\s*[—–-]\s*%?")
 _NUMERIC_CELL = re.compile(r"^[\(\-−—$€]*\s*[\d,]+(\.\d+)?\s*(?:[%\)]*|[x×])$")
 _TABLE_NUMBER = re.compile(r"\(?-?[\d,]*\d(?:\.\d+)?(?:\)?%?|[x×])")
 
@@ -609,9 +610,15 @@ class References:
         for r, (row, scale) in enumerate(zip(rows, row_scales(rows, *self.table_scale[paragraph["id"]])), 1):
             for c, cell in enumerate(row, 1):
                 text = str(cell).strip()
-                if not _NUMERIC_CELL.match(text):
-                    continue
                 ref = f"{paragraph['id']}:r{r}c{c}"
+                if not _NUMERIC_CELL.match(text):
+                    # A dash stands for nothing, and a row's name may state a rate.
+                    told = [0.0] if _DASH.fullmatch(text) else paragraph_numbers(text)
+                    if told:
+                        self.values.setdefault(ref, []).extend(told)
+                        self.kind_of[ref] = "cell"
+                        self.paragraph_dates[ref] = report_date
+                    continue
                 values = table_numbers(text, 1.0 if text.endswith(("%", "%)")) else scale)
                 if _PRICE.fullmatch(text) and scale != 1.0:
                     values += [v for v in table_numbers(text.strip("$ "), 1.0) if v in prices]
@@ -880,7 +887,7 @@ def matches(number: dict, values: list[float], slack: float = 0.0) -> bool:
     return False
 
 
-_CHANGE_WORDS = re.compile(r"增加|增长|增至|减少|提高|提升|改善|下降|回落|回升|收窄|扩大|高出|低于|多出|少于|相差|差额|相距")
+_CHANGE_WORDS = re.compile(r"增加|增长|增至|减少|提高|提升|改善|下降|回落|回升|收窄|扩大|高出|低于|多出|少于|相差|差额|相距|剩|调整")
 _ABOVE = re.compile(r"(?:高于|超过|超出|逾|突破|大于|站上)\s*$")
 _BELOW = re.compile(r"(?:低于|不足|小于|不到|跌破)\s*$")
 
@@ -904,7 +911,7 @@ def _follows(number: dict, matched: list[dict]) -> bool:
             return True
         if number["kind"] == "ratio" and any(abs(1 - m["value"] - target) <= 1e-9 for m in same):
             return True
-    if _CHANGE_WORDS.search(number["context"][-12:]):
+    if _CHANGE_WORDS.search(number["context"][-12:] + (number.get("after") or "")):
         for a, b in combinations(same, 2):
             if abs(abs(a["value"] - b["value"]) - target) <= number["precision"] + a["precision"] + b["precision"]:
                 return True
@@ -1335,6 +1342,7 @@ def _check_text(refs: References, index, text, sources):
     values = refs.cited_values(known)
     numeric = any(refs.values.get(s) for s in known)
     checked = match_text(refs, known, text)
+    whole = "若是由表里的两个数算出来的，改引那两个单元格。" if any(s in refs.tables for s in known) else ""
     where = _only_place(refs, sources, [number for number, matched, _ in checked if not matched])
     for number, matched, _ in checked:
         if not values:
@@ -1352,7 +1360,7 @@ def _check_text(refs: References, index, text, sources):
                 {
                     "claim": index,
                     "problem": f"数字「{number['text']}」与所引用的数值对不上",
-                    "fix": f"{where} 里有这个数字：核对它说的是同一件事，是就改引它，不是就改正数字" if where else "按简报表格里的数值改正，或改引真正给出这个数字的来源",
+                    "fix": f"{where} 里有这个数字：核对它说的是同一件事，是就改引它，不是就改正数字" if where else "按简报表格里的数值改正，或改引真正给出这个数字的来源。" + whole,
                 }
             )
     return issues
