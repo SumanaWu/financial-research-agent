@@ -1,8 +1,8 @@
-"""Tests for the run-workflow skill that gates the RunWorkflow factory tool.
+"""Tests for the run-workflow skill, its gated SaveWorkflow tool, and
+RunWorkflow, which is in the main agent's tools from the first request.
 
-RunWorkflow is a per-thread factory tool (created in agent.py), so the skill
-gates it by name via SkillDefinition.tool_names rather than a tool object.
-"""
+Both are per-thread factory tools (created in agent.py), so a skill gates by
+name via SkillDefinition.tool_names rather than a tool object."""
 
 import re
 from types import SimpleNamespace
@@ -25,7 +25,7 @@ from ptc_agent.agent.middleware.skills.registry import (
 )
 
 SKILL_NAME = "run-workflow"
-TOOL_NAME = "RunWorkflow"
+TOOL_NAME = "SaveWorkflow"
 
 _FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?)\n---\s*\n", re.DOTALL)
 
@@ -52,7 +52,7 @@ def _tool_names(request):
 def test_skill_registered_as_name_gated_skill():
     skill = SKILL_REGISTRY[SKILL_NAME]
     assert skill.name == SKILL_NAME
-    assert skill.tool_names == (TOOL_NAME, "SaveWorkflow")
+    assert skill.tool_names == (TOOL_NAME,)
     assert skill.skill_md_path == f"skills/{SKILL_NAME}/SKILL.md"
     assert not skill.hidden
     assert SKILL_NAME in get_skill_registry()
@@ -96,7 +96,7 @@ def test_manifest_advertises_skill_and_gated_tool():
     middleware = SkillsMiddleware()
     manifest = middleware.build_manifest({})
     assert f"**{SKILL_NAME}**" in manifest
-    assert f"(tools: {TOOL_NAME}, SaveWorkflow)" in manifest
+    assert f"(tools: {TOOL_NAME})" in manifest
 
 
 @pytest.mark.asyncio
@@ -134,16 +134,17 @@ async def test_a_tool_already_there_is_not_announced_again():
         return ToolMessage(content="...", tool_call_id="c1")
 
     out = await SkillsMiddleware().awrap_tool_call(SimpleNamespace(
-        tool_call={"name": "Read", "args": {"file_path": ".agents/skills/investment-review/SKILL.md"}, "id": "c1"},
+        tool_call={"name": "Read", "args": {"file_path": f".agents/skills/{SKILL_NAME}/SKILL.md"}, "id": "c1"},
         state={"loaded_skills": [SKILL_NAME]},
     ), handler)
     assert out.update["messages"][0].content == "..."
 
 
-def test_a_skill_that_runs_a_workflow_unlocks_the_tool_itself():
-    middleware = SkillsMiddleware()
-    request = _FakeRequest([SimpleNamespace(name=TOOL_NAME)], {"loaded_skills": ["investment-review"]})
-    assert _tool_names(middleware._filter_tools(request)) == [TOOL_NAME]
+def test_run_workflow_is_there_before_any_skill_is_read():
+    """Shown only after a read, it was looked for and not found, and the
+    workflow it runs was rebuilt by hand."""
+    request = _FakeRequest([SimpleNamespace(name="RunWorkflow")], {})
+    assert _tool_names(SkillsMiddleware()._filter_tools(request)) == ["RunWorkflow"]
 
 
 def test_build_gate_drop_ungates_nothing():

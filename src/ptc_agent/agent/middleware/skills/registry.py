@@ -100,6 +100,9 @@ def _is_enabled(
 # all leave them out.
 SUBAGENT_WITHHELD_SKILLS: frozenset[str] = frozenset({"chart-annotation", "team-patterns", "investment-review"})
 
+# Skills whose work is a workflow: no use where no workflow can be started.
+WORKFLOW_SKILLS: tuple[str, ...] = ("run-workflow", "investment-review")
+
 # Registry of all available skills
 # Skills are pre-registered at agent creation but tools are hidden until loaded
 SKILL_REGISTRY: dict[str, SkillDefinition] = {
@@ -166,15 +169,16 @@ SKILL_REGISTRY: dict[str, SkillDefinition] = {
         name="run-workflow",
         # Keep in sync with the `description:` in
         # plugins/finworkbench_service/skills/run-workflow/SKILL.md
-        # frontmatter (locked by a unit test). RunWorkflow itself is a per-thread
-        # factory tool registered in agent.py, so it's gated by name here.
+        # frontmatter (locked by a unit test). RunWorkflow is always in the main
+        # agent's tools: shown only after a read, it was at times looked for,
+        # not found, and its workflow rebuilt by hand at three times the calls.
         description=(
             "Orchestrate parallel subagent pipelines from a JavaScript workflow "
             "script. Fan out work across many items (tickers, filings, findings) "
             "then synthesize, or run a saved workflow by name. "
-            "Unlocks the RunWorkflow tool."
+            "Read before writing a script; unlocks SaveWorkflow."
         ),
-        tool_names=("RunWorkflow", "SaveWorkflow"),
+        tool_names=("SaveWorkflow",),
         skill_md_path="skills/run-workflow/SKILL.md",
         system_gate=_run_workflow_enabled,
     ),
@@ -339,8 +343,6 @@ SKILL_REGISTRY: dict[str, SkillDefinition] = {
     "investment-review": SkillDefinition(
         name="investment-review",
         description="Whether to buy, add to, hold, trim or sell one US stock, argued from both sides and checked, and how the decision becomes an order in the simulated account when there is one. Triggers on should I buy X, should I sell X, is it time to add, 要不要买, 该不该卖, 加仓还是减仓.",
-        # Its work is a workflow, so reading it is enough to start one.
-        tool_names=("RunWorkflow",),
         skill_md_path="skills/investment-review/SKILL.md",
         system_gate=_run_workflow_enabled,
         command="investment-review",

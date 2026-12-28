@@ -24,6 +24,7 @@ from ptc_agent.agent.middleware.skills.lock import (
 from ptc_agent.agent.middleware.skills.registry import (
     SKILL_REGISTRY,
     SUBAGENT_WITHHELD_SKILLS,
+    WORKFLOW_SKILLS,
     SkillDefinition,
     build_effective_skill_registry,
     get_command_to_skill_map,
@@ -44,6 +45,7 @@ __all__ = [
     "SkillsLockFile",
     "SKILL_REGISTRY",
     "SUBAGENT_WITHHELD_SKILLS",
+    "WORKFLOW_SKILLS",
     "SkillPrefixResult",
     "SkillRequest",
     "SkillsMiddleware",

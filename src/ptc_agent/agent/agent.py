@@ -126,6 +126,7 @@ from ptc_agent.agent.middleware.background_subagent.registry import (
 from ptc_agent.agent.middleware.skills.discovery import SkillMetadata
 from ptc_agent.agent.middleware.skills.registry import (
     SUBAGENT_WITHHELD_SKILLS,
+    WORKFLOW_SKILLS,
     build_effective_skill_registry,
 )
 from ptc_agent.agent.prompts import (
@@ -693,12 +694,10 @@ class PTCAgent:
             user_skill_dir=self.config.user_skill_dir,
             workspace_skill_dir=self.config.workspace_skill_dir,
         )
-        # RunWorkflow is skill-gated: it stays out of model requests until the
-        # agent reads the SKILL.md of a skill that owns it. Drop those skills on
-        # any build that registers no such tool.
+        # Skills that are about running workflows go on any build without the tool.
         if not gates.workflow_tool:
-            for name in [n for n, s in skill_registry.items() if "RunWorkflow" in s.tool_names]:
-                skill_registry.pop(name)
+            for name in WORKFLOW_SKILLS:
+                skill_registry.pop(name, None)
         # The chart-annotation skill no longer gates its tools, but its switch
         # still does: a user who turned it off, or the plugin that ships it,
         # gets neither the tools nor the prompt line naming them.
