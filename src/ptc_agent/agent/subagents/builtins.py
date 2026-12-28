@@ -8,10 +8,6 @@ from __future__ import annotations
 
 from ptc_agent.agent.subagents.definition import SubagentDefinition
 
-#: Sent only by the program, from a workflow's own steps: the main agent is
-#: not told of them, its Task tool refuses them, and no teammate can ask them.
-PROGRAM_ONLY = frozenset({"arbiter"})
-
 BUILTIN_SUBAGENTS: dict[str, SubagentDefinition] = {
     "research": SubagentDefinition(
         name="research",
@@ -167,24 +163,6 @@ BUILTIN_SUBAGENTS: dict[str, SubagentDefinition] = {
         roles=frozenset({"analyst"}),
         sections={
             "workspace_paths": True,
-            "tool_guide": False,
-            "data_processing": False,
-            "visualizations": False,
-        },
-    ),
-    "arbiter": SubagentDefinition(
-        name="arbiter",
-        description=(
-            "Rules on what a writer and a checker, or two sources, could not "
-            "settle between them. Sent by workflows only, on a stronger model."
-        ),
-        role_prompt_template="roles/arbiter.md.j2",
-        # Closed book: what it rules on is in the task.
-        tools=[],
-        connectors=False,
-        brokerages="off",
-        sections={
-            "workspace_paths": False,
             "tool_guide": False,
             "data_processing": False,
             "visualizations": False,

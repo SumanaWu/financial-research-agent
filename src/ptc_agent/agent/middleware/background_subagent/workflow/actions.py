@@ -193,7 +193,7 @@ async def capabilities(run: "WorkflowDriver", frame: "RunFrame", opts: dict[str,
 
 #: Subagents whose evidence is a research folder's own briefs, and the one
 #: only the program sends.
-PIPELINE_ROLES = frozenset({"arbiter", "sec-analyst", "valuation-analyst", "research-editor"})
+PIPELINE_ROLES = frozenset({"sec-analyst", "valuation-analyst", "research-editor"})
 
 
 async def check_plan(run: "WorkflowDriver", frame: "RunFrame", opts: dict[str, Any]) -> dict[str, Any]:

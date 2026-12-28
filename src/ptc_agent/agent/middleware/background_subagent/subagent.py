@@ -59,7 +59,6 @@ from ptc_agent.agent.middleware.runtime_context.turn import (
     TURN_TIME_LIMIT_KEY,
 )
 from ptc_agent.agent.state import DeltaAgentState
-from ptc_agent.agent.subagents.builtins import PROGRAM_ONLY
 from src.llms.claude_code import ClaudeCodeTarget
 from src.llms.llm import narrow_prompt_cache_key
 from src.observability.langsmith_tracer import with_run_tracer
@@ -1175,7 +1174,7 @@ class SubAgentMiddleware(AgentMiddleware):
             claude_code=claude_code,
         )
         task_tool = _create_task_tool(
-            subagent_graphs={k: v for k, v in self.subagent_graphs.items() if k not in PROGRAM_ONLY},
+            subagent_graphs=self.subagent_graphs,
             task_description=task_description,
             registry=registry,
             checkpointer=checkpointer,

@@ -62,9 +62,8 @@ const ask = async (label, more) => {
   const opts = { ...gate.roleOf('general-purpose', { label, phase: 'Plan' }), schema: PLAN_SCHEMA }
   let prompt = base
   let refused = []
-  for (let round = 0; round < 3; round++) {
-    // Two plans the program could not run: a stronger model writes the third.
-    const reply = await gate.attempt(prompt, round < 2 ? opts : { ...opts, agentType: 'arbiter', fallback: [] })
+  for (let round = 0; round < 2; round++) {
+    const reply = await gate.attempt(prompt, opts)
     if (!reply.ok && refused.length) return { problems: refused }
     if (!reply.ok) return { problems: [`规划没有结果（${reply.reason}）`] }
     const draft = reply.value
@@ -135,29 +134,6 @@ ${wrong || '- 用户补充了新的要求'}
   stalled = found() === had
 }
 await listen()
-
-// Sources that still disagree after someone was sent to the original: one
-// ruling by a third on a stronger model. What it cannot decide stays open, and
-// the program prints both versions.
-const contested = state.conflicts.filter((c) => /\bb\d+\b/.test(c)).slice(0, 6)
-if (contested.length) {
-  const about = await act('board_read', { ids: [...new Set(contested.flatMap((c) => c.match(/\bb\d+\b/g)))], limit: 40000 })
-  const ruled = about.text ? await gate.attempt(`${about.text}\n\n## 查证后仍不一致\n${contested.map((c, i) => `${i}. ${c}`).join('\n')}\n\n${gate.taskNote({
-    goal: '逐条裁定应采用哪一条，或者说明现有材料无法裁定',
-    deliverable: '{"rulings": [{"conflict": <index>, "keep": "b编号 或 null", "reject": "b编号 或 null", "why"}]}',
-    acceptance: '看来源的性质、口径和期间；口径或期间不同而并不矛盾的，keep 和 reject 都写 null 并在 why 说明；why 不超过两句',
-  })}\nReturn JSON only.`, { agentType: 'arbiter', label: 'Arbitrate sources', phase: 'Arbitrate', timeout: 240, schema: { type: 'object', properties: { rulings: gate.list(6, ['conflict', 'why']) }, required: ['rulings'] } }) : { ok: false }
-  const rulings = ruled.ok ? ruled.value.rulings.filter((r) => contested[Number(r.conflict)] && String(r.why || '').trim()) : []
-  const settled = rulings.filter((r) => about.ids.includes(r.keep) && about.ids.includes(r.reject) && r.keep !== r.reject)
-  if (rulings.length) {
-    await act('board_post', { step: steps[steps.length - 1].id, author: 'arbiter', findings: rulings.map((r) => ({
-      text: settled.includes(r) ? `裁定：采用 ${r.keep}，不采用 ${r.reject}。${r.why}` : `关于来源不一致：${r.why}`,
-      sources: settled.includes(r) ? [r.keep] : contested[Number(r.conflict)].match(/\bb\d+\b/g), ...(settled.includes(r) ? { rejects: [r.reject] } : {}),
-    })) })
-    log(`仲裁：${contested.length} 处来源不一致，裁定 ${settled.length} 处`)
-  }
-  state.conflicts = state.conflicts.filter((c) => !rulings.some((r) => contested[Number(r.conflict)] === c))
-}
 
 // The answer: written from the board only, checked by the program, then by a
 // verifier that did not write it. A plan cannot skip this step or replace it.

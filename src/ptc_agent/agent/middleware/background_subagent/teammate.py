@@ -68,7 +68,7 @@ MAX_MATES = 8
 POLL_S = 1.5
 MAX_ANSWER = 12_000
 #: Not to be asked: the checker, and roles that only read a research folder.
-NOT_ASKED = frozenset({"arbiter", "verifier", "sec-analyst", "valuation-analyst", "research-editor"})
+NOT_ASKED = frozenset({"verifier", "sec-analyst", "valuation-analyst", "research-editor"})
 #: A subagent with one of these does open work and gets the team tools.
 OPEN_WORK_TOOLS = frozenset({"ExecuteCode", "WebSearch", "WebFetch"})
 

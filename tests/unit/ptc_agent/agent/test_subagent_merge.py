@@ -452,7 +452,6 @@ def test_memory_is_on_for_the_builtins_that_take_open_ended_work():
         "verifier": False,
         "valuation-analyst": False,
         "research-editor": False,
-        "arbiter": False,
     }
 
 

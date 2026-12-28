@@ -137,7 +137,6 @@ from ptc_agent.agent.prompts import (
     workspace_path_vars,
 )
 from ptc_agent.agent.subagents.assembly import compile_subagents, task_middleware
-from ptc_agent.agent.subagents.builtins import PROGRAM_ONLY
 from ptc_agent.agent.tools import (
     create_execute_bash_tool,
     create_execute_code_tool,
@@ -852,7 +851,7 @@ class PTCAgent:
 
         background_middleware = BackgroundSubagentMiddleware(
             timeout=background_timeout,
-            subagent_types=frozenset(spec["name"] for spec in subagents) - PROGRAM_ONLY,
+            subagent_types=frozenset(spec["name"] for spec in subagents),
             enabled=not disable_subagents,
             registry=_bg_registry,
             checkpointer=checkpointer,

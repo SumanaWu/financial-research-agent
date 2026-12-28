@@ -122,25 +122,3 @@ def test_the_library_is_read_again_when_a_file_changes(tmp_path) -> None:
     assert library_source(tmp_path) == "1"
     (folder / "b.js").write_text("2")
     assert library_source(tmp_path) == "1\n;\n2"
-
-
-SECOND_REFUSAL = [
-    gives({"results": [{"claim": 0, "ok": True}, {"claim": 1, "ok": False, "problem": "没有依据"}]}),
-    gives({"fixes": [{"index": 1, "text": "two, narrower", "sources": ["b"]}]}),
-    gives({"results": [{"claim": 0, "ok": False, "problem": "仍然没有依据"}]}),
-]
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(("ruling", "kept"), [
-    (gives({"rulings": [{"claim": 0, "stands": True, "why": "b 写明了"}]}), ["one", "two, narrower"]),
-    (gives({"rulings": [{"claim": 0, "stands": False, "why": "没有写"}]}), ["one"]),
-    (fails("refused", "opts.agentType 'arbiter' is unknown"), ["one"]),  # switched off: as before
-])
-async def test_a_sentence_refused_twice_gets_one_ruling_by_a_third(ruling, kept) -> None:
-    host = Host([*SECOND_REFUSAL, ruling])
-    out = await _run(GATE, host)
-    assert [c["text"] for c in out["items"]] == kept
-    assert host.opts[-1]["agentType"] == "arbiter" and "fallback" not in host.opts[-1]
-    assert "two, narrower" in host.prompts[-1] and "仍然没有依据" in host.prompts[-1] and '"one"' not in host.prompts[-1]
-    assert out["q"]["arbitrated"] == {"asked": 1, "upheld": len(kept) - 1}
