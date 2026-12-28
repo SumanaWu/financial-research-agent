@@ -53,7 +53,7 @@ flowchart TB
 | Computer / Sandbox | 实际运行代码、存放文件的环境 |
 | Artifact | 交付给用户看的文件 |
 
-**PTC（Programmatic Tool Calling）** 是平台的基本思路：MCP 工具的 Schema 被生成为 Python 模块，Agent 写一段代码在沙箱里完成取数、循环和计算，模型只读结果摘要。有外部副作用的工具（如下单）不走这条路，由服务端逐次授权。
+**PTC（Programmatic Tool Calling）** 是平台的基本思路：MCP 工具的 Schema 被生成为 Python 模块，Agent 写一段代码在沙箱里完成取数、循环和计算，模型只读结果摘要。工具优先支持一次传多家公司，一段代码就能取齐。SEC、FRED、Alpaca 的数据由服务端代取（`services/open_data/`），key 和 SEC 身份不进沙箱。有外部副作用的工具（如下单）不走这条路，由服务端逐次授权。
 
 ## 2. 多 Agent：一个底座，三种用法
 
@@ -72,6 +72,23 @@ flowchart TB
 
 **派活契约**：每次派活都带任务单（目标、输入、范围、交付、验收）。带 Schema 的回答不合格时，附上原因再问一次。
 
+**成员之间怎么交流**
+
+| 收件人 | 怎么送达 |
+| --- | --- |
+| 正在运行的队友 | 放进它的信箱，它下一次思考前读到，用协作板回答 |
+| 已完成的队友 | 带着自己的上下文续答一轮，不换新人 |
+| 一个角色 | 新派一位帮手 |
+| 主 Agent | 正在运行就送信箱；这一轮已结束就转成给用户的问题 |
+| 用户 | 对话里出现问题卡，必须带默认假设；不回答就按假设继续，并写进结果 |
+
+- 提问人可以不等（`wait=false`），答复自动送到；收工前还有没回来的答复时，程序先等一会儿。
+- 协作板上的条目被否定或出现争议时，程序通知引用过它的成员；已收工的，结果上标“引用的数字已更正”。
+- 两人互相等待会被直接打回，相同的问题并成一个，没读到的消息退回提问人。核验员和封存研究里的角色不收信。
+- 问答和通知显示在任务面板的时间线里。
+
+**缺口和分歧由程序推进**：步骤报告“没有它就达不到目标”的缺口时，程序当场派一位去补，只补一轮；两个来源对不上且还没查过原始申报时，去查申报。买卖这类没有标准答案的问题用**有界讨论**：双方闭卷各写最强理由，回应一轮，由没参与的一方裁定，不投票。改过一次仍被退回的句子、查过仍有争议的数字和两次不合格的计划，交给 `arbiter`（更强的 `deepseek-v4-pro`），只有程序能派它。
+
 **角色**
 
 | 角色 | 做什么 |
@@ -83,6 +100,7 @@ flowchart TB
 | `equity-analyst` | 投资备忘录、开放任务里的综合分析 |
 | `verifier` | 逐句判断引用是否支撑，只读，不改写 |
 | `research-editor` | 通读全文，删重复和矛盾，写摘要，不加新事实 |
+| `arbiter` | 裁定疑难：闭卷，只在程序判断需要时出场 |
 | `research`、`data-prep`、`report-builder`、`general-purpose` | 联网查资料、取数清洗、做成品、通用任务 |
 
 **防止失控的上限**
@@ -91,6 +109,8 @@ flowchart TB
 | --- | --- |
 | 主 Agent 每次请求派活 | 16 次（流程内部的另算） |
 | 一次工作流 | 64 次派活，最多 8 个同时跑 |
+| 一个子 Agent | 小 10 分钟 20 次调用、标准 30 分钟 60 次、大 60 分钟 120 次；七成时提醒收尾 |
+| 补缺口 | 每步 2 个，每次运行 6 个，只补一轮，任务为小档 |
 | 流程嵌套 | 1 层 |
 | 队友求助 | 1 层，每人 3 次，每次运行 12 次 |
 | 声明式流程步骤 | 24 步；动态团队 12 步、最多重排 2 次 |
@@ -153,6 +173,17 @@ sequenceDiagram
 - **批量研究**：对比表由程序从各家封存文件生成，总结里的数字要过程序核对；不同币种不相加、不排名；已有定论的复核不到 10 条就不给比例。
 - **新财报提醒**：交易日纽约时间 18:00 后检查，只提醒、不自动开跑，因为截止日和复核对象需要用户确认。
 
+### 投资讨论和模拟账户
+
+`investment-review` 回答“这只股票要不要买、加、减、卖”：程序一次取齐行情、财报、申报、风险和历史基准 → 两位分析员并行查业务估值和消息催化 → 双方讨论一轮 → 没参与的一方裁定 → 结论逐句核对。“不买”和“不动”是正常结论，并且总要和直接持有 SPY 比较。
+
+模拟账户（`services/sim_account/`）是它的一个应用，用真实行情，不连接券商：
+
+- **流水是唯一依据**：`sim_ledger` 只追加，现金、持仓和净值都由它重算。
+- **成交**：只认下单之后、常规交易时段内的真实成交价；休市的单排到下个开盘，当天没成交就过期。分红、拆股按除权日入账，卖出收规费。
+- **下单走券商订单的同一套账本和审批**。限额（单只、行业、现金、每日笔数、回撤）由程序在锁内检查，只有用户能在页面上改。
+- **自动运行先由程序看有没有新情况**，没有就不调用模型。每天费用上限只管这些运行，不影响用户自己的提问和研究。
+
 ## 5. 可靠性和数据归属
 
 | 情况 | 处理 |
@@ -162,6 +193,8 @@ sequenceDiagram
 | 研究中断 | 初稿和定稿随写随存，“从失败处继续”只做剩下的；重启后自动续跑，最多 3 次 |
 | 其他流程中断 | 输入没变的步骤直接用原结果 |
 | 电脑睡眠 | 比较墙上时间和单调时钟，差超过 10 秒算睡眠；醒来后重发断掉的派活，超时扣掉睡眠时间 |
+| 模型服务中断 | 重试 → 换同一个 key 下的另一个模型 → 暂停等待并定时探测，恢复后从断点继续；界面显示已等多久 |
+| 数据源连续失败 | 该来源休息一会儿，自动换下一个；结果写明来源和时间；设置页显示每个来源的状态 |
 | 研究失败 | 由程序报告，主 Agent 不得自己拼一份结果 |
 
 **哪里是事实的依据**
@@ -214,6 +247,7 @@ sequenceDiagram
 | 工作流引擎和账本 | `…/background_subagent/workflow/driver.py`、`engine.py` |
 | 工作流登记、声明式检查、试跑、保存 | 同目录 `registry.py`、`declarative.py`、`dry_run.py`、`save.py` |
 | 流程能调用的研究动作 | 同目录 `research_host.py` |
+| 有界讨论 | `workflows/_lib/discuss.js` |
 | 协作板、队友求助、任务单 | `…/background_subagent/board.py`、`teammate.py`、`task_envelope.py` |
 | 闭卷、服务端启动研究 | `src/ptc_agent/agent/middleware/closed_book.py`、`research_launch.py` |
 | 主 Agent 组装 | `src/ptc_agent/agent/agent.py`、`src/server/handlers/chat/ptc_run.py` |
@@ -223,5 +257,8 @@ sequenceDiagram
 | 重启续跑、新财报提醒 | `src/server/services/report_back/restart.py`、`src/server/services/filing_watch.py` |
 | 批量研究 | `src/tools/secretary/research_batch.py` |
 | 运行生命周期、断线恢复 | `src/server/services/runs/`、`src/server/database/runs/` |
+| 公开数据（SEC、FRED、Alpaca）和程序算的检查 | `src/server/services/open_data/`；沙箱侧 `plugins/finworkbench_market_data/` |
+| 投资讨论、模拟账户 | `workflows/investment-review/`、`src/server/services/sim_account/`、`src/tools/sim_account/`、`web/src/pages/SimAccount/` |
+| 用量和数据源状态 | `src/server/app/account.py`、`web/src/pages/Settings/panels/AccountActivity.tsx` |
 | 研究表单和结果卡 | `web/src/pages/ChatAgent/components/CompanyResearchForm.tsx`、`CompanyResearchResult.tsx` |
 | 工作流界面 | 同目录 `WorkflowLauncher.tsx`、`WorkflowRunDetail.tsx` |

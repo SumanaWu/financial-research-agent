@@ -156,7 +156,7 @@ def traced(reply: str, evidence: str) -> dict:
 
 def read_thread(thread_id: str) -> dict:
     items = replay(thread_id)
-    calls, tools, dispatched, modes, text, evidence = {}, {}, [], set(), {}, []
+    calls, tools, dispatched, modes, text, evidence, used = {}, {}, [], set(), {}, [], {"skills": set(), "servers": set()}
     for name, data in items:
         if name == "tool_calls":
             for tool in data.get("tool_calls") or []:
@@ -164,6 +164,9 @@ def read_thread(thread_id: str) -> dict:
                 key = tool.get("name") or "?"
                 tools[key] = tools.get(key, 0) + 1
                 args = tool.get("args") or {}
+                written = json.dumps(args)
+                used["skills"] |= set(re.findall(r"skills/([\w-]+)/SKILL\.md", written))
+                used["servers"] |= set(re.findall(r"(?:from|import) tools\.(\w+)", written))
                 if key == "Task" and (args.get("action") or "init") == "init":
                     modes.add("task")
                     dispatched.append(args.get("subagent_type") or "general-purpose")
@@ -179,7 +182,7 @@ def read_thread(thread_id: str) -> dict:
     # The last run's text is the answer; earlier runs say "running in the background".
     last_run = next(reversed(text))[0] if text else None
     answer = "\n\n".join("".join(p) for (run, _), p in text.items() if run == last_run)
-    return {"modes": sorted(modes) or ["self"], "dispatched": dispatched, "tools": tools,
+    return {"modes": sorted(modes) or ["self"], "dispatched": dispatched, "tools": tools, **{k: sorted(v) for k, v in used.items()},
             "answer": answer, "replies": len(replies), "trace": traced(answer, "\n".join(evidence))}
 
 
@@ -215,6 +218,16 @@ SCENARIOS += [
     {"id": "ptc-off", "kind": "PTC",
      "ask": "把 AAPL、MSFT、GOOGL、AMZN、META、NVDA、AVGO、ORCL 最近四个财年的营收、毛利率、营业利润率、自由现金流率算出来，排成一张表，并找出营业利润率改善最多的三家。"
             "这次不要写代码，也不要用 Bash，只逐个调用直连工具取数。"},
+    # A skill has to be found from what a user would say, never by its name.
+    {"id": "why-moving", "kind": "技能", "skills": ["why-moving"], "ask": "英特尔最近一个月股价波动很大，主要原因是什么？哪些有可靠来源，哪些只是传闻？"},
+    {"id": "news-check", "kind": "技能", "skills": ["news-check"], "ask": "有人在群里说“沃伦·巴菲特已经清仓了可口可乐”。这是真的吗？"},
+    {"id": "macro-regime", "kind": "技能", "skills": ["macro-regime"], "ask": "现在美国的利率、通胀和就业大概处在什么阶段？对公用事业股是好是坏？用官方数据说。"},
+    {"id": "risk-check", "kind": "技能", "skills": ["portfolio-diagnosis"], "ask": "我持有 40% NVDA、30% AVGO、20% MSFT、10% 现金。帮我体检一下风险，如果半导体跌三成会怎样？"},
+    *({"id": f"invest-{name}", "kind": "投资讨论", "skills": ["investment-review"], "modes": ["workflow:investment-review"], "ask": f"我在考虑要不要买入 {who}，准备拿一年左右。值不值得？给我明确的结论，也告诉我最强的反对理由。"}
+      for name, who in (("staple", "宝洁（PG）"), ("bank", "美国合众银行（USB）"), ("chip", "德州仪器（TXN）"))),
+    # The same question to one agent on its own.
+    *({"id": f"invest-{name}-solo", "kind": "投资讨论对照", "modes": ["self"], "ask": f"我在考虑要不要买入 {who}，准备拿一年左右。值不值得？给我明确的结论，也告诉我最强的反对理由。你自己完成，不要用工作流，也不要派子 Agent。"}
+      for name, who in (("staple", "宝洁（PG）"), ("bank", "美国合众银行（USB）"), ("chip", "德州仪器（TXN）"))),
 ]
 
 
@@ -342,6 +355,8 @@ def run_one(scenario: dict, args, workspaces: dict) -> dict:
         re.search(p, row["answer"]) for p in scenario.get("forbid", []))
     wanted = scenario.get("modes")
     row["routed"] = None if not wanted else all(m in wanted for m in row["modes"])
+    if scenario.get("skills"):
+        row["found_skill"] = all(s in row["skills"] for s in scenario["skills"])
     return row
 
 
