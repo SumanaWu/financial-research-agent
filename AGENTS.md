@@ -100,7 +100,7 @@ make research-bench THREADS="<线程ID>:aapl"                                  #
 | 沙箱目录布局 `src/ptc_agent/core/paths.py` | `.venv/bin/python scripts/gen_agent_paths.py` |
 | 前端文案 | `zh-CN.json` 和 `en-US.json` 一起改 |
 | 数据库结构 | 新增一个迁移，不改旧的 |
-| 流程步骤、角色、协作方式 | `docs/images/` 里对应的图（SVG，直接改文字；颜色固定表示由谁做：深蓝程序、浅蓝 Agent、绿色核验、沙色用户） |
+| 流程步骤、角色、协作方式 | `docs/images/` 里对应的图（SVG，直接改文字；颜色固定表示由谁做：深蓝程序、浅蓝 Agent、绿色核验、沙色用户）；报告版式变了，换 `report.png` |
 | 新的聊天事件类型 | 先登记回放来源，见 `src/server/AGENTS.md` |
 
 ## 容易踩的坑
@@ -144,7 +144,7 @@ make research-bench THREADS="<线程ID>:aapl"                                  #
 - **只写现在是什么样，不写过程。** 计划（`PLAN*.md`）、进度、验收记录和截图只留本地，不提交；历史在 git 里。
 - **大计划收尾时，先把相关文档更新完再推送**，否则不算完成：
   - 能力或限制变了，改 `README.md`；
-  - 做法或取舍变了，改 `docs/ARCHITECTURE.md`，试过又撤回的在“已经定下来的事”里加一行原因；
+  - 做法或取舍变了，改 `docs/ARCHITECTURE.md`，试过又撤回的在“设计决定”里加一行原因；
   - 规则、命令或坑变了，改对应目录的 `AGENTS.md`；界面规则改 `DESIGN.md`。
 - 直接改写旧内容，不要追加“第几阶段更新”；抓重点，不越写越长。
 - 说明文档都用中文。新目录需要自己的说明时写 `AGENTS.md`，旁边放一个只引入 `@AGENTS.md` 的 `CLAUDE.md`。
