@@ -314,6 +314,30 @@ def test_unit_costs_under_a_per_pound_heading_are_written_in_full(tmp_path) -> N
     assert _wrong(refs, "单位成本 3.11 美元", ":r3c2") == ["3.11 美元"]
 
 
+def test_a_cost_named_by_every_column_is_written_as_a_size(tmp_path) -> None:
+    refs = _table(tmp_path, [["2025", "2024"], ["Interest Expense, Net", "Interest Expense, Net"], ["Total for the line item", "(264)", "(201)"], ["Hedged items", "(48)", "34"]], "(In millions)")
+    assert _wrong(refs, "净利息支出由 2.01 亿美元增至 2.64 亿美元", "") == []
+    assert _wrong(refs, "对冲项目带来 0.48 亿美元", "") == ["0.48 亿美元"]
+
+
+def test_money_put_into_receivables_is_a_minus_of_the_cash_flow_statement(tmp_path) -> None:
+    rows = [["Cash Flows from Operating Activities"], ["Receivables", "(7,000)", "(2,155)"], ["Inventories", "310", "(2,507)"]]
+    refs = _table(tmp_path, rows, "(In millions)")
+    assert _wrong(refs, "应收账款增加 70.00 亿美元", "") == []
+    assert _wrong(refs, "存货增加 3.10 亿美元，应收账款带来 70.00 亿美元", "") == ["70.00 亿美元"]
+    (tmp_path / "other").mkdir()
+    refs = _table(tmp_path / "other", rows[1:], "(In millions)")
+    assert _wrong(refs, "应收账款增加 70.00 亿美元", "") == ["70.00 亿美元"]  # a change column, not a cash flow
+
+
+def test_a_slide_s_unit_is_told_once() -> None:
+    from src.company_research.check import paragraph_numbers
+
+    read = paragraph_numbers("Reconciliation ($M) 2024 2025 Net interest income $ 5,578 Lease expense (1,708) Total 7,474")
+    assert {5_578e6, -1_708e6, 7_474e6} <= set(read) and 2024e6 not in read
+    assert 5_578e6 not in paragraph_numbers("Net interest income $ 5,578")
+
+
 def test_figures_of_a_total_row_without_a_name_are_put_right(tmp_path) -> None:
     from src.company_research.check import check_and_repair
 

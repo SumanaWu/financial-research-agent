@@ -124,6 +124,12 @@ def paragraph_numbers(text: str) -> list[float]:
             values.append(-value)
 
     values = []
+    # A slide says its unit once, "($M)", and sets its figures bare.
+    slide = {m[1].upper()[0] for m in _SLIDE_UNIT.finditer(text)}
+    if len(slide) == 1:
+        scale = {"M": 1e6, "B": 1e9}[slide.pop()]
+        values += [(-1 if m[1] else 1) * float(m[2].replace(",", "")) * scale for m in _SLIDE_FIGURE.finditer(text)
+                   if not re.fullmatch(r"(?:19|20)\d\d", m[2])]
     for match in _EN_NUMBER.finditer(text or ""):
         unit = (match.group("unit") or "").lower()
         if not unit:
@@ -143,6 +149,8 @@ def paragraph_numbers(text: str) -> list[float]:
     return values
 
 
+_SLIDE_UNIT = re.compile(r"\(\s*(?:US)?\$\s*(?:in\s+)?(MM?|B|millions?|billions?)\s*\)", re.I)
+_SLIDE_FIGURE = re.compile(r"(?<![\w.,/-])(\()?\$?\s?(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)(?![\w,%/-]|\.\d| (?:million|billion|bps|basis))")
 _DASH = re.compile(r"[$€]?\s*[—–-]\s*%?")
 _NUMERIC_CELL = re.compile(r"^[\(\-−—+$€£]*\s*[\d,]+(\.\d+)?\s*(?:[%\)]*|[x×])$")
 # "$3,448", "(6.1%)", "(6.1)%", "$(95)": some filings keep the sign in the cell.
@@ -248,8 +256,10 @@ def table_values(text: str, scale: float, shares: float) -> list[float]:
     in words: a row's name ("Notes and debentures, 2.2% to 7.1% due 2072"), or
     the highlights a release sets beside its figures."""
     rows = table_rows(text)
-    values = [v for row, unit, rates in zip(rows, row_scales(rows, scale, shares), unsigned_rates(rows))
-              for cell, rate in zip(row, rates) for v in with_magnitude(row, table_numbers(cell, unit) + rate)]
+    # "Interest Expense, Net" over every column names what a "Total" row holds.
+    head = next((row[0] for row in rows[:4] if len(set(row)) == 1 and _COST_ROW.search(row[0])), "") if any(len(row) > 1 for row in rows) else ""
+    values = [v for row, unit, rates in zip(rows, row_scales(rows, scale, shares), unsigned_rates(rows)) for cell, rate in zip(row, rates)
+              for v in with_magnitude([f"{head} {row[0]}", *row[1:]] if head and re.match(r"\W*total\b", row[0], re.I) else row, table_numbers(cell, unit) + rate)]
     if has_price_column(rows):
         values += [v for row in rows for cell in row if not cell.endswith(("%", "%)")) for v in table_numbers(cell, 1.0)]
     return values + price_cells(rows) + [v for row in rows for cell in row if not _NUMERIC_CELL.match(cell)
@@ -941,6 +951,14 @@ _LOSS = re.compile(r"亏|负|赤字|逆差|缺口|流出")
 _LOSS_BESIDE = re.compile(r"占用|损失|降幅|跌幅|净现金|扣除|减去|抵减|冲减")
 
 
+_ASSET_ROSE = re.compile(r"(?:应收|存货|库存|预付)[^，、,；;。]{0,16}(?:增加|净增|上升)(?:了|约)?\s*$")
+
+
+def _cash_flow_table(refs, ref: str) -> bool:
+    rows = refs.tables.get(re.sub(r":r\d+(?:c\d+)?$", "", ref)) or []
+    return any(re.search(r"\boperating activities\b", str(cell), re.I) for row in rows for cell in row[:1])
+
+
 def _match_number(refs, known, number, values, worked):
     """A duration fact and a single-quarter fact can share an accession/tag/end ID."""
     context = number["context"]
@@ -949,6 +967,9 @@ def _match_number(refs, known, number, values, worked):
     if not direct and (_LOSS.search(context[-40:] + after) or _LOSS_BESIDE.search(re.split(r"[，、,]", context)[-1][-14:] + after)):
         # A loss or an outflow is written as a size, and filed as a minus.
         direct = matches({**number, "value": abs(number["value"])}, [abs(v) for v in values + worked])
+    if not direct and _ASSET_ROSE.search(context) and any(_cash_flow_table(refs, s) for s in known):
+        # Cash put into receivables or stock is a minus of the cash flow statement.
+        direct = matches({**number, "value": -number["value"]}, values)
     if number["kind"] != "amount":
         return direct, None
     summed = bool(re.search(r"按季相加|单季相加|逐季求和|各季合计|季度加总", context))
