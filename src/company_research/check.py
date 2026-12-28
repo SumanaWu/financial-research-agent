@@ -35,6 +35,8 @@ MAX_SHOWN = 6  # amounts of one sentence paired with each other
 _CURRENCY = "(?:" + "|".join(sorted(map(re.escape, set(CURRENCY_NAMES.values()) | {"元"}), key=len, reverse=True)) + ")"
 _CN_NUMBER = re.compile(
     r"(?P<sign>(?<![\d%％亿万元倍])[-−负])?\s*(?P<num>\d[\d,，]*(?:\.\d+)?)\s*(?P<unit>(?P<scale>万亿|亿)" + _CURRENCY + r"?|(?P<scale2>十亿|百万|千|万)?" + _CURRENCY
+    # Without a currency a million may count people or tons: read only where no noun follows.
+    + r"|(?P<scale3>十亿|百万)(?=\s*(?:[，。、；：,;（(）)和与及升降增减至]|$))"
     + r"|%|％|个百分点|倍|x|X)"
 )
 # English amounts inside evidence paragraphs: "$94.9 billion", "12%".
@@ -46,6 +48,8 @@ _EN_NUMBER = re.compile(
 _EN_WORD_RATIO = re.compile(r"\b(one|two|three|four|five|six|seven|eight|nine|ten)[ -](?:percent(?:age)?)\b", re.IGNORECASE)
 _EN_WORDS = {w: i for i, w in enumerate("one two three four five six seven eight nine ten".split(), 1)}
 _EN_FALL = re.compile(r"decreas|declin|down\b|fell\b|lower|reduc|drop", re.IGNORECASE)
+# "a decrease in accounts payable and other liabilities of $691 million"
+_EN_FALL_OF = re.compile(r"\b(?:decrease|decline|reduction)s? in [^.;,$]{1,90} of\s*$", re.IGNORECASE)
 _CN_SCALE = {"万亿": 1e12, "十亿": 1e9, "亿": 1e8, "百万": 1e6, "万": 1e4, "千": 1e3, None: 1.0}
 _EN_SCALE = {"trillion": 1e12, "billion": 1e9, "million": 1e6}
 
@@ -84,7 +88,7 @@ def text_numbers(text: str) -> list[dict]:
         elif unit in ("倍", "x", "X"):
             kind, scale = "multiple", 1.0
         else:
-            kind, scale = "amount", _CN_SCALE[match.group("scale") or match.group("scale2")]
+            kind, scale = "amount", _CN_SCALE[match.group("scale") or match.group("scale2") or match.group("scale3")]
         found.append(
             {
                 "text": match.group(0).strip(),
@@ -95,6 +99,7 @@ def text_numbers(text: str) -> list[dict]:
                 # Half a unit of the last digit written, in the value's scale.
                 "precision": 0.5 * 10 ** (-decimals) * scale * (1 + 1e-6),
                 "points": unit == "个百分点",
+                "at": match.span(),
             }
         )
     return found
@@ -110,8 +115,8 @@ def paragraph_numbers(text: str) -> list[float]:
 
     def add(value: float, start: int, end: int) -> None:
         values.append(value)
-        around = re.split(r"[.;]\s", text[max(0, start - 60): start])[-1] + " " + re.split(r"[.;,]", text[end: end + 16])[0]
-        if value and _EN_FALL.search(around):
+        around = re.split(r"[.;]\s", text[max(0, start - 40): start])[-1] + " " + re.split(r"[.;,]", text[end: end + 16])[0]
+        if value and (_EN_FALL.search(around) or _EN_FALL_OF.search(text[max(0, start - 120): start])):
             values.append(-value)
 
     values = []
@@ -923,14 +928,17 @@ def year_on_year_sums(refs, known: list[str]) -> list[float]:
     return out
 
 
-_LOSS = re.compile(r"亏|负|赤字|逆差|缺口|流出|占用|损失|降幅|跌幅|净现金|(?:扣除|减去|抵减|冲减).{0,12}$")
+_LOSS = re.compile(r"亏|负|赤字|逆差|缺口|流出")
+# These turn the sign only of the figure they stand beside.
+_LOSS_BESIDE = re.compile(r"占用|损失|降幅|跌幅|净现金|扣除|减去|抵减|冲减")
 
 
 def _match_number(refs, known, number, values, worked):
     """A duration fact and a single-quarter fact can share an accession/tag/end ID."""
     context = number["context"]
     direct = matches(number, values) or matches(number, worked, REL_TOLERANCE)
-    if not direct and _LOSS.search(context[-40:] + (number.get("after") or "")):
+    after = number.get("after") or ""
+    if not direct and (_LOSS.search(context[-40:] + after) or _LOSS_BESIDE.search(re.split(r"[，、,]", context)[-1][-14:] + after)):
         # A loss or an outflow is written as a size, and filed as a minus.
         direct = matches({**number, "value": abs(number["value"])}, [abs(v) for v in values + worked])
     if number["kind"] != "amount":
@@ -989,6 +997,8 @@ def _follows(number: dict, matched: list[dict]) -> bool:
         amounts = [abs(m["value"]) for m in matched if m["kind"] == "amount" and m["value"]][:MAX_SHOWN]
         slack = max(number["precision"], REL_TOLERANCE * target)
         made = [x for a, b in permutations(amounts, 2) for x in (a / b, abs(a / b - 1))]
+        if number["value"] < 0:  # told as a fall: a rise of that size is not one
+            made = [-x for a, b in permutations(amounts, 2) if (x := a / b - 1) < 0]
         if re.search(r"占|比重|份额", number["context"]):
             made += [a / (a + b) for a, b in permutations(amounts, 2)]
         if SUM_WORDS.search(number["context"]):
@@ -1008,6 +1018,25 @@ def _follows(number: dict, matched: list[dict]) -> bool:
         return False
     near = [abs(m["value"]) for m in same if 0.8 * target <= abs(m["value"]) <= 1.25 * target]
     return bool(near) and all(v >= target if above else v <= target for v in near)
+
+
+_WENT = re.compile(
+    r"^[^，。；、,;]{0,12}?(?:(?P<up>增至|增加[至到]|增长[至到]|升[至到]|上升[至到]|提高[至到]|提升[至到]|扩大[至到]|涨[至到])"
+    r"|(?P<down>降[至到]|下降[至到]|减[至到]|减少[至到]|下滑[至到]|回落[至到]|收窄[至到]|跌[至到]|缩减[至到]))(?:约|了)?\s*$")
+
+
+def wrong_way(text: str) -> list[tuple[dict, dict]]:
+    """Pairs of figures a sentence sets against its own word: "从 100 亿降至
+    106 亿". Both figures match their sources, so nothing else would tell."""
+    found = []
+    numbers = text_numbers(text)
+    for a, b in zip(numbers, numbers[1:]):
+        between = re.sub(r"[（(][^（）()]*[）)]", "", text[a["at"][1]: b["at"][0]])
+        went = _WENT.match(between) if a["kind"] == b["kind"] and min(a["value"], b["value"]) > 0 else None
+        if went and re.search(r"[从由自][^，。；,;]{0,24}$", text[: a["at"][0]]) and (
+                a["value"] - b["value"] if went["up"] else b["value"] - a["value"]) > 0:
+            found.append((a, b))
+    return found
 
 
 def match_text(refs, known, text) -> list[tuple[dict, bool, dict | None]]:
@@ -1427,6 +1456,8 @@ def _check_text(refs: References, index, text, sources):
     known = [s for s in sources if refs.exists(s)]
     values = refs.cited_values(known)
     numeric = any(refs.values.get(s) for s in known)
+    issues += [{"claim": index, "problem": f"方向写反：从「{a['text']}」到「{b['text']}」与句中的升降相反", "fix": "核对两个数字的先后和升降，改正其一"}
+               for a, b in wrong_way(str(text))]
     checked = match_text(refs, known, text)
     whole = "若是表里的变动率，引它所在的单元格；若是由表里的两个数算出来的，改引那两个单元格。" if any(s in refs.tables for s in known) else ""
     where = _only_place(refs, sources, [number for number, matched, _ in checked if not matched])

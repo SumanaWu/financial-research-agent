@@ -328,3 +328,21 @@ def test_a_row_of_net_income_and_eps_holds_amounts_and_prices(tmp_path) -> None:
     assert _wrong(refs, "调整后净利润 103.98 亿美元、每股 2.90 美元", ":r2c2", ":r2c3") == []
     assert _wrong(refs, "每股收益 2.90 美元", ":r3c2") == []
     assert _wrong(refs, "调整后净利润 103.98 亿美元、每股 2.80 美元", ":r2c2", ":r2c3") == ["2.80 美元"]
+
+
+def test_a_sentence_that_goes_against_its_own_figures_is_stopped() -> None:
+    from src.company_research.check import wrong_way
+
+    assert wrong_way("收入从 100.12 亿美元降至 106.45 亿美元") and wrong_way("利润率由 FY2024 的 5.9%（调整后）升至约 5.7%")
+    for right in ("收入从 100.12 亿美元增至 106.45 亿美元", "亏损由 5.00 亿收窄至 3.00 亿", "从 -3.00 亿升至 2.00 亿",
+                  "收入 100 亿，毛利率降至 40%，成本 120 亿", "收入为 90 亿，降至行业均值 100 亿以下"):
+        assert not wrong_way(right), right
+
+
+def test_signs_and_units_written_wrong_are_not_let_through(tmp_path) -> None:
+    refs = _table(tmp_path, [["2026", "2025"], ["Net income", "2,255", "1,483"], ["Accounts receivable", "(308)", "(153)"], ["Operating income", "546", "(120)"]])
+    assert _wrong(refs, "净利润 22.55 亿，较 14.83 亿增长 52%", ":r2c2", ":r2c3") == []
+    assert _wrong(refs, "净利润 22.55 亿，较 14.83 亿下降 52%", ":r2c2", ":r2c3") == ["52%"]
+    assert _wrong(refs, "净利润 22.55百万，上年 14.83 亿", ":r2c2", ":r2c3") == ["22.55百万"]
+    # "占用" turns the figure beside it, and no other of the sentence.
+    assert _wrong(refs, "应收占用 3.08 亿，营业利润 1.20 亿", ":r3c2", ":r4c3") == ["1.20 亿"]
