@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 650" width="1080" height="650" role="img" aria-labelledby="t d" font-family="'Helvetica Neue',Arial,'PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif">
 <title id="t">公司研究流水线</title>
-<desc id="d">范围锁定后，程序取数计算；各段由闭卷的分析员并行写作；程序和核验员逐句核对；改一次仍不过就删除；最后封存并独立复查。</desc>
+<desc id="d">范围锁定后，程序取数计算；各段由闭卷的分析员并行写作，分开写事实句和分析句；程序和核验员逐句核对；改一次仍不过就删除；最后由程序画图排版、封存并独立复查。</desc>
 <defs><marker id="a" viewBox="0 0 10 10" refX="8.6" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 .8 9 5 0 9.2z" fill="#7C8B9A"/></marker><marker id="b" viewBox="0 0 10 10" refX="8.6" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 .8 9 5 0 9.2z" fill="#7C8B9A"/></marker></defs>
 <rect x=".7" y=".7" width="1078.6" height="648.6" rx="14" fill="#fff" stroke="#D5DCE4" stroke-width="1.4"/>
 <rect x="24" y="40" width="1032" height="164" rx="12" fill="#DDE7F4" fill-opacity=".42"/>
@@ -34,12 +34,13 @@
 <circle cx="748" cy="82" r="12" fill="#1E2A38"/>
 <text x="748" y="87" font-size="14" font-weight="600" fill="#fff" text-anchor="middle">4</text>
 <rect x="850" y="80" width="190" height="104" rx="8" fill="#fff" stroke="#2A5290" stroke-width="1.5"/>
-<text x="862" y="117.9" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">封存与复查</text>
-<text x="862" y="138.4" font-size="13" fill="#5A6878" text-anchor="start">写指纹；服务端再查</text>
-<text x="862" y="157.9" font-size="13" fill="#5A6878" text-anchor="start">范围、引用和 Excel</text>
+<text x="862" y="108.15" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">排版、封存、复查</text>
+<text x="862" y="128.65" font-size="13" fill="#5A6878" text-anchor="start">按数据画图、排报告；</text>
+<text x="862" y="148.15" font-size="13" fill="#5A6878" text-anchor="start">写指纹；服务端再查</text>
+<text x="862" y="167.65" font-size="13" fill="#5A6878" text-anchor="start">范围、引用和 Excel</text>
 <circle cx="1036" cy="82" r="12" fill="#1E2A38"/>
 <text x="1036" y="87" font-size="14" font-weight="600" fill="#fff" text-anchor="middle">7</text>
-<text x="236" y="246" font-size="13" fill="#5A6878" text-anchor="start">各段并行、闭卷：证据全在提示里，没有工具</text>
+<text x="236" y="246" font-size="13" fill="#5A6878" text-anchor="start">并行、闭卷，分开写事实句和分析句</text>
 <circle cx="218" cy="241" r="12" fill="#1E2A38"/>
 <text x="218" y="246" font-size="14" font-weight="600" fill="#fff" text-anchor="middle">3</text>
 <rect x="236" y="258" width="96" height="46" rx="8" fill="#fff" stroke="#56ACDD" stroke-width="1.5"/>
@@ -62,14 +63,14 @@
 <text x="766" y="269" font-size="14" font-weight="600" fill="#fff" text-anchor="middle">6</text>
 <rect x="850" y="262" width="190" height="96" rx="8" fill="#fff" stroke="#56ACDD" stroke-width="1.5"/>
 <text x="862" y="295.9" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">主编统稿</text>
-<text x="862" y="316.4" font-size="13" fill="#5A6878" text-anchor="start">只读已通过的句子，</text>
-<text x="862" y="335.9" font-size="13" fill="#5A6878" text-anchor="start">删重复、写摘要</text>
+<text x="862" y="316.4" font-size="13" fill="#5A6878" text-anchor="start">删重复、写摘要，</text>
+<text x="862" y="335.9" font-size="13" fill="#5A6878" text-anchor="start">标出哪句是结论</text>
 <circle cx="1036" cy="264" r="12" fill="#1E2A38"/>
 <text x="1036" y="269" font-size="14" font-weight="600" fill="#fff" text-anchor="middle">6</text>
 <rect x="566" y="432" width="186" height="100" rx="8" fill="#fff" stroke="#1E8A6E" stroke-width="1.5"/>
 <text x="578" y="467.9" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">逐句核验</text>
-<text x="578" y="488.4" font-size="13" fill="#5A6878" text-anchor="start">每句给结论：引用</text>
-<text x="578" y="507.9" font-size="13" fill="#5A6878" text-anchor="start">能否支撑这句话</text>
+<text x="578" y="488.4" font-size="13" fill="#5A6878" text-anchor="start">事实句：来源是否支撑</text>
+<text x="578" y="507.9" font-size="13" fill="#5A6878" text-anchor="start">分析句：推理是否成立</text>
 <circle cx="748" cy="434" r="12" fill="#1E2A38"/>
 <text x="748" y="439" font-size="14" font-weight="600" fill="#fff" text-anchor="middle">5</text>
 <rect x="236" y="432" width="232" height="100" rx="8" fill="#fff" stroke="#1E8A6E" stroke-width="1.5" stroke-dasharray="5 4"/>
