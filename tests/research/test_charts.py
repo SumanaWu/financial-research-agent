@@ -4,7 +4,7 @@ import re
 from datetime import date
 
 from src.company_research import charts
-from src.company_research.report import claim_text, peer_figures, render_claims, short_name, trend_figures
+from src.company_research.report import claim_text, kpis, peer_figures, render_claims, short_name, trend_figures
 from src.company_research.valuation import month_ends
 
 
@@ -67,3 +67,9 @@ def test_a_topic_phrase_leads_and_a_figure_does_not() -> None:
 
 def test_a_filer_name_keeps_its_initials() -> None:
     assert [short_name(n) for n in ("AMERICAN TOWER CORP /MA/", "SBA COMMUNICATIONS CORP", "Apple Inc.", "AT&T INC.", "3M CO")] == ["American Tower", "SBA Communications", "Apple", "AT&T", "3M"]
+
+
+def test_a_bank_is_not_introduced_by_its_cash_flow() -> None:
+    rows = [{"period": f"{y}-12-31", "revenue": 1e10, "roe": 0.1, "free_cashflow": 3e9} for y in (2024, 2025)]
+    assert "ROE" in kpis(rows, None, "bank") and "自由现金流" not in kpis(rows, None, "bank")
+    assert "自由现金流" in kpis(rows, None, "general")

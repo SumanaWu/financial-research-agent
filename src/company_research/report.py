@@ -655,7 +655,7 @@ def render_comparison(comparison):
     return out
 
 
-def kpis(rows, valuation):
+def kpis(rows, valuation, kind):
     """The six readings a reader looks for first, each beside the year before."""
     if not rows:
         return ""
@@ -670,8 +670,11 @@ def kpis(rows, valuation):
             (METRIC_NAMES[key], value_text(key, latest.get(key)), before.get(key) is not None and "上年 " + value_text(key, before[key]))
             for key in ("revenue_growth", "net_margin")
         ),
-        ("自由现金流", amount(latest.get("free_cashflow")), before.get("free_cashflow") is not None and "上年 " + money(before["free_cashflow"])),
     ]
+    if kind == "general":
+        cards.append(("自由现金流", amount(latest.get("free_cashflow")), before.get("free_cashflow") is not None and "上年 " + money(before["free_cashflow"])))
+    else:  # cash flow does not measure a bank or an insurer
+        cards.append(("ROE", value_text("roe", latest.get("roe")), before.get("roe") is not None and "上年 " + value_text("roe", before["roe"])))
     priced = (valuation or {}).get("rows", [])
     now = next((r for r in priced if r["id"] == "valuation:as_of"), None)
     if now:
@@ -896,6 +899,10 @@ def render(root, *, spec, company, rows, observations, sources_list, checks, ana
         valuation=valuation,
         paragraphs=paragraphs,
     )
+    from .core import industry_kind, is_financial, research_industry
+
+    snapshot = _load_json(root / "snapshot.json") if root is not None else None
+    kind = research_industry(root) if root is not None else industry_kind((snapshot or {}).get("sic"))
     quality = (_load_json(root / "quality.json") if root is not None else None) or {}
     state_name, tone = STATES.get(checks["state"], (checks["state"], "muted"))
     if quality.get("pending") and checks["state"] == "partial":
@@ -907,17 +914,13 @@ def render(root, *, spec, company, rows, observations, sources_list, checks, ana
         + (f'<span class="ticker">{esc(ticker)}</span>' if ticker else "")
         + f"</h1><div class=\"meta\"><span class=\"tag {tone}\">{esc(state_name)}</span>"
         + f"<span>CIK {esc(spec.cik)}</span><span>{esc(period)}</span><span>数据来源：SEC EDGAR 申报文件</span></div></div>"
-        + "</header>" + kpis(rows, valuation) + price_figure(valuation)
+        + "</header>" + kpis(rows, valuation, kind) + price_figure(valuation)
     )
     gaps = [gap_text(g) for g in checks["gaps"]]
     callout = '<div class="callout">' + charts.icon("risks") + '<div><b>阅读前请注意</b><ul>' + "".join(f"<li>{esc(g)}</li>" for g in gaps) + "</ul></div></div>" if gaps else ""
     pending = quality.get("pending") or []
     if pending:
         callout += '<div class="callout">' + charts.icon("gaps") + '<div><a href="#quality">部分交付 · 待核实</a>　' + esc("、".join(SECTION_NAMES.get(k, k) for k in pending)) + '</div></div>'
-    from .core import industry_kind, is_financial, research_industry
-
-    snapshot = _load_json(root / "snapshot.json") if root is not None else None
-    kind = research_industry(root) if root is not None else industry_kind((snapshot or {}).get("sic"))
     body = ""
     if analysis.get("focus") and spec.focus:
         body += _section(f"研究重点：{spec.focus}", "focus", render_claims(analysis["focus"], sources, inline=True))

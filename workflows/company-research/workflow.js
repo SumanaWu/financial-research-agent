@@ -134,7 +134,7 @@ if (!reviewing || baseJudgments.length === 0) {
   const brief = await briefOf('judgments')
   units.push({
     key: 'judgments', kind: 'judgments', field: 'statement', label: 'Core judgments', agentType: 'sec-analyst', brief,
-    write: () => `${common}\n${brief}\n${envelope('State the 3-5 core investment-research judgments the evidence supports about this company — durable claims about business quality, growth, profitability, cash generation or risk that a later filing could confirm or contradict. Each is one sentence, specific and testable.' + (prepared.focus ? ' At least one judgment answers the research focus.' : ''), '{"status", "judgments": [{"statement", "sources"}], "open_questions", "needs"}', '每条判断可被后续财报检验，有引用')}${added}\n${CITE}\nReturn {"status": "done", "judgments": [{"statement": "...", "sources": ["..."]}], "open_questions": [], "needs": []}.`,
+    write: () => `${common}\n${brief}\n${envelope('State the 3-5 core investment-research judgments the evidence supports about this company — durable claims about business quality, growth, profitability, cash generation or risk that a later filing could confirm or contradict. Each is one sentence, specific and testable: a conclusion you draw, resting on the figures it cites and held to the standard of a claim marked "view": true, never a list of figures.' + (prepared.focus ? ' At least one judgment answers the research focus.' : ''), '{"status", "judgments": [{"statement", "sources"}], "open_questions", "needs"}', '每条判断可被后续财报检验，有引用')}${added}\n${CITE}\nReturn {"status": "done", "judgments": [{"statement": "...", "sources": ["..."]}], "open_questions": [], "needs": []}.`,
   })
 }
 // Reviews in batches of up to four judgments, each with its own brief. As few
@@ -265,6 +265,8 @@ const programCheck = (unit) => async (items) => {
 }
 const normalize = (unit) => {
   unit.items = (unit.items || []).map(item => validCitations(item) ? item : { ...item, sources: [] })
+  // A judgment is the analyst's own conclusion, so it is judged as one.
+  if (unit.kind === 'judgments') unit.items = unit.items.map(item => ({ ...item, view: true }))
   if (unit.kind === 'reviews') {
     unit.items = unit.items.filter((r, i, all) => r && unit.targets.includes(r.base_id) &&
       all.findIndex(v => v && v.base_id === r.base_id) === i)
