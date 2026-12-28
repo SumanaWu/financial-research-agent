@@ -220,6 +220,11 @@ SCENARIOS += [
     {"id": "ptc-off", "kind": "PTC",
      "ask": "把 AAPL、MSFT、GOOGL、AMZN、META、NVDA、AVGO、ORCL 最近四个财年的营收、毛利率、营业利润率、自由现金流率算出来，排成一张表，并找出营业利润率改善最多的三家。"
             "这次不要写代码，也不要用 Bash，只逐个调用直连工具取数。"},
+    {"id": "ptc-prices", "kind": "PTC",
+     "ask": "用 2025-12-01 到 2026-11-30 的日收盘价，算 AAPL、MSFT、GOOGL、AMZN、META、NVDA、AVGO、ORCL 的区间涨跌幅、年化波动率、最大回撤，以及日收益和 SPY 的相关系数，排成一张表。"},
+    {"id": "ptc-prices-off", "kind": "PTC",
+     "ask": "用 2025-12-01 到 2026-11-30 的日收盘价，算 AAPL、MSFT、GOOGL、AMZN、META、NVDA、AVGO、ORCL 的区间涨跌幅、年化波动率、最大回撤，以及日收益和 SPY 的相关系数，排成一张表。"
+            "这次不要写代码，也不要用 Bash，只逐个调用直连工具取数。"},
     # A skill has to be found from what a user would say, never by its name.
     {"id": "why-moving", "kind": "技能", "skills": ["why-moving"], "ask": "英特尔最近一个月股价波动很大，主要原因是什么？哪些有可靠来源，哪些只是传闻？"},
     {"id": "news-check", "kind": "技能", "skills": ["news-check"], "ask": "有人在群里说“沃伦·巴菲特已经清仓了可口可乐”。这是真的吗？"},
