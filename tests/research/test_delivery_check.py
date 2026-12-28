@@ -99,6 +99,17 @@ def test_paragraph_citations_pass_and_status_gaps_are_reported(tmp_path, monkeyp
     assert "raw" not in "".join(result["files"])
 
 
+def test_the_citable_ids_of_a_large_bank_s_filings_can_be_read(tmp_path, monkeypatch):
+    """Live run: ten bank filings gave 2.2 MB of cell ids, past the limit of a
+    small file, and a finished research was never delivered."""
+    _sealed(tmp_path)
+    ids = tmp_path / "evidence" / "ids.json"
+    ids.write_text(json.dumps([*json.loads(ids.read_text()), *(f"{ACC}#table-p{n}:r1c1" for n in range(60_000))]))
+    assert ids.stat().st_size > 2_000_000
+    service = _install_fakes(monkeypatch, tmp_path)
+    assert asyncio.run(service.research_result(THREAD, "u"))["state"] == "partial"
+
+
 def test_a_sealed_memo_is_listed_and_checked(tmp_path, monkeypatch):
     from src.company_research.memo import seal_memo
 

@@ -26,6 +26,7 @@ from src.server.app import setup
 from src.server.database.conversation.threads_read import (
     read_thread_subagents_allowed,
 )
+from src.server.database.conversation.threads_write import restore_thread_status
 from src.server.database.user import get_user_profile_for_prompt
 from src.server.database.workspace import update_workspace_activity
 from src.server.services.commands.mirror import mirror_computer
@@ -543,6 +544,7 @@ async def astream_ptc_workflow(
                              for ctx in (request.additional_context or []))
                 if manual or getattr(source, "subagent_type", None) == "workflow":
                     from src.server.services.company_research import (
+                        UNCHECKED_DELIVERY,
                         delivery_message,
                         research_result,
                         workflow_report,
@@ -556,9 +558,18 @@ async def astream_ptc_workflow(
                     if followup:
                         research_scope["delivery_message"] = followup
                     else:
-                        delivery = await research_result(thread_id, user_id, fresh=True)
-                        if manual or (delivery.get("progress") or {}).get("run_id") == source.task_id:
-                            research_scope["delivery_message"] = delivery_message(delivery)
+                        try:
+                            delivery = await research_result(thread_id, user_id, fresh=True)
+                        except HTTPException as refused:
+                            if refused.status_code >= 500:  # asked again later
+                                raise
+                            # Dropped, the notification left the user a run
+                            # that never ends; a report that says so does not.
+                            logger.warning(f"[PTC_CHAT] research {thread_id} could not be checked: {refused.detail}")
+                            research_scope["delivery_message"] = UNCHECKED_DELIVERY
+                        else:
+                            if manual or (delivery.get("progress") or {}).get("run_id") == source.task_id:
+                                research_scope["delivery_message"] = delivery_message(delivery)
                 if "company_research_base_judgments" in research_meta:
                     research_scope["base_judgments"] = research_meta["company_research_base_judgments"]
                 elif research_scope["base_thread_id"]:
@@ -1384,6 +1395,7 @@ async def astream_ptc_workflow(
         # surface raw as HTTP errors — never SSE frames into a stream whose
         # run was never dispatched (nothing durable exists yet).
         if dispatched and run_handle is None:
+            await restore_thread_status(thread_id)
             raise
         # A firing refused for a drain never started: its executor hands it on.
         if isinstance(e, restart_drain.Draining):

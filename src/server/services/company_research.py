@@ -282,6 +282,12 @@ def failure_message(result):
     return "\n".join(lines)
 
 
+UNCHECKED_DELIVERY = (
+    "**研究已经跑完，但交付前的复查没有做成，所以还不能算交付。**\n"
+    "文件都保留着。请在结果卡上重新检查一次；如果还是不行，重新运行这份研究。"
+)
+
+
 def delivery_message(result):
     """A notification reads the same verified fields as the research card."""
     if result.get("state") != "partial" or result.get("errors") or (result.get("progress") or {}).get("status", "completed") != "completed":
@@ -404,8 +410,8 @@ async def research_result(thread_id, user_id, *, acquire=False, fresh=False):
                 raise HTTPException(422, "Research metadata too large")
             return data
 
-        async def read_json(name, default=None):
-            data = await read(name)
+        async def read_json(name, default=None, limit=_SMALL_FILE):
+            data = await read(name, limit)
             return default if data is None else json.loads(data)
 
         progress = run_progress(await read_json("progress.json"))
@@ -473,7 +479,7 @@ async def research_result(thread_id, user_id, *, acquire=False, fresh=False):
             valuation = await read_json("valuation.json")
             if analysis is not None:
                 ids = (
-                    set(await read_json("evidence/ids.json", []))
+                    set(await read_json("evidence/ids.json", [], _RAW_FILE))  # every cell of ten filings
                     | quarter_source_ids(quarters)
                     | peer_reference_ids(peers)
                     | valuation_reference_ids(valuation)

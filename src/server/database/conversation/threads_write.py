@@ -289,6 +289,32 @@ async def update_thread_external_id(
         raise
 
 
+async def restore_thread_status(conversation_thread_id: str) -> None:
+    """Put back the status of a thread whose turn was refused before it began.
+
+    Preparing a turn marks the thread as running. With no run to finish, that
+    mark would stay for good; the last run's own status is the thread's.
+    """
+    try:
+        async with pool.get_db_connection() as conn, conn.cursor() as cur:
+            await cur.execute(
+                """
+                UPDATE conversation_threads t
+                SET current_status = last.status
+                FROM (
+                    SELECT status FROM conversation_responses
+                    WHERE conversation_thread_id = %(thread)s
+                    ORDER BY created_at DESC LIMIT 1
+                ) last
+                WHERE t.conversation_thread_id = %(thread)s
+                  AND t.current_status = 'in_progress' AND last.status <> 'in_progress'
+                """,
+                {"thread": conversation_thread_id},
+            )
+    except Exception as e:  # the refusal itself is what the caller must see
+        logger.error(f"Error restoring thread status: {e}")
+
+
 async def update_thread_status(
     conversation_thread_id: str,
     status: str,

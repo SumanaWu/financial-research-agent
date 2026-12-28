@@ -216,3 +216,22 @@ async def test_main_lane_provenance_leaves_subagent_lanes(open_run, db_conn):
         "https://main.example",
         "https://task.example",
     ]
+
+
+async def test_a_turn_refused_before_it_began_leaves_the_last_run_s_status(open_run, db_conn):
+    """Live run: a report turn was refused after its thread was marked as
+    running, and with no run to finish the thread stayed so."""
+    from src.server.database.conversation import restore_thread_status, update_thread_status
+
+    async def status():
+        cur = await db_conn.execute("SELECT current_status FROM conversation_threads WHERE conversation_thread_id = %s", (thread_id,))
+        return (await cur.fetchone())["current_status"]
+
+    thread_id, run_id = open_run
+    await restore_thread_status(thread_id)
+    assert await status() == "in_progress"  # a live run is left alone
+
+    await _finalize(run_id, thread_id, "completed", record=_record(CHUNK))
+    await update_thread_status(thread_id, "in_progress")
+    await restore_thread_status(thread_id)
+    assert await status() == "completed"
