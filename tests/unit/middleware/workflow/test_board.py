@@ -260,3 +260,18 @@ async def test_what_one_publisher_alone_says_is_known_for_it() -> None:
     )
     assert await b.single_sourced([f"b{i}" for i in range(1, 8)]) == ["b1", "b3"]
     assert "单一来源" in (await b.read(ids=["b1"]))["text"] and "官方来源" in (await b.read(ids=["b2"]))["text"]
+
+
+@pytest.mark.asyncio
+async def test_saying_that_nothing_is_missing_asks_nobody_for_anything() -> None:
+    b = board()
+    real = [
+        "None - all figures sourced. Only gap: full-year comps are not disclosed",
+        "None of the filings gives the segment margin",
+        "N/A: segment margin not disclosed",
+        "没有找到 FY2026 的分部毛利率",
+        "Nothing on FY2024 margins in the 10-K",
+    ]
+    empty = ["", "None", "none.", "N/A", "无", "暂无。", "Nothing outstanding: all FY2026 figures sourced from SEC 10-K text."]
+    await _post(b, needs=[*empty, *real])
+    assert [e["text"] for e in await b.entries() if e["kind"] == "request"] == real

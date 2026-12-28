@@ -110,6 +110,15 @@ def _clean(value: Any, limit: int) -> str:
     return _SPACES.sub(" ", str(value or "")).replace("<", "‹").replace(">", "›").strip()[:limit]
 
 
+#: A need that only says there is none ("None", "Nothing outstanding: all
+#: sourced."). One that goes on to name something missing stays a need.
+_NOTHING = re.compile(
+    r"(?:none|nothing(?: (?:outstanding|missing|needed|further|open))?|n/a|无|没有|暂无)?"
+    r"(?:\s*[-:.,;–—：，。；](?!.*(?:\bnot\b|n't|missing|unavailable|未|缺|没有)).*)?",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
 def _key(value: Any) -> str:
     return re.sub(r"[\W_]+", "", str(value or "").casefold())
 
@@ -230,7 +239,7 @@ class Board:
             if isinstance(path, str) and path.strip():
                 what = f.get("what") if isinstance(f, dict) else ""
                 drafts.append({"kind": "artifact", "text": _clean(what or path, MAX_TEXT), "sources": [_clean(path, MAX_SOURCE_CHARS)]})
-        drafts += [{"kind": "request", "text": _clean(n, MAX_TEXT), "sources": [], "status": "open"} for n in needs if str(n or "").strip()]
+        drafts += [{"kind": "request", "text": _clean(n, MAX_TEXT), "sources": [], "status": "open"} for n in needs if not _NOTHING.fullmatch(str(n or "").strip())]
         drafts += [{"kind": "decision", "text": _clean(n, MAX_TEXT), "sources": []} for n in decisions if str(n or "").strip()]
         known = {e["id"]: e for e in await self.entries()}
         for draft in drafts:
