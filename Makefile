@@ -116,7 +116,7 @@ test-all: test test-web test-bridge test-market-protocol test-chartkit ## Run al
 # Linting
 # ---------------------------------------------------------------------------
 lint: venv-link ## Run all linters (Ruff + ESLint)
-	$(UV) run ruff check src/ libs/market-protocol/ libs/chartkit/
+	uvx ruff@0.15.14 check src/ libs/market-protocol/ libs/chartkit/
 	cd web && pnpm lint
 
 # ---------------------------------------------------------------------------
