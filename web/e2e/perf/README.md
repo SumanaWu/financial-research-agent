@@ -1,57 +1,47 @@
-# Perf benchmarks
+# 流式性能基准
 
-Three benchmarks that measure how streaming *feels*, none of which run in the
-default e2e suite: they are all gated behind `PERF=1`.
+量的是流式输出“看起来”顺不顺。默认的 e2e 不跑它们，要设 `PERF=1`。
 
-| Spec | Question it answers |
-|---|---|
-| `streaming-smoothness.spec.js` | Does a long reply at token cadence keep the frame rate up under CPU throttling? |
-| `typewriter.spec.js` | Does the reveal read as steady typing, and does it finish with the model? |
-| `return-glitch.spec.js` | When presentation falls behind state and then catches up, does the transcript jump, lose text or fling the view? |
-
-## The two canonical invocations
+| 用例 | 回答的问题 |
+| --- | --- |
+| `streaming-smoothness.spec.js` | CPU 降速时，长回答逐字输出能不能保持帧率 |
+| `typewriter.spec.js` | 打字效果是否均匀，能否和模型同时结束 |
+| `return-glitch.spec.js` | 界面落后再追上时，对话会不会跳动、丢字、乱滚 |
 
 ```bash
-# Smoothness, against the shipped bundle, three runs, then the comparison.
-PERF=1 PERF_BUILD=1 PERF_LABEL=<label> pnpm exec playwright test e2e/perf/streaming-smoothness.spec.js --repeat-each=3
-node scripts/perf-summary.mjs <baseline-label> <label>
+# 流畅度：用生产构建跑三次，再和基线比较
+PERF=1 PERF_BUILD=1 PERF_LABEL=<标签> pnpm exec playwright test e2e/perf/streaming-smoothness.spec.js --repeat-each=3
+node scripts/perf-summary.mjs <基线标签> <标签>        # 加 --kind typewriter 看打字效果
 
-# The catch-up repro, one scenario at a time, read from the console.
+# 追赶时的跳动：一次一个场景，看控制台输出
 PERF=1 pnpm exec playwright test e2e/perf/return-glitch.spec.js
 ```
 
-`perf-summary.mjs` reads `perf-results/`, prints the median per label side by
-side, and refuses to show a delta when two labels were measured under different
-flags. `--kind typewriter` summarizes the typewriter runs instead, one table per
-arrival pattern.
+`perf-summary.mjs` 读 `perf-results/`，按标签给中位数；两个标签的开关不同就不给差值。
 
-## Flags
+## 开关
 
-| Flag | Applies to | Effect |
-|---|---|---|
-| `PERF=1` | all three | Required. Without it every benchmark skips. |
-| `PERF_BUILD=1` | web server | Serves a production build instead of the dev server, so the numbers are the shipped bundle's. Adds a few minutes for the build; ignored unless `PERF` is set. |
-| `PERF_UNMINIFIED=1` | web server | With `PERF_BUILD`, builds without minifying, so `PERF_PROFILE` names functions by their source names (`ChatView`, not `nc`). For finding what to fix, not for numbers: the unminified bundle parses slower. |
-| `PERF_LABEL=<name>` | smoothness, typewriter | Column the run is filed under. Defaults to the git short sha. |
-| `PERF_HEADED=1` | all three | Runs on the real display. Headless rAF caps near 110 fps with no vsync, and a headless tab never goes hidden, so the hidden-tab scenario only measures a real background tab here. |
-| `PERF_CPU=<n>` | smoothness | CPU throttling rate (default 4). |
-| `PERF_CHUNK_MS=<n>` / `PERF_CHUNK_CHARS=<n>` | smoothness | Token cadence: chars per SSE event and the gap between them (defaults 8 and 8). |
-| `PERF_SECTIONS=<n>` | smoothness | Length of the reply, in fixture sections of about 1.3 KB (default 6, about 8 KB). Work that walks what is already on screen grows per chunk with the reply, so a long reply (24 is about 32 KB) is where it shows. |
-| `PERF_PANEL=code` / `PERF_PANEL=tool` | smoothness | Streams with the file panel open beside the chat, at 1600x900 so the tree docks: `code` on a 300-line Python file, `tool` on one of the turn's calls, whose record is replaced once the reply is done (the run fails if the tab does not show the new output). The panel's own DOM churn is counted apart from the transcript's. |
-| `PERF_RENDERS=1` | smoothness | Counts component renders by name, page-wide and under the panel when `PERF_PANEL` is set. Names are source names in a dev or `PERF_UNMINIFIED` run. Walking every commit costs main-thread time, so read renders and commits from such a run, not frame timings. |
-| `PERF_PROFILE=1` | smoothness | Records a V8 CPU profile and prints self time per module and per function: what to fix next. The raw profile is saved beside the run as `.cpuprofile`, for inclusive time per component or for DevTools. |
-| `PERF_TRACE=1` | smoothness | Records a Chrome trace and sums renderer time per event kind (Layout, Paint, ...), which is where the profiler's `(program)` time goes. |
-| `PERF_CAST=1` | return-glitch (reload) | Records compositor frames over the catch-up and counts the magenta band painted at the top of the transcript: the ground truth for whether a frame was ever shown away from the bottom. The band shifts layout and the encoder takes main-thread time, so a `PERF_CAST` run's layout and frame numbers are not comparable with a plain run's. |
-| `PERF_SHOT=<path>` | return-glitch (reload) | Screenshots the reconnecting state after the reload. |
-| `PERF_SCROLL_LOG=1` | return-glitch | Records every programmatic scroll with its caller, for finding which code moved the view. |
-| `PERF_NO_CAUGHT_UP=1` | return-glitch | Omits the `caught_up` marker, as a server without it would: the client falls back to a timer and the typewriter's catch-up rule. |
-| `PERF_BACKLOG_MS=<n>` | return-glitch | Gap between backlog events on reconnect (default 2). `0` lets Node coalesce the whole backlog into one socket read and one React render, which is a different test. |
+| 开关 | 用于 | 作用 |
+| --- | --- | --- |
+| `PERF=1` | 全部 | 必须，否则跳过 |
+| `PERF_BUILD=1` | 服务 | 用生产构建，数字才是真实发布的 |
+| `PERF_UNMINIFIED=1` | 服务 | 配合上一项，不压缩，方便 `PERF_PROFILE` 显示函数原名；只用来找问题，不用来比数字 |
+| `PERF_LABEL=<名字>` | 流畅度、打字 | 归到哪一列，默认是 git 短哈希 |
+| `PERF_HEADED=1` | 全部 | 用真实显示器。无界面模式没有垂直同步，标签页也不会真的转入后台 |
+| `PERF_CPU=<n>` | 流畅度 | CPU 降速倍数，默认 4 |
+| `PERF_CHUNK_MS`、`PERF_CHUNK_CHARS` | 流畅度 | 每次多少字、间隔多久，默认都是 8 |
+| `PERF_SECTIONS=<n>` | 流畅度 | 回答长度，每段约 1.3 KB，默认 6。越长越能暴露“随内容增长”的开销 |
+| `PERF_PANEL=code` / `tool` | 流畅度 | 同时打开文件面板或工具记录；面板的 DOM 变动单独计数 |
+| `PERF_RENDERS=1` | 流畅度 | 按组件统计渲染次数。本身耗时，别用这次的帧时间 |
+| `PERF_PROFILE=1` | 流畅度 | 记录 CPU 画像，按模块和函数给自身耗时，并存 `.cpuprofile` |
+| `PERF_TRACE=1` | 流畅度 | 记录 Chrome trace，按布局、绘制等汇总 |
+| `PERF_CAST=1` | 跳动（刷新） | 录制合成帧，数顶部色带，判断是否真的露出过错误位置；会影响布局，数字不能和普通运行比 |
+| `PERF_SHOT=<路径>` | 跳动（刷新） | 给刷新后的重连状态截图 |
+| `PERF_SCROLL_LOG=1` | 跳动 | 记录每次程序滚动是谁触发的 |
+| `PERF_NO_CAUGHT_UP=1` | 跳动 | 不发 `caught_up` 标记，模拟旧服务端 |
+| `PERF_BACKLOG_MS=<n>` | 跳动 | 重连时积压事件的间隔，默认 2；0 会合并成一次渲染，是另一种测试 |
 
-## Layout
+## 文件
 
-- `streamFixture.js` - the deterministic reply (~8 KB, longer with `PERF_SECTIONS`) and the SSE event list built from it, plus the code file the panel scenario opens.
-- `metrics.js` - the smoothness probe (frame gaps, LoAF, DOM churn), plus renders per component and one region's churn when asked.
-- `probe.js` - the transcript sampler (text length, scroll position, layout shifts) plus its report, shared by the typewriter and catch-up specs.
-- `rafFreeze.js` - parks rAF callbacks, standing in for a hidden tab where there is no display.
-- `screencast.js` - compositor-frame capture and the magenta pixel count.
-- `run.js` - where a run is filed and under what label.
+- `streamFixture.js`：固定的回答和事件；`metrics.js`：流畅度探针；`probe.js`：对话取样，供另两个用例共用。
+- `rafFreeze.js`：停住渲染回调，模拟隐藏的标签页；`screencast.js`：抓合成帧；`run.js`：结果存哪里、叫什么。

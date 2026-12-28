@@ -20,7 +20,8 @@ FinWorkbench：在本机运行的 AI 投研工作台。核心是**公司研究�
 - `src/tools/AGENTS.md`、`src/ptc_agent/agent/tools/AGENTS.md`：给模型看的工具说明怎么写
 - `src/ptc_agent/agent/prompts/templates/AGENTS.md`：提示词模板
 - `mcp_servers/AGENT_CONTRACT.md`、`plugins/README.md`：MCP 工具和插件
-- `desktop/AGENTS.md`：桌面壳
+- `desktop/AGENTS.md`：桌面壳；`cli/README.md`：命令行；`helper/contract/README.md`：连接助手的文件格式
+- `libs/*/README.md`：行情协议、图表两个独立的包
 
 ## 目录
 
@@ -68,6 +69,17 @@ make research-bench THREADS="<线程ID>:aapl"                                  #
 ```
 
 结果写进不入库的 `output/`；基线是 `scripts/research_baseline.json`。
+
+**其他脚本**（`scripts/`，用到才跑）
+
+| 做什么 | 命令 |
+| --- | --- |
+| 多进程故障演练（改生命周期、事件流、outbox 后） | `scripts/multiworker_gate/gate.py`，见同目录 README，会产生模型费用 |
+| 积累核心判断的历次复核 | `scripts/judgment_backtest.py`，会产生模型费用 |
+| 看提示词最终长什么样 | `scripts/utils/render_prompt.py` |
+| 探测数据商权限，生成取数顺序 | `make data-probe` |
+| 清理沙箱里的 SEC 缓存 | `make research-cache-clean` |
+| 压缩旧对话快照、查无主文件、修复坏线程 | `scripts/ops/`，先看文件开头的说明；改数据的大多要加 `--apply` 才真的写 |
 
 ## 不能破坏的底线
 

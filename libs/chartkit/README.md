@@ -1,49 +1,25 @@
 # finworkbench-chartkit
 
-Chart layers from pandas. Agent code in a FinWorkbench sandbox builds an
-explained overlay for the user's chart (indicators, channels, fibs, patterns,
-projections, trade setups, alerts), checks it against the layer contract, and
-snapshots it as the user will see it before publishing.
+用 pandas 画图层。Agent 在沙箱里给用户的行情图加上带说明的图层（指标、通道、斐波那契、形态、预测、交易计划、提醒），先按约定检查、截图看过，再发布。
 
-## Two sides of one contract
+| 哪一侧 | 用到什么 |
+| --- | --- |
+| 沙箱 | 整个包（`_internal/src/chartkit/`）。`Chart(df).publish()` 把图层写成一行 JSON，任务结束时由后端发布 |
+| 服务端 | 只读 `chartkit.schema`（图层约定、`parse_layer`）和 `chartkit.protocol`（环境变量名），不引入 pandas 或 numpy |
 
-- **In the sandbox** the package ships as `chartkit` (`_internal/src/chartkit/`,
-  through the backend's internal packages). `Chart(df).publish()` appends the
-  layer as one JSON line to the job's outbox file; the backend publishes it
-  when the job ends.
-- **On the server** only `chartkit.schema` (the layer contract, `parse_layer`)
-  and `chartkit.protocol` (the env names) are read.
-  Neither imports pandas or numpy.
+| 模块 | 内容 |
+| --- | --- |
+| `chart` | `Chart`：画图方法、`publish()`、`snapshot()` |
+| `analysis` | 把 K 线变成画图参数和可引用的数字 |
+| `ta` | 指标，语义与 TradingView Pine v5 一致 |
+| `data` | `bars()`：从沙箱的行情工具取这张图自己的 K 线 |
+| `schema`、`protocol` | 两侧共用的图层定义和名字 |
+| `_snapshot`、`_view`、`_bars_source`、`_renderer`、`_report` | 截图：在无界面 Chromium 里渲染应用自己的图表 |
 
-## Modules
+给 Agent 看的用法在 `plugins/finworkbench_deliverables/skills/chart-annotation/references/chartkit.md`。
 
-| Module | What it is |
-|---|---|
-| `chart` | `Chart`: the builder, its drawing methods, `publish()` and `snapshot()` |
-| `analysis` | Helpers that turn bars into drawing arguments plus quotable numbers |
-| `ta` | Indicators with TradingView Pine v5 semantics |
-| `data` | `bars()`: the chart's own OHLCV from the sandbox's market-data tool |
-| `schema` | ChartLayer v1, the one definition of a layer on both sides |
-| `protocol` | Names shared with the server |
-| `_snapshot`, `_view`, `_bars_source`, `_renderer`, `_report` | Snapshots: the app's own chart in headless Chromium |
-
-The agent-facing guide is
-`plugins/finworkbench_deliverables/skills/chart-annotation/references/chartkit.md`.
-
-## The render page
-
-Snapshots load `chartkit/render/chart-render.html`, the web app's
-`MarketChart` built alone (`cd web && pnpm build:chart-render`). It is a build
-output, so it is gitignored; the backend images build it in their
-`chart-render` stage. Without it, `snapshot()` says snapshots are unavailable
-and `publish()` still works.
-
-## Development
+**截图页面** `chartkit/render/chart-render.html` 是构建产物，不入库：`cd web && pnpm build:chart-render`，后端镜像会自己构建。没有它时 `snapshot()` 会说明不可用，`publish()` 照常。
 
 ```bash
-cd libs/chartkit && uv run pytest -v --tb=short   # its own environment
-make test-chartkit                                 # the same, from the root
+make test-chartkit      # 用它自己的环境跑测试；沙箱专用的依赖按需加载，没有也能跑
 ```
-
-Sandbox-only imports (`playwright`, the generated `tools.price_data` wrapper)
-load lazily, so the suite runs without them.

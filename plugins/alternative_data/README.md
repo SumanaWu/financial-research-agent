@@ -1,23 +1,6 @@
 # alternative-data
 
-Two servers that look outside the market tape: X post search and general web
-scraping.
+行情之外的两个来源：X 帖子搜索和网页抓取。
 
-## `x_api` ships with an empty `env` on purpose
-
-The bearer token reaches the tool as a per-call argument read from the
-vault (`from vault import get; get("X_BEARER_TOKEN")`), never from the MCP
-subprocess environment. In a multi-tenant deployment every user gets their own
-token that way; putting it in `env` would hand one host-wide token to all of
-them.
-
-A single-tenant self-host that wants the convenience can add
-`"X_BEARER_TOKEN": "${X_BEARER_TOKEN}"` to the server's `env` in `mcp.json`.
-The tool falls back to the process environment when the argument is omitted.
-
-## `scrape` is ours rather than `scrapling mcp`
-
-It imports `scrapling` as a library and runs under either `mcp` SDK era. The
-package's own `scrapling mcp` entrypoint is pinned to `mcp` 1.x and cannot
-start from a 2.x environment, which is the failure this server exists to
-avoid.
+- **`x_api` 的 `env` 是故意留空的。** 令牌由调用方从保险箱读出，作为参数传入（`from vault import get; get("X_BEARER_TOKEN")`），这样每个用户用自己的。只有一个人用时，可以在 `mcp.json` 的 `env` 里加 `"X_BEARER_TOKEN": "${X_BEARER_TOKEN}"`，省略参数时就读它。
+- **`scrape` 是我们自己的，不用 `scrapling mcp`。** 后者锁定 `mcp` 1.x，在 2.x 环境里启动不了；这里把 `scrapling` 当作库引入，两种版本都能跑。

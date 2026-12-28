@@ -1,101 +1,57 @@
-# Multi-worker gate
+# 多进程故障演练
 
-Re-runnable fault-injection suite for the multi-worker contract, distilled from
-the v4 turn-lifecycle pre-merge fault-injection matrix (17/17 PASS) and since
-extended past the turn tier. Run the automated cells whenever a change touches
-**turn lifecycle, streaming/SSE, the hook outbox, subagent ownership, or the
-workspace↔sandbox binding** — the failure mode they catch is always the same:
-*works when producer and consumer land on the same worker, breaks ~50% of the
-time at `--workers 2`.*
+检查“产生的一方和使用的一方不在同一个进程”时会不会坏。**改了一轮对话的生命周期、流式输出、outbox、子 Agent 归属，或工作区与沙箱的绑定，都要跑一遍。**
 
-Cells 1–17 cover the turn/run tier. Cell 18 opened the **workspace/sandbox**
-tier: v4 put runs under a durable-truth contract and left
-`WorkspaceManager._sessions` on process memory, which is how a worker can go on
-calling a sandbox Postgres has already replaced, serving "File not found" for
-files that exist. Cells 19–23 cover **steering on the outbox**: a steer
-is a `hook_outbox` row (`hook_type='steer'`) owned by the thread, and each
-cell checks that every accepted steer ends `done` exactly once with an
-`outcome`, none stays pending/claimed/dead (polled up to 150s for the drainer
-and scanner), and the model reads it at most once, counted by a per-steer
-token in the checkpoint (read in the container through the history reader).
-Cells 24–26 cover **subagents that ask**: questions and answers live on the
-team board, so any worker can deliver them.
-
-## Topology
-
-`gate.py` launches two extra single-uvicorn-worker servers **inside** the
-running backend container — A on `:8001`, B on `:8002`, each with
-`RECOVERY_SCAN_INTERVAL=5` — against the stack's one Postgres + Redis.
-Multiple processes × shared stores is the multi-worker topology; requests are
-driven cross-worker (dispatch on A, mutate via B) and every verdict is read
-from the run ledger (`conversation_responses`), never from process memory.
-
-## Run
+`gate.py` 在运行中的后端容器里再启动两个单进程服务（A 在 `:8001`，B 在 `:8002`，每 5 秒扫描一次恢复），共用同一个 Postgres 和 Redis。请求从 A 发起、从 B 操作，结论只看运行账本（`conversation_responses`），不看进程内存。归属由脚本固定，所以通过一次就是确定通过。
 
 ```bash
-# stack up (docker compose), service token in the container env
-uv run python scripts/multiworker_gate/gate.py --user <user_id>
-
-uv run python scripts/multiworker_gate/gate.py --cells 1,7,13   # subset
-uv run python scripts/multiworker_gate/gate.py --user … --clean # delete gate threads
+uv run python scripts/multiworker_gate/gate.py --user <用户 id>
+uv run python scripts/multiworker_gate/gate.py --cells 1,7,13        # 只跑几项
+uv run python scripts/multiworker_gate/gate.py --user … --clean      # 删除演练线程
 ```
 
-Requirements: Docker access to this worktree's stack, `INTERNAL_SERVICE_TOKEN`
-in the backend container, a working key for the user's default model, and the
-user's computer (gate turns name Home's id and run as the Chief of Staff there,
-so they are real LLM calls on a sandbox). Cell 14 needs one manifest model
-whose provider key is **absent** so a run fails deterministically after START
-(default `claude-sonnet-5-5`; override with `GATE_FAIL_MODEL`).
+需要：能访问本机 Docker；后端容器里有 `INTERNAL_SERVICE_TOKEN`；用户的默认模型有可用的 key。**会产生真实模型费用。** 第 14 项还需要一个没有配 key 的模型来稳定地制造失败（默认 `claude-sonnet-5-5`，可用 `GATE_FAIL_MODEL` 换）。
 
-Because worker routing is probabilistic in real deployments, a cell that
-passes once here passes deterministically — the driver pins which worker owns
-the run and which worker attacks it.
+## 演练项
 
-## Matrix
+| # | 场景 | 自动 | 通过标准 |
+| ---: | --- | --- | --- |
+| 1 | 两个进程同时开始 | ✅ | 一个成功、一个 409，最多一行 `in_progress` |
+| 2 | 运行中强杀进程 | ✅ | 扫描器收尾为 `error`，`metadata.recovery=scanner` |
+| 3 | 锁连接断开、进程还活着 | 手动 | 对持锁连接执行 `pg_terminate_backend`；不能出现两个写入者 |
+| 4 | Redis 停掉 | 手动 | 运行中：收尾为 `error`；开始前：立即 503、不留行 |
+| 5 | 进程被挂起（SIGSTOP） | 手动 | 锁还在就不能被收走；恢复后自己收尾 |
+| 6 | 两个扫描器抢同一个孤儿 | 隐含在 2 | 只有一次终态变化 |
+| 7 | 取消竞争 | ✅ 部分 | 跨进程、可重复；“标记取消后进程被杀”仍需手动 |
+| 8 | 等人批准时被强杀 | 手动 | 检查点已保存 → `interrupted` 且能从另一进程续；未保存 → `error` |
+| 9 | 运行中压缩上下文 | ✅ | 409 |
+| 10 | 删除正在用的线程 | ✅ 部分 | 拒绝 |
+| 11 | outbox 交接时被杀 | 手动 | 只处理一次 |
+| 12 | 重复释放 | 由 2、11 覆盖 | 结果不变 |
+| 13 | 同一个请求键重发 | ✅ | 只有一次运行 |
+| 14 | 两边同时重试 | ✅ | 只有一行第 2 次尝试；另一边 409 或有限的 503 |
+| 15 | 插话遇上收尾 | 手动 | 记在回复的 `steering_inputs` |
+| 16 | 双进程启动、分库、连接池耗尽 | 手动 | `POSTGRES_WRITER_POOL_MAX=1` 时给有限的 503 |
+| 17 | 正常关闭时还有运行 | ✅ | 自己收尾为 `cancelled`，不带 `recovery` |
+| 18 | 沙箱被换掉 | ✅ | B 最终读到新沙箱里的正确内容，全程没有 404；中途 503 可以，结束时不行 |
+| 19 | 插话遇上结束 | ✅ | 收下的送达一次；拒绝的不留行 |
+| 20 | 插话遇上取消 | ✅ | 要么退回且不进检查点，要么送达，不会两者都有 |
+| 21 | Chief of Staff 的交接插进正在跑的一轮 | ✅ | 送达并记录来源 |
+| 22 | 给子任务插话遇上它结束 | ✅ | 送达、续跑、退回，三者只有一个 |
+| 23 | 没送到的插话遇上新消息 | ✅ | 各读一次，插话在前 |
+| 24 | 用户在另一进程回答成员 | ✅ | 送达一次并用上；第二次回答是 `already` |
+| 25 | 提问后进程被杀 | ✅ | 问题仍在，回答得到 `late`，不会多跑一次 |
+| 26 | 从另一进程追问已完成的队友 | ✅ | 答得出只有它知道的内容，它自己的记录不变 |
 
-| # | Cell | Automated | Notes |
-|---|------|-----------|-------|
-| 1 | Two-process START (slot exclusivity) | ✅ | one 2xx + one 409; ≤1 `in_progress` row |
-| 2 | SIGKILL mid-run → scanner finalizes | ✅ | `error` + `metadata.recovery=scanner` |
-| 3 | Guard-connection loss, Python alive | manual | `pg_terminate_backend` on the run's advisory-lock backend; expect a guard-monitor abort or FencedSaver refusal, no dual writer |
-| 4 | Redis outage (mid-run / pre-START / scan) | manual | `docker stop redis` mid-run → owner finalizes `error`; pre-START → instant 503, zero rows; `docker pause` blocks (doesn't fail) the probe |
-| 5 | Owner alive (SIGSTOP) → no reap | manual | SIGSTOP owner ≥3 scanner cycles: guard held, no scanner reap; SIGCONT → owner finalizes |
-| 6 | Two scanners racing one orphan | implicit | every cell-2 run has ≥3 live scanners (main×2 + survivor); single terminal transition is trigger-enforced |
-| 7 | Cancel races (cross-worker, idempotent, orphan-cancel) | ✅ partial | orphan-cancel (intent stamped, owner killed → scanner adopts `cancelled`) stays manual |
-| 8 | HITL interrupt + SIGKILL → interrupted+resumable | manual | needs an interrupt turn; kill AFTER durable checkpoint → `interrupted`, resume from other worker; kill BEFORE → `error`, never false resumability |
-| 9 | Compaction vs live run → 409 | ✅ | |
-| 10 | Delete vs live/orphan namespace → refusal | ✅ partial | orphan-namespace variant manual |
-| 11 | Outbox lease takeover, exactly-once | manual | log-triggered SIGKILL at finalize (post-outbox-commit, pre-drain); timing-sensitive |
-| 12 | Repeated burst release idempotent | covered | same job state machine as 2/11; unit-pinned |
-| 13 | Request-key replay → one run | ✅ | thread-scoped; new-thread shape manual |
-| 14 | Retry race → one attempt-2 row | ✅ | loser is 409 or bounded 503 (`writer_capacity` residual is by design) |
-| 15 | Steering vs root finalization | manual | steer cross-worker to the live owner; archived on the response's `steering_inputs` |
-| 16 | `--workers 2` boot / split-DB / pool exhaustion | manual | 16b: split unreachable by construction in the server path; 16c: `POSTGRES_WRITER_POOL_MAX=1` → bounded 503 |
-| 17 | Graceful SIGTERM with open run | ✅ | owner-finalized `cancelled` (`cancelled_by_user=false`, no `recovery`) before exit |
-| 18 | Sandbox replaced behind a worker → re-attach | ✅ | first **workspace/sandbox**-tier cell (1–17 are all turn/run tier). `/spec` on A recreates the sandbox while B is probed concurrently; requires `sandbox_id` changed, B converged to 200 with the exact sentinel bytes, zero 404s, and a `is stale` detection in B's log. A 503 inside the window is fine; a 503 at the end is not |
-| 19 | Steer vs finalize | ✅ | 3 turns on A, steers on B at 0.6–1.1× a calibrated turn length. Accepted → `delivered` or `turn` (that turn exists and completes), read once; refused → `not_running` with no row written |
-| 20 | Steer vs cancel | ✅ | steer on B, `/cancel?run_id` on A or B at 0–1s gaps. `returned` and listed in that `/cancel`'s `returned_steers` (or the re-asked one), never in the checkpoint; or `delivered`, never returned; nothing else |
-| 21 | Chief of Staff hand-off steered into a live turn | ✅ | the `dispatch.py` POST (dispatched, `origin` agent + `origin_home_thread_id`/`origin_dispatch_gen`) on B into A's analyst turn → 200 `steered` naming the live run, row `steer:dispatch:{gen}` `delivered`/`turn`, gen in the run's `dispatch_gens` (and on the turn's `origin_dispatch_gen`). Home is a fresh gate thread. A hand-off that finds the turn over is a plain `dispatched` run carrying the gen |
-| 22 | Task steer vs task finish | ✅ | PTC turn with one background Task (real sandbox, 2 reps). `delivered`, `resumed` (a `cause='resume'` run, read once in `task:{id}`) or `returned` (one `replay_facts.steering_returned` entry, unread), exactly one of them |
-| 23 | Missed steer vs new send | ✅ | steer on B mid-generation, new send on B or A the moment the run ends → steer `turn`/`delivered`, each read once, steer before the new message in the checkpoint |
-| 24 | User's answer vs worker | ✅ | a task on A asks the user, the answer is posted on B → `delivered`, read once as mail in `task:{id}`, used in the result; a second answer is `already` |
-| 25 | Asker killed while its question is open | ✅ | SIGKILL A → the question is still open on B, answering it says `late` (the client then sends it as a message), the task has no second run |
-| 26 | Finished teammate asked from another worker | ✅ | the task ends on A, a task of the next turn on B asks it by id → the answer holds what only its transcript knew; its own checkpoint and runs are unchanged |
+19–23 里的每条插话是 `hook_outbox` 的一行，必须恰好完成一次，不能停在等待状态。
 
-Manual procedures and full evidence for every cell live in the original
-fault-injection report (kept out of the repo — summarized in the PR that
-introduced this suite).
+## 失败怎么查
 
-## Reading failures
-
-Every cell prints its thread id. Inspect with the ledger, not the UI:
+每项都会打印线程 id。看账本，不看界面；进程日志在容器的 `/tmp/gate_A.log` 和 `/tmp/gate_B.log`。
 
 ```sql
 SELECT conversation_response_id, turn_index, attempt_no, status,
        metadata->>'recovery' AS recovery, cancel_requested_at
 FROM conversation_responses
-WHERE conversation_thread_id = '<tid>' ORDER BY turn_index, attempt_no;
+WHERE conversation_thread_id = '<线程 id>' ORDER BY turn_index, attempt_no;
 ```
-
-Worker logs live in the container at `/tmp/gate_A.log` / `/tmp/gate_B.log`
-(left in place after teardown).

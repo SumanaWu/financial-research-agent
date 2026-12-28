@@ -1,170 +1,72 @@
-# Bundled plugins
+# 自带插件
 
-Every directory here is an [Agent Plugins 1.0.0](https://agent-plugins.org)
-package, the same format a user uploads on the Plugins page. These ship inside
-the app: nothing fetches them, they take none of a user's plugin slots, and
-uninstall has nothing to remove. Together they are where the built-in MCP
-servers and skills live, and the loader reads this directory at startup rather
-than a list in `agent_config.yaml`.
+这里每个目录都是一个 [Agent Plugins 1.0.0](https://agent-plugins.org) 包，和用户在“插件”页上传的格式相同。自带的 MCP 工具和技能都住在这里；启动时直接读目录，不在 `agent_config.yaml` 里登记，也不占用户的插件名额。
 
 ```
-<bundle>/
-  plugin.json   identity, plus our extension block
-  mcp.json      the servers, portable
-  <name>_mcp_server.py   an entry point this bundle owns
-  skills/       one directory per skill, each with a SKILL.md
-  README.md     only when there is something non-obvious to say
+<插件>/
+  plugin.json            身份，加上我们的扩展块
+  mcp.json               服务器清单，可移植
+  <名字>_mcp_server.py   这个插件自己的服务器
+  skills/<技能>/SKILL.md
+  workflows/             可选，见 docs/WORKFLOWS.md
+  README.md              有不明显的事才写
 ```
 
-A bundle carries its own files. The servers `mcp.json` names sit next to it,
-and the skills it owns are the directories under its `skills/` -- the same
-layout an uploaded package arrives in, so nothing about reading one depends on
-whether it shipped in the image.
+## 什么写在哪里
 
-## What goes where
-
-`mcp.json` is the portable half and it is closed: `additionalProperties: false`
-on the document, on each server, and on each transport variant. Only
-`type`, `command`, `args`, `env`, `cwd` (stdio) or `type`, `url`, `headers`
-(remote) are legal there.
-
-Everything else goes in `plugin.json` under `extensions["ai.finworkbench"]`, the
-one extension point the format defines. Strip that block and what is left
-still installs into any Agent Plugins host, which is why the extras live there
-instead of bending `mcp.json`:
+**`mcp.json` 是封闭的**，只能写 `type`、`command`、`args`、`env`、`cwd`（本地）或 `type`、`url`、`headers`（远程）。其余都放进 `plugin.json` 的 `extensions["ai.finworkbench"]`，这样去掉扩展块后仍能装进别的 Agent 平台：
 
 ```json
 "extensions": {
   "ai.finworkbench": {
     "servers": {
-      "<mcp.json key>": {
-        "description": "one line, shown in the UI and the prompt",
-        "instruction": "when and how the agent should reach for it",
+      "<mcp.json 里的键>": {
+        "description": "一句话，显示在界面和提示词里",
+        "instruction": "Agent 什么时候、怎么用它",
         "tool_exposure_mode": "summary | detailed",
         "vault_blueprints": [{ "name": "...", "label": "...", "regex": "..." }],
         "icon": "brand.example.com"
       }
     },
     "secrets": [
-      {
-        "name": "VENDOR_API_KEY",
-        "label": "Vendor API key",
-        "bind": [
-          { "server": "<mcp.json key>", "header": "Authorization", "prefix": "Bearer " }
-        ]
-      }
+      { "name": "VENDOR_API_KEY", "label": "Vendor API key",
+        "bind": [{ "server": "<mcp.json 里的键>", "header": "Authorization", "prefix": "Bearer " }] }
     ],
     "icon": "vendor.example.com"
   }
 }
 ```
 
-- **`servers`** is keyed by the `mcp.json` entry key. `description` and
-  `instruction` reach the agent's prompt, so they are worth writing carefully;
-  `tool_exposure_mode` decides whether the agent sees full tool signatures
-  (`detailed`) or a summary. A server's `icon` is for one whose brand is not
-  the package's, and takes the same values as the package's below. An
-  uploaded plugin may declare `description`, `instruction`,
-  `tool_exposure_mode` and `icon` too; `vault_blueprints` is read here only,
-  because a user plugin declares its credentials through the namespace's
-  `secrets[]`, which also says where each one binds.
-- **`secrets`** declares each credential an uploaded plugin needs, with the
-  vault blueprint fields plus `bind`: where the secret lands. A bind names
-  the `mcp.json` key and exactly one of `env` (stdio servers) or `header`
-  (remote servers), and may carry a `prefix`, literal text written before the
-  secret: the bind above sends `Authorization: Bearer <key>`. A prefix is 1-64
-  printable ASCII characters with no `$`. The portable `mcp.json` stays free of
-  credentials either way; the reference is written only into the installed
-  server.
-- **`icon`** names the site that owns the plugin's mark, or the `https`
-  address of the image itself when no site serves it as an icon. The plugin's
-  servers wear it too unless one names its own, here or in the handshake. Ours
-  ship their logo with the frontend instead, so a self-host with no outbound
-  network still draws them. An uploaded plugin without one shows its
-  homepage's mark, or the account's avatar when that homepage is on GitHub.
+- **`servers`**：`description` 和 `instruction` 会进提示词，值得认真写；`tool_exposure_mode` 决定 Agent 看到完整签名还是摘要。`vault_blueprints` 只对自带插件有效，用户插件用 `secrets`。
+- **`secrets`**：用户插件需要的每个密钥，以及填到哪里。`bind` 写服务器的键，加上 `env`（本地）或 `header`（远程）中的一个；`prefix` 是密钥前的固定文字，1–64 个可打印字符，不能含 `$`。`mcp.json` 里始终不出现密钥。
+- **`icon`**：图标所属网站，或图片的 `https` 地址。自带插件的图标随前端发布，断网也能显示。
 
-## Writing a skill
+## 写技能
 
-A skill is prompt surface, as a tool's docstring is (`src/tools/AGENTS.md`).
-Its `description` is read on every turn, its `SKILL.md` once the skill is
-loaded, and a file under `references/` when `SKILL.md` points the agent at it.
+技能和工具说明一样，是给模型看的提示词（见 `src/tools/AGENTS.md`）。`description` 每轮都会读，`SKILL.md` 用到才读，`references/` 里的文件由 `SKILL.md` 指到才读。
 
-- **Every sentence changes what the agent does**: which skill it picks, what
-  it builds, or what it does with a result. One the model would follow anyway
-  is cut whole, not trimmed.
-- **The description selects.** It says what the skill makes and names the
-  requests that mean it, one phrase per case.
-- **One home per fact.** What a reference file owns, `SKILL.md` points at
-  rather than repeats, and a fact about one tool stays in that tool's
-  description. A fact told twice is two places to change and reads as twice
-  as important as it is.
-- **Facts are stated outright; steps are for an order that matters.** What the
-  agent cannot work out by looking (a path the platform follows, a cap, what
-  happens to the output after the turn) goes in plainly, with its reason.
-- **Describe a control, never quote its label.** The label is translated, and
-  an agent that repeats the English one sends a reader in another language
-  looking for words that are not on their screen.
-- **Routing goes one way.** A skill may name the cheaper skill it gets
-  mistaken for. The cheaper one says where it stops and names no others; the
-  descriptions do that routing.
-- **A code sample runs.** Parse each one before it ships; the agent copies it.
+- **每一句都要改变 Agent 的行为**：选哪个技能、做什么、怎么用结果。不写也会照做的，整句删掉。
+- **`description` 负责被选中**：写清产出什么，以及用户会怎么说，一种情况一个短语。
+- **一个事实只写一处**：`references/` 里有的，`SKILL.md` 只指过去；某个工具的事写在那个工具的说明里。
+- **事实直接写，只有顺序重要时才写步骤。** Agent 看不出来的（路径、上限、产出之后会怎样）写明并给原因。
+- **描述控件的作用，不引用它的文字**：界面有多种语言。
+- **指路只指一个方向**：可以指向更省事的那个技能，被指的一方只写自己到哪里为止。
+- **示例代码必须能运行。**
+- 需要专门工具的技能，在能力登记里写 `tool_names`，读到技能时自动解锁（`src/ptc_agent/agent/middleware/skills/`）。
 
-## Adding a server to a bundle
+## 加一个服务器
 
-Declare it in the bundle's `mcp.json`, describe it under `servers`, and
-restart. `${VAR}` in a bundle's `args`, `env`, `url` or `headers` expands from
-the process environment, so credentials stay in `.env`.
+写进插件的 `mcp.json`，在 `servers` 里描述，重启。`args`、`env`、`url`、`headers` 里的 `${VAR}` 从环境变量展开，密钥留在 `.env`。
 
-Servers we own live in the bundle that declares them and launch with
-`uv run python`, from the shared environment; the runtime several of them share
--- `_bootstrap`, the response envelope, the output schemas -- stays in
-`mcp_servers/`. Anything we do not own must launch isolated instead
-(`uvx --from '<package>==<version>'`, or `npx <package>@<version>`): the shared
-environment pins the `mcp` SDK, and a third-party server born under one major
-dies on the next. Ours import through `_bootstrap` and survive it.
+- **我们自己的**：放在声明它的插件里，用 `uv run python` 启动；共用的部分（`_bootstrap`、返回格式、输出结构）在 `mcp_servers/`。返回格式和说明的写法见 [`mcp_servers/AGENT_CONTRACT.md`](../mcp_servers/AGENT_CONTRACT.md)。
+- **别人的**：必须隔离启动（`uvx --from '<包>==<版本>'` 或 `npx <包>@<版本>`），因为共用环境锁定了 `mcp` 的版本。
 
-## If you are self-hosting
+## 三个地方可以加服务器
 
-Three places to put a server, with three different lifetimes.
+| 放哪里 | 适合 | 生效 |
+| --- | --- | --- |
+| 本目录下的新插件 | 多个服务器或技能一起带 | 重启 |
+| `agent_config.yaml` 的 `mcp.servers` | 只加一个，或**改自带的**：同名时只覆盖写了的键，例如 `enabled: false` 就关掉它 | 重启 |
+| “插件”页上传，或装一个公开的 git 地址 | 不接触服务器文件的用户 | 立即 |
 
-**A bundle of your own.** A new directory here is read exactly like ours:
-several servers, descriptions, exposure modes, vault blueprints and an icon in
-one package, with its skills as directories under `skills/`. `./plugins` is
-bind-mounted in `docker-compose.yml`, so adding one is a restart rather than a
-rebuild.
-
-**`mcp.servers` in `agent_config.yaml`.** One server, no packaging. This is
-also where you change something we ship. A name a bundle already declares is an
-override, not a collision: the keys you write are laid over the shipped server
-and every key you leave out keeps its shipped value.
-
-```yaml
-servers:
-  - name: "price_data"
-    enabled: false
-```
-
-Two lines, and the subprocess never launches. Nothing else about the server has
-to be restated, and the same shape retunes one field:
-`tool_exposure_mode: "detailed"` on its own leaves the command and the
-description alone. Override here rather than by editing a manifest, so the next
-`git pull` cannot take the choice back.
-
-**The Plugins page.** Upload a package, or install from a public git URL. These
-land as per-user rows in the database, apply without a restart, and are the only
-one of the three that needs no filesystem access to the host. A repository with
-no `plugin.json` installs too when it holds skills: every folder with a
-`SKILL.md` becomes one skill of a plugin named after the folder or repository
-the link points at (or after the skill, when there is only one).
-
-**The Discover tab** lists a curated catalog, the marketplace repository
-`PLUGIN_MARKETPLACE_URL` names, and installs an entry through the same path as
-a pasted URL. With the variable unset the tab is off, and nothing on the page
-points to it. Each entry's `coverage` (asset classes, the regions each one
-covers, and the kinds of data) drives the tab's market filters; the catalog
-ships the vocabulary in `schemas/coverage.json`, labels included, so a new
-region needs no release here. An entry's `icon` names the site whose mark it
-shows, or the `https` address of the image when the site serves none to a
-fetch; one without it shows the avatar of the GitHub account its publisher URL
-or homepage points at. A private catalog also needs `PLUGIN_MARKETPLACE_TOKEN`
-(see `.env.example`).
+没有 `plugin.json` 但有 `SKILL.md` 的仓库也能装，每个技能目录算一个技能。“发现”页的目录由 `PLUGIN_MARKETPLACE_URL` 指定，不设就不显示。

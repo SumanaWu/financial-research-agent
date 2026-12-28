@@ -1,156 +1,74 @@
-# Stream Contract v2 — run-scoped lanes
+# 事件流约定 v2
 
-Contract for thread streaming on the subagent run ledger. Milestone status: **live on
-the wire** — the mux v2 server and the client cutover shipped (M1–M7), so run-scoped
-streams, the control lane, lane_open/run_end, and the snapshot semantics below describe
-the current transport, not a target. What remains transitional until the M8 deletions:
-the v1 per-task streams (keyed by task id) are still dual-written for the legacy
-readers, and the sentinel handshake survives on the compatibility surfaces (foreground
-POST SSE, pre-v2 streams).
+线程事件流的约定：以**一次运行**为单位，正在线上使用。还没拆掉的旧部分只有两处：按任务编号的 v1 流仍然双写，给旧的读取方；前台 POST 流和 v2 之前的流仍用哨兵收尾。
 
-## Identity
+## 身份
 
-- The unit of lifecycle, streaming, cursoring, and replay identity is the **run** — one
-  execution. Root turns already have this (`conversation_response_id`); every background
-  task init / resume / continuation gets an immutable **`task_run_id`**.
-- `lane` (`main` | `task:{task_id}`) is presentation metadata for grouping, never an
-  identity. A logical task (`task_id`) is a chain of runs.
-- Streams are **immutable per run**: `subagent:stream:{thread}:{task_run_id}`. A resume
-  creates a new run and a new stream. Nothing ever resets, deletes, or re-incarnates a
-  stream under the same key while readers may hold cursors into it.
+- 生命周期、流、游标和回放都以**运行**为单位。主线一轮是 `conversation_response_id`；后台任务每次开始、续跑、继续都有一个不变的 `task_run_id`。
+- `lane`（`main` 或 `task:{task_id}`）只用来分组显示，不是身份。一个任务是一串运行。
+- 每次运行一条流：`subagent:stream:{thread}:{task_run_id}`。续跑新建运行和流；有人可能拿着游标时，绝不重置、删除或复用同名的流。
 
-## Frame envelope
+## 帧
 
 ```
 {run_id, seq, lane, type, payload}
 ```
 
-- `seq` is the Redis stream entry id assigned by XADD (`<ms>-<n>`) — nobody allocates
-  or increments it. Monotonic per stream by construction, so any worker — including a
-  recovery finalizer appending a terminal frame — appends without coordination.
-- Cursor = `run:<run_id>#<entry_id>`; resume is exclusive (XREAD after the entry id).
-- **Every render-affecting frame carries a cursor**, including `lane_open`, interrupts,
-  and `run_end`. Keepalives are the only cursorless traffic.
+- `seq` 是 Redis 写入时给的编号，天然递增，任何进程都能追加，不用协调。
+- 游标是 `run:<run_id>#<entry_id>`，从它之后开始读。
+- **凡是影响显示的帧都带游标**，包括 `lane_open`、中断和 `run_end`；只有心跳不带。
 
-## Exclusive lane ownership
+## 每个事件只属于一次运行
 
-Every event belongs to exactly one run. The main stream carries main-lane events plus
-the **parent-owned** task frames only: the Task tool call/result and task lifecycle
-artifacts (`artifact_type: task` — init/resume/status). Task-lane content (message and
-reasoning chunks, tool calls/results, `context_window`, `provenance`, errors,
-interrupts, steering delivery) is delivered exclusively by the task run's channel.
+主流只有主线事件，以及父级负责的任务帧：派活的调用和结果、任务状态（`artifact_type: task`）。任务内部的内容只走它自己的通道。
 
-A subagent runs detached from the turn that spawned it, so none of its graph's events
-reach the main stream. Its channel carries a fixed allowlist of side-channel events
-besides its chunks and tool frames: `context_window`, `provenance`, and a `file_operation`
-artifact as a path-only ping. Its `model_retry` / `model_fallback` and other ui/artifact
-events are not forwarded; the client renders model resilience for the main agent only.
+子 Agent 脱离父级运行，它的事件到不了主流。除内容和工具帧外，只转发 `context_window`、`provenance` 和只含路径的 `file_operation`；`model_retry` / `model_fallback` 等不转发。
 
-## Causal ordering
+## 顺序
 
-No cross-lane total order is promised. The promised causal chain per task run:
+通道之间不保证先后。一次任务运行内保证：
 
-1. The parent's Task tool call exists (main lane).
-2. `lane_open{task_run_id, task_id, cause, launch_tool_call_id?, description,
-   subagent_type, model?}` becomes visible. It carries enough to create the card, because the
-   Task result artifact may legitimately trail early task output. `launch_tool_call_id`
-   is nullable (a HITL continuation has no fresh Task call). `model` (`{id, provider}`)
-   is present only when the run uses a model other than its launcher's; it is the same
-   value admission writes to the row's `replay_facts.model`, which replay stamps on the
-   task artifact and `/tasks/{id}/status` returns.
-3. Task content begins.
-4. The terminal CAS commits (ledger).
-5. Cursor-bearing `run_end{outcome, finished?}` is appended. A task run's writer adds
-   `finished` (its CAS's finalized_at, epoch ms); a main-lane `run_end` has none.
+1. 父级的派活调用已存在。
+2. `lane_open{task_run_id, task_id, cause, launch_tool_call_id?, description, subagent_type, model?}` 可见。它足够建出卡片，因为派活结果可能晚于任务的早期输出。`launch_tool_call_id` 可以为空；`model` 只在和派活方不同时出现，与账本的 `replay_facts.model` 是同一个值。
+3. 任务内容开始。
+4. 终态写进账本。
+5. 追加带游标的 `run_end{outcome, finished?}`。任务运行带 `finished`（毫秒），主线不带。
 
-A mux or client must not render task frames before their anchor (2) is delivered or
-present in the snapshot.
+第 2 步没送达之前，不能显示任务内容。
 
-## Discovery
+## 怎么发现新运行
 
-Ledger rows do not notify connected consumers. A per-thread **control lane**
-(`subagent:control:{thread_id}`, a bounded Redis stream) announces
-`run_started{run_id}` for root turns and `task_run_started{run_id, task_id, cause,
-parent_run_id}` for task runs (the run-id field is named `run_id` and carries the
-task_run_id) push-style; because it is a stream, an attaching mux reads the backlog —
-there is no subscribe-after-snapshot race. It is MAXLEN-trimmed and best-effort; periodic
-ledger reconciliation is the backstop. `lane_open` alone is not discoverable (it
-lives inside the stream it announces).
+每个线程有一条**控制通道** `subagent:control:{thread_id}`（有长度上限的流），推送 `run_started{run_id}` 和 `task_run_started{run_id, task_id, cause, parent_run_id}`。它是流，后来的读者能读到积压，不会漏在快照和订阅之间。它尽力而为，由定期核对账本兜底。
 
-## Terminal semantics
+## 结束
 
-- `run_end` is written **only after** the terminal status is durably committed
-  (commit-then-signal), and nothing follows it on the run's stream. A task run's
-  `steering_returned` frames precede it, and so does a main-thread one: the `run_end`
-  writer adds it under the same once-only gate, only for chat-app steers the run
-  returned, read from their outbox rows after the finalize that settled them. The append is
-  idempotent by last-frame inspection; recovery finalizers (scanner, admission abort)
-  append it together with their CAS. A worker dying between CAS and XADD is healed by
-  ledger reconciliation — a terminal row whose stream lacks `run_end` closes the
-  channel from row truth, never by consumer timeout heuristics.
-- A run torn by transport loss gets **no** `run_end`: a stream with an undetectable
-  hole must resolve through the resync path, never read as complete.
-- The legacy two-empty-round handshake and task sentinel remain in force for streams
-  that predate v2 and for the main compatibility stream until root turns adopt v2
-  `run_end`; they are deleted per-consumer at cutover, not globally.
+- **先提交终态，再写 `run_end`**，之后这条流不再有内容。`steering_returned` 在它之前。
+- 写入前看最后一帧，所以可以重复执行。进程死在两步之间时，由核对账本补上：账本已是终态而流里没有 `run_end`，就按账本关闭通道，不靠超时猜。
+- 因传输丢失而断的运行**没有** `run_end`，必须走重新同步，不能当成完成。
 
-## Retention (correctness contract, not tuning)
+## 保留（这是正确性，不是调优）
 
-- An **active** run's stream must not expire or trim: retention is part of correctness.
-  It is bounded by an explicit byte/event quota; breaching the quota — or losing a
-  Redis write mid-run — finalizes the run `error(transport_lost)` and then resyncs
-  consumers to the terminal projection. Silent holes are never served.
-- A **terminal** run's stream may TTL after a minimum attach-grace window (a client that
-  just received `run_end` can still attach/replay); after expiry the snapshot owns the
-  transcript.
-- A cursor gap on an active stream returns **`resync_required`** — never
-  gap-and-continue. `resync_required` on an active run is preceded by its
-  `error(transport_lost)` finalize: a resync target must be a terminal projection.
-- **Implementation caveat**: task-run v2 streams now carry the same 2× MAXLEN
-  backstop as the main lane (content spill and control-frame appends alike). The
-  event/quota *circuit* for task content is still driven by the v1 leg's counter —
-  content is dual-written under one lock, so a breach tears the run for both keys —
-  and must move to a v2-native counter with the M8 deletion of the v1 leg.
+- **运行中**的流不能过期或被裁剪，由字节和事件数配额限制。超过配额或写 Redis 失败，运行以 `error(transport_lost)` 结束，读者重新同步，绝不悄悄缺一段。
+- **已结束**的流过了最短保留期可以过期，之后以快照为准。
+- 游标对不上时返回 `resync_required`，不跳过缺口。正在运行时，先以 `error(transport_lost)` 结束，再发它。
+- 现状：任务内容的配额仍由 v1 的计数器触发，拆 v1 时要把计数器移到 v2。
 
-## Snapshot
+## 快照
 
-History = checkpoints + ledger. Replay projects a task run's segment **iff its ledger
-row is terminal**; an in-flight run belongs to its stream, and the snapshot returns its
-resume cursor instead of its content. Because Postgres, checkpoints, and Redis cannot be
-sampled transactionally, the snapshot algorithm is a revalidation loop:
+历史 = 检查点 + 账本。**任务运行只有在账本里已结束时才由回放显示**；还在跑的属于它的流，快照只给续读的游标。三处存储无法同时取样，所以循环核对：
 
-1. Classify runs terminal / active from the ledger.
-2. Build the checkpoint projection for terminal runs.
-3. Sample active streams' high-water marks and anchor presence
-   (distinguishing "not opened yet" from "opened then lost").
-4. Re-read ledger statuses; if any classification changed, repeat.
-5. Return: projection + per-run cursors + already-satisfied anchor ids.
+1. 从账本分出已结束和运行中。
+2. 为已结束的建立显示内容。
+3. 记下运行中各条流的最新位置，以及 `lane_open` 是否已有。
+4. 重读账本，分类变了就重来。
+5. 返回显示内容、每次运行的游标、已满足的开场编号。
 
-## Consumers
+## 谁在读
 
-- **Foreground POST SSE** stays as a main-lane-only compatibility surface (gateway,
-  curl, OSS). A mux-exclusive client opts into dispatch with the
-  `X-Dispatch: background` request header and receives a **200**
-  `{status: "dispatched", run_id, …}` once the START txn has committed (a durable
-  receipt — the handler primes the workflow generator past START before responding)
-  instead of draining the POST body.
-- **Mux v2** carries all lanes (including main) as v2 frames over per-run streams; task
-  discovery comes from the control lane + ledger, and anchor ordering is enforced
-  server-side (frames buffer in Redis until the anchor is delivered or snapshotted).
-- **Socket control frames** (mux-level, cursorless — distinct from in-stream frames):
-  `chan_open{chan, lane, mode, started}` when the mux admits a channel (mode `replay`
-  for a live run, `drain` for a settled backlog; `started` = ledger started_at epoch
-  ms, the client orders per-task outcome votes by it), `chan_caught_up{chan}` once the
-  channel's cursor reaches the stream head recorded at open (the frames before it are
-  backlog the client presents as already rendered; the ones after arrived live), and
-  `chan_close{chan, reason}` when it releases one. `chan_close{reason: terminal, outcome}` carries the ledger
-  row's outcome — it is how a channel closes from row truth when the worker died
-  between the terminal CAS and the `run_end` append. On a task lane the row-truth close
-  also carries `finished` (the row's finalized_at, epoch ms), which the missing
-  `run_end` would have; a main-lane close never does, since `conversation_responses`
-  has no finalized_at. A channel its `run_end` closed gets `finished` from that frame,
-  which the mux forwards ahead of the close. Other reasons:
-  `resync_required` (cursor gap / aged-out stream) and `transport_error`.
-- Client item identity is `(lane, run_id, item_id)` — never a positional index. Delivery
-  is at-least-once: consumers keep a per-run applied-seq high-water mark; no semantic
-  dedup is required beyond it.
+- **前台 POST 流**：只含主线，兼容网关和 curl。带 `X-Dispatch: background` 的请求在运行登记后立即得到 200 `{status: "dispatched", run_id, …}`，不用读完正文。
+- **合并流 v2**：所有通道的 v2 帧走一个连接，由服务端保证上面的顺序。
+- **连接控制帧**（不带游标）：
+  - `chan_open{chan, lane, mode, started}`：`replay` 是运行中，`drain` 是已结束的积压。
+  - `chan_caught_up{chan}`：积压已读完，之后是实时的。
+  - `chan_close{chan, reason}`：`terminal` 带账本里的 `outcome`，任务通道还带 `finished`；其他原因是 `resync_required` 和 `transport_error`。
+- 客户端用 `(lane, run_id, item_id)` 认一条内容，不用位置。至少送达一次：每次运行记住已处理到的 `seq` 即可去重。

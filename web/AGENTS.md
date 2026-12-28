@@ -17,6 +17,19 @@ pnpm lint         # ESLint 10 flat config；错误必须清零，警告仅供参
 
 流式性能基准在 `e2e/perf/`，用 `PERF=1` 开启，参数和用法见 [`e2e/perf/README.md`](e2e/perf/README.md)。
 
+## 目录
+
+| 位置 | 内容 |
+|---|---|
+| `src/pages/` | 按页面分：`ChatAgent`（对话、文件面板、工作流和研究表单）、`Dashboard`、`MarketView`、`SimAccount`（模拟账户）、`Orders`、`Automations`、`Settings`、`SharedChat` 等 |
+| `src/api/`、`src/hooks/`、`src/lib/` | 请求客户端、跨页面数据、共用工具（`queryKeys`、`authToken`、`format`） |
+| `src/components/ui/`、`src/styles/` | 基础组件、颜色和样式变量 |
+| `src/locales/` | 中英文案 |
+| `*-preview.html`、各处 `__preview__/` | 开发用的组件预览页，不进发布包 |
+| `e2e/`、`scripts/` | Playwright 用例和性能基准；构建检查 |
+
+路由在 `src/App.tsx` 和 `src/components/Main/`。
+
 ## 容易踩的坑（Landmines）
 
 ### 认证和网络
