@@ -28,7 +28,7 @@ except ModuleNotFoundError:  # imported as a package module (tests)
 from typing import List, Optional
 
 from mcp_servers._gateway import call
-from mcp_servers._schemas import OBJECT, RECORDS, STR, TRUNCATED, described, envelope_schema, output_model
+from mcp_servers._schemas import OBJECT, RECORDS, STR, STR_LIST, TRUNCATED, described, envelope_schema, output_model
 
 mcp = MCPServer("SecDataMCP")
 
@@ -37,7 +37,7 @@ _URL = described(STR, "The filing's official address, to cite.")
 
 _OUT_GET_FINANCIALS = output_model(
     "GetFinancialsOut",
-    envelope_schema(RECORDS, echo={"period": STR, "not_tagged": described(OBJECT, "Symbol to the main metrics it does not tag."), "failed": _FAILED}),
+    envelope_schema(RECORDS, echo={"period": STR, "not_tagged": described(OBJECT, "Symbol to the main metrics it does not tag."), "not_checked": described(STR_LIST, "Symbols whose quarters were not all held against the filed statements."), "failed": _FAILED}),
 )
 
 
@@ -52,7 +52,7 @@ def get_financials(symbols: List[str], period: str = "annual", count: int = 4) -
         count: Newest periods of each, 1 to 10.
 
     Returns:
-        dict: {count, data, source, not_tagged, failed}. data: one flat dict per
+        dict: {count, data, source, not_tagged, not_checked, failed}. data: one flat dict per
         company and period, ascending: {symbol, period_end, fiscal_label "FY2026",
         currency, revenue, gross_profit, operating_income, net_income,
         operating_cashflow, capex, free_cashflow, assets, equity, debt_total,

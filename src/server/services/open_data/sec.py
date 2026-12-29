@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import time
 from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -27,6 +28,9 @@ SOURCE = Source("SEC EDGAR", interval_s=0.13, hosts=frozenset({"www.sec.gov", "d
 MAX_SYMBOLS = 20
 MAX_PERIODS = 10
 DAY_S = 24 * 3600
+#: Quarterly figures are held against each report's statements, some six pages a
+#: report. What is not read by then is given as filed, and said to be.
+_CHECK_WITHIN_S = 40
 #: Said to be missing when a company does not tag it, so a hole in a table is
 #: known for what it is. Others are left out in silence: a bank has no margin.
 #: Beside what a research reads per quarter.
@@ -121,14 +125,15 @@ def _count(value: Any, most: int, what: str) -> int:
 # --- statements ---------------------------------------------------------------
 
 
-def _statement_rows(facts: dict[str, Any], filings: list[dict[str, Any]], period: str, count: int) -> tuple[list[dict[str, Any]], str]:
-    """The last ``count`` periods, oldest first, and the reporting currency."""
+def _statement_rows(facts: dict[str, Any], filings: list[dict[str, Any]], count: int, series: dict[str, Any] | None = None) -> tuple[list[dict[str, Any]], str]:
+    """The last ``count`` periods, oldest first, and the reporting currency:
+    the quarters of ``series``, or years."""
     now = datetime.now(UTC)
     profile = core.facts_profile(facts)
     years = _fiscal_years(facts, filings)
-    if period == "quarter":
+    if series is not None:
         rows = []
-        for q in core.quarterly_series(facts, filings, now, count=count, extra=_QUARTER_EXTRA)["quarters"]:
+        for q in series["quarters"]:
             values = {m: v["value"] for m, v in q["values"].items()}
             row = {"period_end": q["end"], "period_start": q["start"], "fiscal_label": q["label"], **{k: v for k, v in values.items() if not k.startswith("_")}}
             revenue, operating = values.get("revenue"), values.get("operating_income")
@@ -193,13 +198,8 @@ def _latest_annual(facts: dict[str, Any], filings: list[dict[str, Any]]) -> list
     return [o for o in observations if o["end"] == last]
 
 
-async def _on_their_lines(cik: str, facts: dict[str, Any], filings: list[dict[str, Any]], user_id: str | None) -> dict[str, Any]:
-    """The facts with a metric whose tag sits on another line read from its own
-    (``company_research.statements``). Without the filing's pages, as they are."""
-    seen = await asyncio.to_thread(_latest_annual, facts, filings)
-    if not seen or not await saved_identity(user_id):
-        return facts
-    accession = max(seen, key=lambda o: o["published_at"])["accession"]
+async def _lines(cik: str, accession: str, user_id: str | None) -> list[dict[str, Any]]:
+    """The lines of a filing's primary statements."""
 
     async def make() -> list[dict[str, Any]]:
         headers = await _headers(user_id, archive=True)
@@ -208,12 +208,56 @@ async def _on_their_lines(cik: str, facts: dict[str, Any], filings: list[dict[st
         bodies = await asyncio.gather(*(SOURCE.get(_url(cik, accession, name), headers=headers) for name, _ in pages))
         return [{**line, "kind": kind} for (_, kind), body in zip(pages, bodies, strict=True) for line in statements.read_statement(body.decode("utf-8", "replace"))]
 
+    return await remembered("sec", f"lines:v2:{accession}", 7 * DAY_S, make)
+
+
+async def _quarters(cik: str, facts: dict[str, Any], filings: list[dict[str, Any]], count: int, user_id: str | None, until: float) -> tuple[dict[str, Any], bool]:
+    """The quarterly series, a figure on no statement replaced by the one that
+    is on one, and whether every report behind it was read in time."""
+
+    def series_of(held: dict[str, Any]) -> dict[str, Any]:
+        return core.quarterly_series(held, filings, datetime.now(UTC), count=count, extra=_QUARTER_EXTRA)
+
+    series = await asyncio.to_thread(series_of, facts)
+    reports = {part["accession"] for q in series["quarters"] for v in q["values"].values() for part in v["parts"]}
+    if not reports or not await saved_identity(user_id):
+        return series, not reports
+    reading = {asyncio.create_task(_lines(cik, accession, user_id)): accession for accession in sorted(reports)}
     try:
-        lines = await remembered("sec", f"lines:{accession}", 7 * DAY_S, make)
+        done, _ = await asyncio.wait(reading, timeout=max(0.0, until - time.monotonic()))
+    finally:
+        for task in reading:
+            task.cancel()
+    read = {}
+    for task in done:
+        if error := task.exception():
+            if not isinstance(error, SourceError):
+                raise error
+        elif lines := task.result():
+            read[reading[task]] = lines
+    if read:
+        tags = core.tag_table(core.facts_profile(facts)["taxonomy"])
+        series, _ = await asyncio.to_thread(statements.quarters_on_statements, facts, series_of, read, tags)
+    return series, len(read) == len(reports)
+
+
+async def _on_their_lines(cik: str, facts: dict[str, Any], filings: list[dict[str, Any]], user_id: str | None) -> dict[str, Any]:
+    """The facts with a metric whose tag sits on another line read from its own
+    (``company_research.statements``). Without the filing's pages, as they are."""
+    seen = await asyncio.to_thread(_latest_annual, facts, filings)
+    if not seen or not await saved_identity(user_id):
+        return facts
+    accession = max(seen, key=lambda o: o["published_at"])["accession"]
+
+    try:
+        lines = await _lines(cik, accession, user_id)
     except SourceError:
         return facts
     taxonomy = core.facts_profile(facts)["taxonomy"]
     tags = core.tag_table(taxonomy)
+    facts, redated = statements.years_dated_as_quarters(facts, taxonomy, tags, {accession: lines})
+    if redated:
+        seen = await asyncio.to_thread(_latest_annual, facts, filings)
     return statements.corrected(facts, taxonomy, tags, statements.misread(seen, {accession: lines}, tags))
 
 
@@ -228,6 +272,7 @@ async def financials(args: dict[str, Any], user_id: str | None) -> dict[str, Any
     if period not in ("annual", "quarter"):
         raise SourceError("invalid_argument", "period must be annual or quarter")
     count = _count(args.get("count", 4), MAX_PERIODS, "count")
+    until = time.monotonic() + _CHECK_WITHIN_S
 
     async def one(symbol: str) -> dict[str, Any]:
         cik, name = await _company(symbol, user_id)
@@ -236,18 +281,19 @@ async def financials(args: dict[str, Any], user_id: str | None) -> dict[str, Any
             listed = await _filings(cik, user_id)
             facts = await SOURCE.json(f"{API}/api/xbrl/companyfacts/CIK{cik}.json", headers=await _headers(user_id))
             facts = await _on_their_lines(cik, facts, listed["filings"], user_id)
-            rows, currency = await asyncio.to_thread(_statement_rows, facts, listed["filings"], period, count)
-            return {"rows": rows, "currency": currency}
+            series, checked = await _quarters(cik, facts, listed["filings"], count, user_id, until) if period == "quarter" else (None, True)
+            rows, currency = await asyncio.to_thread(_statement_rows, facts, listed["filings"], count, series)
+            return {"rows": rows, "currency": currency, "checked": checked}
 
-        kept = await remembered("sec", f"statements:v2:{cik}:{period}:{count}", 1800, make)
+        kept = await remembered("sec", f"statements:v3:{cik}:{period}:{count}", 1800, make)
         rows = [{"symbol": symbol.strip().upper(), "currency": kept["currency"], **{k: v for k, v in r.items() if v is not None},
                  "source_url": _url(cik, r["accession"]) if r.get("accession") else None} for r in kept["rows"]]
         if not rows:
             raise SourceError("not_found", f"{symbol} has no tagged {period} statements")
-        return {"rows": rows, "name": name, "missing": [m for m in _CORE_METRICS if all(m not in r for r in rows)]}
+        return {"rows": rows, "name": name, "checked": kept["checked"], "missing": [m for m in _CORE_METRICS if all(m not in r for r in rows)]}
 
     results = await asyncio.gather(*(one(s) for s in symbols), return_exceptions=True)
-    data, failed, missing = [], {}, {}
+    data, failed, missing, unchecked = [], {}, {}, []
     for symbol, result in zip(symbols, results, strict=True):
         key = symbol.strip().upper()
         if isinstance(result, SourceError):
@@ -258,10 +304,12 @@ async def financials(args: dict[str, Any], user_id: str | None) -> dict[str, Any
             data += result["rows"]
             if result["missing"]:
                 missing[key] = result["missing"]
+            if not result["checked"]:
+                unchecked.append(key)
     if not data:
         first = next(r for r in results if isinstance(r, SourceError))
         raise SourceError(first.code, "; ".join(dict.fromkeys(failed.values())))
-    return {"data": data, "period": period, **({"not_tagged": missing} if missing else {}), **({"failed": failed} if failed else {})}
+    return {"data": data, "period": period, **({"not_tagged": missing} if missing else {}), **({"not_checked": unchecked} if unchecked else {}), **({"failed": failed} if failed else {})}
 
 
 # --- segments -----------------------------------------------------------------

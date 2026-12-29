@@ -893,7 +893,7 @@
       "    count: Newest periods of each, 1 to 10.",
       "",
       "Returns:",
-      "    dict: {count, data, source, not_tagged, failed}. data: one flat dict per",
+      "    dict: {count, data, source, not_tagged, not_checked, failed}. data: one flat dict per",
       "    company and period, ascending: {symbol, period_end, fiscal_label \"FY2026\",",
       "    currency, revenue, gross_profit, operating_income, net_income,",
       "    operating_cashflow, capex, free_cashflow, assets, equity, debt_total,",

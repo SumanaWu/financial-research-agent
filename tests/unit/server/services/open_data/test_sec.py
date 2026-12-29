@@ -168,6 +168,57 @@ async def test_revenue_is_the_top_line_of_the_income_statement_not_a_larger_tota
     assert row["revenue"] == 160 and row["tags"]["revenue"] == contract
 
 
+def _income_page(spans, *values):
+    heads = "".join(f'<th class="th">{m} Months Ended</th>' for m, _ in spans)
+    days = "".join(f'<th class="th"><div>{d}</div></th>' for _, d in spans)
+    cells = "".join(f'<td class="nump">{v}<span></span></td>' for v in values)
+    return (f'<table class="report"><tr><th class="tl" rowspan="2"><strong>Operations - USD ($)</strong></th>{heads}</tr><tr>{days}</tr>'
+            f"""<tr><td class="pl"><a onclick="Show.showAR( this, 'defref_us-gaap_NetIncomeLoss', window );">Net income</a></td>{cells}</tr></table>""")
+
+
+@pytest.fixture
+def fourth_quarter(edgar, monkeypatch):
+    """The annual report tags the whole year's net income as its last quarter's."""
+    recent = edgar.pages["CIK0000000007.json"]["filings"]["recent"]
+    for key, value in {"accessionNumber": "0001-25-000009", "form": "10-Q", "filingDate": "2025-11-01", "acceptanceDateTime": "2025-11-01T21:00:00.000Z", "reportDate": "2025-09-30",
+                       "items": "", "primaryDocument": "q.htm", "primaryDocDescription": "10-Q"}.items():
+        recent[key].append(value)
+    rows = edgar.pages["facts"]["facts"]["us-gaap"]["NetIncomeLoss"]["units"]["USD"]
+    rows += [{**rows[0], "start": "2025-10-01"}] + [{"accn": "0001-25-000009", "form": "10-Q", "start": start, "end": "2025-09-30", "val": value} for start, value in (("2025-07-01", 6), ("2025-01-01", 15))]
+    listed = "<Report><HtmlFileName>R4.htm</HtmlFileName><ShortName>Statements of Operations</ShortName><MenuCategory>Statements</MenuCategory></Report>"
+    filed = {"000126000001": _income_page([(12, "Dec. 31, 2025")], 20), "000125000009": _income_page([(3, "Sep. 30, 2025"), (9, "Sep. 30, 2025")], 6, 15)}
+
+    async def page(self, url, *, params=None, headers=None):
+        accession, name = url.rsplit("/", 2)[1:]
+        if accession not in filed:
+            raise SourceError("not_found", "no such page")
+        return (listed if name == "FilingSummary.xml" else filed[accession]).encode()
+
+    monkeypatch.setattr(Source, "get", page)
+    return filed
+
+
+@pytest.mark.asyncio
+async def test_a_year_tagged_as_a_quarter_gives_way_to_the_statements(fourth_quarter) -> None:
+    out = await open_data.call("sec_financials", {"symbols": ["CO"], "period": "quarter"}, "u")
+    assert [r["net_income"] for r in out["data"]] == [6, 5] and "net_income" in out["data"][-1]["derived"] and "not_checked" not in out
+
+
+@pytest.mark.asyncio
+async def test_quarters_not_checked_are_given_as_filed_and_said_to_be(fourth_quarter, monkeypatch) -> None:
+    ask = {"symbols": ["CO"], "period": "quarter"}
+    # Without an identity the archive does not answer.
+    out = await open_data.call("sec_financials", ask, None)
+    assert out["data"][-1]["net_income"] == 20 and out["not_checked"] == ["CO"]
+    # One report's pages missing.
+    kept = fourth_quarter.pop("000125000009")
+    assert (await open_data.call("sec_financials", ask, "u"))["not_checked"] == ["CO"]
+    # Out of time.
+    fourth_quarter["000125000009"] = kept
+    monkeypatch.setattr(sec, "_CHECK_WITHIN_S", 0)
+    assert (await open_data.call("sec_financials", ask, "u"))["not_checked"] == ["CO"]
+
+
 @pytest.mark.asyncio
 async def test_a_current_report_brings_its_release_and_an_old_filing_is_found(monkeypatch) -> None:
     """Live runs fetched both from SEC themselves, under a made-up email."""
