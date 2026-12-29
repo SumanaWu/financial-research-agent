@@ -32,14 +32,11 @@ workflow_timeout: 21600  # seconds (6 hours) — matches background_execution.ab
 sse_keepalive_interval: 15  # seconds
 
 # Feature Flags (operator-only infra toggles; never exposed to users)
-result_log_db_enabled: true
-redis_warm_on_startup: true
 # Fetch the built-in brokerages' logos at startup, so a cold cache never leaves
 # a viewer waiting on a broker's site. Off here, so a stack that never shows a
 # brokerage does not reach their sites as it boots; a deployment that does
 # turns it on in its APP_ENV overlay.
 brokerage_marks_warm_on_startup: false
-langsmith_tracing: false
 # Off: a middleware hook's LangSmith run keeps its name, timing, outputs and
 # errors but not its inputs, and a graph node's run records how many messages
 # its state held rather than the messages, which the model call's own run
@@ -126,11 +123,7 @@ background_execution:
   subagent_collector_timeout: 120        # Initial collector deadline in seconds (waits for subagents after main turn ends)
   subagent_orphan_collector_timeout: 600 # Idle timeout in seconds for orphan collector — resets on any subagent progress (new events, tool calls)
 
-  # Streaming & queue settings
-  subagent_task_max_wait: 30            # Max seconds to wait for subagent task to appear in registry
-
   # Subagent captured-event memory bounds
-  in_memory_event_tail_max_events: 1000  # Per-subagent hot tail size (older events spill to Redis)
   spill_subagent_events_to_redis: true   # Kill-switch for per-event Redis spill
 
   # Timeout settings
@@ -164,13 +157,7 @@ redis:
 
   # Cache TTL settings (seconds)
   ttl:
-    results_list: 300  # Results list cache TTL (5 minutes)
-    result_detail: 900  # Result detail cache TTL (15 minutes)
-    metadata: 900  # Metadata tags/tickers cache TTL (15 minutes)
-    metadata_summary: 600  # Metadata summary cache TTL (10 minutes)
     workflow_events: 86400  # Workflow event buffer TTL (24 hours)
-    workflow_status: 3600   # Completed/cancelled workflow status key TTL (1 hour)
-    cancel_flag: 300        # Workflow cancel flag TTL (5 minutes)
     market_watch: 21600     # Market watch list TTL (6 hours)
     memo_metadata_inflight: 300  # Cross-worker visibility of in-flight memo metadata tasks (5 minutes)
     memo_metadata_cancel: 60     # Cooperative cross-worker cancel flag for memo metadata (1 minute)

@@ -51,19 +51,7 @@ class BackgroundExecutionConfig(BaseModel):
         default=600, description="Orphan subagent collector idle timeout in seconds"
     )
 
-    # Streaming & queue settings
-    subagent_task_max_wait: int = Field(
-        default=30, description="Max seconds to wait for subagent task to appear in registry"
-    )
-
     # Subagent event capture
-    in_memory_event_tail_max_events: int = Field(
-        default=1000,
-        description=(
-            "Max captured-event records held in the in-memory hot tail per subagent task. "
-            "Older events spill to Redis."
-        ),
-    )
     spill_subagent_events_to_redis: bool = Field(
         default=True,
         description=(
@@ -128,23 +116,11 @@ class BackgroundExecutionConfig(BaseModel):
 class RedisTTLConfig(BaseModel):
     """Redis TTL settings for various cache types."""
 
-    results_list: int = Field(default=300, description="Results list cache TTL (5 minutes)")
-    result_detail: int = Field(default=900, description="Result detail cache TTL (15 minutes)")
-    metadata: int = Field(default=900, description="Metadata tags/tickers cache TTL (15 minutes)")
-    metadata_summary: int = Field(
-        default=600, description="Metadata summary cache TTL (10 minutes)"
-    )
     workflow_events: int = Field(
         default=86400, description="Workflow event buffer TTL (24 hours)"
     )
     ohlcv: Dict[str, int] = Field(
         default_factory=dict, description="Per-interval OHLCV cache TTLs"
-    )
-    workflow_status: int = Field(
-        default=3600, description="TTL for completed/cancelled workflow status keys (1 hour)"
-    )
-    cancel_flag: int = Field(
-        default=300, description="TTL for workflow cancel flag (5 minutes)"
     )
     market_watch: int = Field(default=21600, description="Market watch list TTL in seconds")
     memo_metadata_inflight: int = Field(
@@ -582,16 +558,9 @@ class InfrastructureConfig(BaseModel):
     )
 
     # Feature Flags
-    result_log_db_enabled: bool = Field(
-        default=True, description="Enable result logging to database"
-    )
-    redis_warm_on_startup: bool = Field(
-        default=True, description="Enable Redis cache warming on startup"
-    )
     brokerage_marks_warm_on_startup: bool = Field(
         default=False, description="Fetch the built-in brokerages' logos on startup"
     )
-    langsmith_tracing: bool = Field(default=False, description="Enable LangSmith tracing")
     langsmith_full_payloads: bool = Field(
         default=False,
         description="Trace middleware inputs and graph nodes' messages to LangSmith",

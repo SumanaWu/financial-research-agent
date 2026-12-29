@@ -252,10 +252,6 @@ class SystemFlag(NamedTuple):
     min_tier: int | None
 
 
-def get_feature_specs() -> dict[str, FeatureSpec]:
-    return dict(FEATURES)
-
-
 def system_flag(key: str) -> SystemFlag:
     """Deployment-level state of a feature: catalog defaults overlaid with the
     config.yaml ``features:`` entry (unset fields inherit the catalog)."""

@@ -103,20 +103,8 @@ def get_news_data_providers() -> list[dict]:
     return [p.model_dump() for p in providers]
 
 
-def is_result_log_db_enabled() -> bool:
-    return get_infrastructure_config().result_log_db_enabled
-
-
-def is_redis_warm_on_startup_enabled() -> bool:
-    return get_infrastructure_config().redis_warm_on_startup
-
-
 def is_brokerage_marks_warm_on_startup_enabled() -> bool:
     return get_infrastructure_config().brokerage_marks_warm_on_startup
-
-
-def is_langsmith_tracing_enabled() -> bool:
-    return get_infrastructure_config().langsmith_tracing
 
 
 def is_langsmith_full_payloads_enabled() -> bool:
@@ -359,30 +347,6 @@ def get_redis_socket_connect_timeout() -> int:
     return get_infrastructure_config().redis.socket_connect_timeout
 
 
-def get_redis_ttl_results_list() -> int:
-    return get_infrastructure_config().redis.ttl.results_list
-
-
-def get_redis_ttl_result_detail() -> int:
-    return get_infrastructure_config().redis.ttl.result_detail
-
-
-def get_redis_ttl_metadata() -> int:
-    return get_infrastructure_config().redis.ttl.metadata
-
-
-def get_redis_ttl_metadata_summary() -> int:
-    return get_infrastructure_config().redis.ttl.metadata_summary
-
-
-def get_redis_ttl_workflow_status() -> int:
-    return get_infrastructure_config().redis.ttl.workflow_status
-
-
-def get_redis_ttl_cancel_flag() -> int:
-    return get_infrastructure_config().redis.ttl.cancel_flag
-
-
 def get_market_watch_min_interval() -> int:
     return get_infrastructure_config().market_watch.min_interval_seconds
 
@@ -498,15 +462,6 @@ def get_subagent_orphan_collector_timeout() -> float:
 
 def get_event_storage_backend() -> str:
     return get_infrastructure_config().background_execution.event_storage_backend
-
-
-def get_subagent_task_max_wait() -> int:
-    return get_infrastructure_config().background_execution.subagent_task_max_wait
-
-
-def get_in_memory_event_tail_max_events() -> int:
-    """Max captured-event records held in the per-subagent in-memory hot tail."""
-    return get_infrastructure_config().background_execution.in_memory_event_tail_max_events
 
 
 def is_subagent_event_redis_spill_enabled() -> bool:
