@@ -348,3 +348,25 @@ def test_a_sum_named_as_a_fact_is_the_calculated_one(tmp_path) -> None:
     quarters = [{"label": f"FY2025 Q{n}", "end": f"2025-0{3 * n}-30", "values": {"revenue": {"value": 1e8 * n, "sources": [f"q{n}"]}}} for n in (1, 2, 3)]
     aliases = fact_aliases([], {}, quarters)
     assert aliases["fact:revenue:FY2025Q1-Q3:sum"]["value"] == aliases["calc:revenue:FY2025Q1-Q3:sum"]["value"] == 6e8
+
+
+def test_a_fall_told_once_holds_for_each_figure_after_it(tmp_path) -> None:
+    told = "The decrease was driven by a decline in the commercial portfolio of $947 million and the consumer portfolio of $539 million, partially offset by an increase in investor loans of $605 million."
+    found = paragraph_numbers(told)
+    assert -947e6 in found and -539e6 in found and -605e6 not in found
+    refs = _folder(tmp_path, rows=[["Region", "2025", "Change %"], ["APAC", "100", "(5.6)%"], ["Americas", "90", "(2.7)%"], ["EMEA", "80", "(4.4)%"]])
+    assert _wrong(refs, "亚太、美洲和欧洲收入分别下降 5.6%、2.7% 和 4.4%", "a#table-p1") == []
+    assert _wrong(refs, "亚太收入下降 5.6%，美洲增长 2.7%", "a#table-p1")
+
+
+def test_a_rough_figure_does_not_meet_another_s_minus_by_chance(tmp_path) -> None:
+    refs = _folder(tmp_path, [("operating_cashflow", "2025-12-31", -5.2e8)])
+    refs.paragraphs["a#mdna-p1"], refs.kind_of["a#mdna-p1"] = "an upfront payment of $500.0 million", "paragraph:mdna"
+    assert _wrong(refs, "收到 5 亿美元预付款", "a:operating_cashflow:2025-12-31", "a#mdna-p1") == []
+    assert _wrong(refs, "经营现金流 5.20 亿美元", "a:operating_cashflow:2025-12-31")
+
+
+def test_the_points_after_two_rates_are_their_difference(tmp_path) -> None:
+    refs = _folder(tmp_path, rows=[["", "2023", "2025"], ["Debt ratio", "88.5%", "88.0%"]])
+    assert _wrong(refs, "资产负债率由 88.5% 降至 88.0%（-0.5 个百分点）", "a#table-p1") == []
+    assert _wrong(refs, "资产负债率由 88.5% 降至 88.0%（-1.5 个百分点）", "a#table-p1")

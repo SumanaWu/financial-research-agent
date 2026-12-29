@@ -121,6 +121,7 @@ def text_numbers(text: str) -> list[dict]:
                 "points": unit in ("个百分点", "基点", "个基点"),
                 "at": match.span(),
                 "scale": scale,
+                "fell": negative and not match.group("sign"),
             }
         )
     return _with_listed(text, found)
@@ -206,7 +207,10 @@ def paragraph_numbers(text: str, told: bool = False, bare: float = 0) -> list[fl
 
     def add(value: float, start: int, end: int) -> None:
         around = re.split(r"[.;]\s", text[max(0, start - 40): start])[-1] + " " + re.split(r"[.;,]", text[end: end + 16])[0]
-        fell = value > 0 and (_EN_FALL.search(around) or _EN_FALL_OF.search(text[max(0, start - 120): start])
+        # "a decline in loans of $947 million and deposits of $539 million": one word for both.
+        clause = re.split(r"[.;]\s", text[max(0, start - 240): start])[-1]
+        last_fall, last_rise = (max((m.start() for m in p.finditer(clause)), default=-1) for p in (_EN_FALL, _EN_RISE))
+        fell = value > 0 and (last_fall > last_rise and re.search(r"\band\b|,", clause[last_fall:]) or _EN_FALL.search(around) or _EN_FALL_OF.search(text[max(0, start - 120): start])
                               or _EN_FALL_LIST.search(re.split(r"[.;]\s", text[max(0, start - 200): start])[-1]) or _EN_LESS.match(text[end:]) or _EN_FALL_NEXT.match(text[end:]))
         if not (told and fell and not _EN_RISE.search(text[max(0, start - 120): end + 60])):
             values.append(value)
@@ -1310,6 +1314,10 @@ def _follows(number: dict, matched: list[dict], cited: list[float] = ()) -> bool
             made += [(a + b) / c for a, b, c in permutations(amounts, 3)]
         if any(abs(x - target) <= slack for x in made):
             return True
+        if number.get("points") and number["text"][0] in "-−+":  # "降至 88.0%（-0.5 个百分点）": of the two before it
+            two = [m for m in same if m["at"][1] <= number["at"][0] and not m.get("points")][-2:]
+            if len(two) == 2 and abs(two[1]["value"] - two[0]["value"] - number["value"]) <= number["precision"] + sum(m["precision"] for m in two):
+                return True
         if number["kind"] == "ratio" and any(abs(1 - m["value"] - target) <= 1e-9 for m in same):
             return True
     if _CHANGE_WORDS.search(number["context"][-12:] + (number.get("after") or "")):
@@ -1383,7 +1391,8 @@ def sign_lost(refs: "References", known: list[str], number: dict) -> bool:
     before it. A paragraph beside it tells an outflow by its size too, so a
     look-up alone finds the size and is content."""
     facts = [value for ref in known if "#" not in ref for _m, _p, value, _own in refs.facts.get(ref, [])]
-    if not number["value"] or matches(number, facts) or not matches({**number, "value": -number["value"]}, facts):
+    # A figure told roughly ("5 亿") meets another's size by chance.
+    if not number["value"] or number["precision"] > 0.02 * abs(number["value"]) or matches(number, facts) or not matches({**number, "value": -number["value"]}, facts):
         return False
     if number["value"] < 0:
         # A rate that fell may be the size of another that rose: its own source tells.
@@ -1404,6 +1413,12 @@ def match_text(refs, known, text, calcs=None) -> list[tuple[dict, bool, dict | N
         return not matches(number, falls) and matches({**number, "value": -number["value"]}, falls) and not matches(number, worked, REL_TOLERANCE)
 
     rows = [(number, *((False, None) if sign_lost(refs, known, number) or reversed_fall(number) else _match_number(refs, known, number, values, worked))) for number in text_numbers(str(text))]
+    for i in range(1, len(rows)):  # "分别下降 5.6%、2.7% 和 4.4%": the word is told once
+        (before, _, _), (number, ok, total) = rows[i - 1], rows[i]
+        between = str(text)[before["at"][1]:number["at"][0]]
+        if not ok and number["value"] > 0 and before["fell"] and before["kind"] == number["kind"] and re.fullmatch(r"\s*(?:、|和|及|与)\s*", between):
+            number["fell"] = True
+            rows[i] = (number, matches({**number, "value": -number["value"]}, values), total)
     held = [number for number, ok, _ in rows if ok]
     own = [abs(value) for ref in known for _m, _p, value, first in refs.facts.get(ref, []) if first]
     own += [abs(entry["value"]) for alias, entry in (getattr(refs, "aliases", None) or {}).items() if alias.endswith(":sum") and set(known).issuperset(entry["sources"])]
