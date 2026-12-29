@@ -45,7 +45,7 @@ pnpm run preview -- --host localhost --web-env ../../web/.env \
 
 - 特意用 `--host localhost` 而不是回环 IP：cookie 不看端口，同主机名的控制台才能像生产的两个子域那样共享会话。
 - 预览有自己的用户数据目录。与已安装的应用共用，会让*已安装的*应用误以为它的前端预留了窗口按钮区，而这正是预览要发现的问题。
-- **凡是构建都写 `pnpm run`，不要只写 `pnpm`。** `pnpm <名字>` 只在 pnpm 没有同名命令时才执行脚本，而且失败是静默的：以前的 `pnpm pack` 会悄悄生成 **tarball**、留下旧产物并返回 0。
+- **凡是构建都写 `pnpm run`，不要只写 `pnpm`。** `pnpm <名字>` 只在 pnpm 没有同名命令时才执行脚本，而且失败是静默的：例如 `pnpm pack` 会悄悄生成 **tarball**、留下旧产物并返回 0。
 - **`postinstall` 那一行不能删。** Electron 42 去掉了自带的 postinstall，`require('electron')` 会在首次使用时才下载；`install-electron` 把下载放回安装阶段，失败就是安装失败。`pnpm-workspace.yaml` 的 `allowBuilds` 只列 `sharp`，也是因为 electron 和 electron-builder 都没有需要批准的构建脚本。
 
 最低支持 macOS **12**（由 Electron 38 提高）。
@@ -113,7 +113,7 @@ pnpm run preview -- --host localhost --web-env ../../web/.env \
 
 隐藏标题栏后，窗口顶部交给了页面。只有页面接手才安全：两个 SPA 都为 macOS 窗口按钮预留 38px 的拖动区；没有预留的页面，按钮会压在页面标题上，**而且**整个窗口没有可拖动区域，根本移不动。
 
-- **每个 SPA 在 `index.html` 里声明，不在 bundle 里**（`#window-drag`，由同一文档根据桥加上的 `desktop-mac` 类显示）。因为它要在每个路由都成立（以前放在侧栏，登出的窗口没有预留，下次启动就变回普通标题栏），也要在 bundle 加载失败时成立。有侧栏的地方另放一块 38px 的占位，让标题从按钮下方开始。
+- **每个 SPA 在 `index.html` 里声明，不在 bundle 里**（`#window-drag`，由同一文档根据桥加上的 `desktop-mac` 类显示）。因为它要在每个路由都成立（如果放在侧栏，登出的窗口就没有预留，下次启动会变回普通标题栏），也要在 bundle 加载失败时成立。有侧栏的地方另放一块 38px 的占位，让标题从按钮下方开始。
 - **bundle 起来后拖动区会变宽。** 各 SPA 的 `styles/chrome.css` 在 `html.desktop-mac` 下把框架变成标题栏：侧栏占位本身可拖，`[data-chrome~="drag"]` 标记标题行，`.chrome-drag-strip` 给没有标题的列一条 38px 的带子。交互元素和文档声明 `no-drag`，否则拖动区会吞掉鼠标。**Playwright 测不了这些**：它的鼠标事件是合成的，到不了判定 `-webkit-app-region` 的地方。改动后要亲手拖动窗口检查。
 - **外观靠特性检测，不靠假设。** 每次加载后，壳读取页面声明 `<meta name="finworkbench-window-chrome" content="reserves">`（`pageFacts.js` 的 `CHROME_DECLARATION`），记在 `appChrome`，建窗口时使用。用声明而不用测量，因为预留区只在壳说标题栏已隐藏之后才绘制。
   - 没有 meta 只有在服务器真正提供了页面（2xx）时才算“否”；错误页不记录。状态属于文档，所以 SPA 启动时的 `replaceState` 不影响它。加载失败没有状态：Chromium 的错误页提交在失败的 URL 上，否则会沿用它替换的那一页的 200。
