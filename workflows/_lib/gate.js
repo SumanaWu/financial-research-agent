@@ -91,6 +91,11 @@
     item.sources.every((s) => typeof s === 'string' && s.length <= 200)
   const numbered = (rows) => rows.map(([i, item]) => `${i}. ${JSON.stringify(item)}`).join('\n')
 
+  // The program swaps a table's short ID for the filing values behind it, which
+  // no table lists: a checker is shown the IDs the writer cited.
+  const asCited = new WeakMap()
+  const shown = (item) => asCited.has(item) ? { ...item, sources: asCited.get(item) } : item
+
   // The program's own corrections applied to the claims: citations, and the
   // sentence itself when a placeholder in it became a figure.
   const mergeFixes = (items, fixes, frozen = new Set(), onFix = () => {}) => {
@@ -100,6 +105,7 @@
       if (!item || frozen.has(item)) continue
       const next = { ...item, sources: fix.sources }
       for (const f of TEXT_FIELDS) if (typeof fix[f] === 'string') next[f] = fix[f]
+      if (fix.expanded && !fix.replaced) asCited.set(next, [...new Set([...(asCited.get(item) || item.sources), ...fix.expanded])])
       out[fix.claim] = next
       onFix(fix, item)
     }
@@ -165,7 +171,7 @@
         goal: `${unit.verifyAsk || VERIFY_ASK(unit.label)}${marked(subset) ? ` ${VERIFY_VIEW}` : ''}${worked(subset) ? ` ${VERIFY_CALC}` : ''}`,
         deliverable: '{"results": [{"claim": <index>, "ok": true|false, "problem"}], "issues": [{"problem"}]}',
         acceptance: '每句恰好一个结论；只核事实和引用，不评价文笔；不通过的写出依据',
-      })}\nThe material above is the evidence the writer had.${unit.verifyContext ? `\n${unit.verifyContext}` : ''}${context ? `\n## 已通过的句子（只作对照，不用核）\n${context}` : ''}\n## 草稿（第 ${round} 稿）\n${subset.map(([, item], k) => `${k}. ${JSON.stringify(item)}`).join('\n')}\n## 程序发现的问题\n${JSON.stringify(issues)}\nReturn {"results": [{"claim": 0, "ok": true, "problem": ""}, ...], "issues": []}: one result for every claim above, in order. "issues" holds only problems of the part as a whole (something missing). List as not ok only problems that make a sentence wrong.`
+      })}\nThe material above is the evidence the writer had.${unit.verifyContext ? `\n${unit.verifyContext}` : ''}${context ? `\n## 已通过的句子（只作对照，不用核）\n${context}` : ''}\n## 草稿（第 ${round} 稿）\n${subset.map(([, item], k) => `${k}. ${JSON.stringify(shown(item))}`).join('\n')}\n## 程序发现的问题\n${JSON.stringify(issues)}\nReturn {"results": [{"claim": 0, "ok": true, "problem": ""}, ...], "issues": []}: one result for every claim above, in order. "issues" holds only problems of the part as a whole (something missing). List as not ok only problems that make a sentence wrong.`
       const opts = roleOf('verifier', { label: `Verify ${unit.label}${round > 1 ? ' (revised)' : ''}`, schema: VERDICT, timeout: 150, ...(unit.verifier || {}), ...extra })
       return tries === 1
         ? agentResult(prompt, opts).then((r) => ({ value: r.ok ? receiptOf(r.value, subset.length) : null, tries: 2 }), () => ({ value: null, tries: 2 }))

@@ -122,6 +122,22 @@ async def test_a_reading_is_judged_as_reasoning_and_no_claim_changes_its_kind() 
 
 
 @pytest.mark.asyncio
+async def test_the_verifier_sees_the_ids_the_writer_cited() -> None:
+    host = Host([gives({"results": [{"claim": 0, "ok": True}, {"claim": 1, "ok": True}]})])
+    result = await _run("""
+      const items = gate.mergeFixes([{text: 'a', sources: ['calc:x:sum']}, {text: 'b', sources: ['wrong']}], [
+        {claim: 0, sources: ['q1', 'q2'], expanded: ['calc:x:sum', 'fact:y']},
+        {claim: 1, sources: ['right'], replaced: {wrong: 'right'}},
+      ])
+      await gate.verify({label: 'T', evidence: ''}, items.map((x, i) => [i, x]))
+      return items
+    """, host)
+    # A total's own ID, not the quarters behind it; a corrected citation as corrected.
+    assert '"sources":["calc:x:sum","fact:y"]' in host.prompts[0] and '"sources":["right"]' in host.prompts[0]
+    assert result[0]["sources"] == ["q1", "q2"]
+
+
+@pytest.mark.asyncio
 async def test_nothing_is_delivered_without_a_receipt() -> None:
     out = await _run(GATE, Host([gives({"results": "?"}), gives({"issues": []})]))
     assert out["items"] == [] and out["q"]["unchecked"] == ["part"]
