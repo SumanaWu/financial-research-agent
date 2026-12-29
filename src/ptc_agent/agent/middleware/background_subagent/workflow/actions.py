@@ -114,7 +114,7 @@ async def render_claims(run: "WorkflowDriver", frame: "RunFrame", opts: dict[str
     if disputes:
         parts.append("## 来源之间有出入\n" + "\n".join(f"- {x}" for x in disputes[:20]))
     if unmatched := await run.board.unmatched(claims):
-        parts.append("## 程序没有在原文件里找到的数字\n" + "\n".join(f"- {x}" for x in unmatched[:20]))
+        parts.append("## 这些数字不在所引的文件里（可能引错了文件，重要的请核对原文）\n" + "\n".join(f"- {x}" for x in unmatched[:20]))
     alone = set(await run.board.single_sourced({s for c in claims for s in c.get("sources") or [] if isinstance(s, str)}))
     thin = [str(c.get("text") or "").strip() for c in claims if set(c.get("sources") or []) and set(c.get("sources") or []) <= alone]
     if thin:
