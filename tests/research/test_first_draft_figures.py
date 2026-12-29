@@ -22,6 +22,7 @@ from src.company_research.check import (
 )
 from src.company_research.core import calculate, company_fiscal_years, filter_analysis, filter_judgments, industry_from
 from src.company_research.evidence import parse_document
+from src.company_research.report import _pending_name
 
 
 def _folder(tmp_path, facts=(), rows=None, heading="(in millions)"):
@@ -394,3 +395,22 @@ def test_a_percentage_cut_off_at_its_last_digit_is_rounded_by_the_program(tmp_pa
     _, fixes, after = check_and_repair(refs, "trends", claims)
     assert after[0]["text"] == right
     assert [f.get("text") for f in fixes] == ([right] if right != text else [])
+
+
+@pytest.mark.parametrize(("text", "wrong"), [
+    ("前九个月存货占用现金 1.91 亿美元（上年同期 0.73 亿）", False),  # both are outflows, told by their size
+    ("前九个月存货占用现金 1.91 亿美元（2025 年同期 0.73 亿）", False),
+    ("前九个月存货占用现金 1.91 亿美元（上年同期 0.74 亿）", True),
+    ("前九个月存货变动 -1.91 亿美元（上年同期 0.73 亿）", True),
+])
+def test_a_bracketed_comparison_is_told_the_way_of_the_figure_before_it(tmp_path, text, wrong) -> None:
+    refs = _folder(tmp_path, rows=[["Cash flows from operating activities", "2024", "2023"], ["Inventories", "(191)", "(73)"]])
+    assert bool(_wrong(refs, text, "a#table-p1:r2c2", "a#table-p1:r2c3")) is wrong
+
+
+def test_the_reader_is_told_which_item_a_part_lacks() -> None:
+    rows = [{"label": "收入及其增长", "applicable": True, "covered": True}, {"label": "资产负债结构", "applicable": True, "covered": False},
+            {"label": "赔付", "applicable": False, "covered": None}]
+    assert _pending_name("trends", {"coverage": {"trends": rows}}) == "财务趋势（没写到：资产负债结构）"
+    assert _pending_name("trends", {"coverage": {"trends": rows[1:]}}) == "财务趋势"
+    assert _pending_name("judgments", {}) == "核心判断"

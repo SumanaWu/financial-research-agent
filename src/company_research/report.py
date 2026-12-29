@@ -858,6 +858,13 @@ def _unit_name(key):
     return SECTION_NAMES.get(base, SECTION_NAMES.get(key, key))
 
 
+def _pending_name(key, quality):
+    """A part still open, with the items its text does not tell, if only some are missing."""
+    items = [i for i in (quality.get("coverage") or {}).get(key) or [] if i.get("applicable")]
+    lacking = [i["label"] for i in items if i.get("covered") is False]
+    return SECTION_NAMES.get(key, key) + (f"（没写到：{'；'.join(lacking)}）" if lacking and len(lacking) < len(items) else "")
+
+
 def statement_check(found) -> list[str]:
     """How many of the annual figures stand on the company's own statements."""
     if not found or not found.get("read"):
@@ -985,7 +992,7 @@ def render(root, *, spec, company, rows, observations, sources_list, checks, ana
     callout = '<div class="callout">' + charts.icon("risks") + '<div><b>阅读前请注意</b><ul>' + "".join(f"<li>{esc(g)}</li>" for g in gaps) + "</ul></div></div>" if gaps else ""
     pending = quality.get("pending") or []
     if pending:
-        callout += '<div class="callout">' + charts.icon("gaps") + '<div><a href="#quality">部分交付 · 待核实</a>　' + esc("、".join(SECTION_NAMES.get(k, k) for k in pending)) + '</div></div>'
+        callout += '<div class="callout">' + charts.icon("gaps") + '<div><a href="#quality">部分交付 · 待核实</a>　' + esc("、".join(_pending_name(k, quality) for k in pending)) + '</div></div>'
     body = ""
     if analysis.get("focus") and spec.focus:
         body += _section(f"研究重点：{spec.focus}", "focus", render_claims(analysis["focus"], sources, inline=True))

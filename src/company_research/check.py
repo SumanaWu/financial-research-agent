@@ -1233,8 +1233,10 @@ def _match_number(refs, known, number, values, worked):
     # "被扣除的收益由 0.54 亿扩大至 1.39 亿": the word stands before the first of the row.
     clause = re.split(r"[，,]", context)[-1]
     series = re.match(r"(.*?)[从由](?=.*\d)", clause)
-    beside = [part[-14:] for part in (re.split(r"[，、,]", context)[-1], series[1] if series else "")]
-    if not direct and (_LOSS.search(context[-40:] + after) or any(_LOSS_BESIDE.search(part) for part in (beside[0] + after, beside[1]))):
+    # "存货占用现金 1.91 亿（上年同期 0.73 亿）": the figure in brackets is told the way of the one before them.
+    compared = re.match(r"(.*?)\d[\d,.]*\s*[万亿]*(?:美元|元)?\s*[（(](?:上年|去年|上一年|(?:FY)?20\d\d)[^（）()]*$", clause)
+    beside = [part[-14:] for part in (re.split(r"[，、,]", context)[-1], series[1] if series else "", compared[1].rstrip() if compared else "")]
+    if not direct and (_LOSS.search(context[-40:] + after) or any(_LOSS_BESIDE.search(part) for part in (beside[0] + after, *beside[1:]))):
         # A loss or an outflow is written as a size, and filed as a minus.
         direct = matches({**number, "value": abs(number["value"])}, [abs(v) for v in values + worked])
     if not direct and _ASSET_ROSE.search(context) and any(_cash_flow_table(refs, s) for s in known):
