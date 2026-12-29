@@ -37,8 +37,10 @@ const EDIT = {
 // once more. A closed-book child answers in one model call, so these bound a
 // stuck call, not a search through files. Set from real runs
 // (152 writes: p95 60 s, max 160 s; 154 checks: p95 37 s, max 119 s; the
-// editor on low reasoning: under 100 s), with room above the longest seen.
-const TIMEOUT = { write: 240, verify: 150, edit: 240 }
+// editor on low reasoning: under 100 s), and wide enough for a provider writing
+// at half its speed: a reply cut off costs the section. A silent one is resent
+// after a minute by the closed-book middleware.
+const TIMEOUT = { write: 360, verify: 240, edit: 360 }
 
 const TASKS = {
   business: { label: 'Business', ask: 'Describe what the company does: segments, products and services, customers, geography and business model, as the latest annual filing states them. 4-8 claims.' },

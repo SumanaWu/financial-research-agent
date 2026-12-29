@@ -58,6 +58,11 @@ TRACE_FLAG = "/tmp/closed_book_trace"
 # streaming filler until the 384K model limit) ends here in seconds instead of
 # flooding the server with chunks for minutes.
 MAX_OUTPUT_TOKENS = 65_536
+# How long a closed-book reply may go silent before the call is given up and
+# sent again. Without tools every token is streamed, so the pause a long tool
+# call makes (``STREAM_CHUNK_TIMEOUT_S``) cannot happen: in 12 real calls the
+# longest was 21 seconds, with the provider slow, and under one otherwise.
+STALLED_AFTER_S = 60.0
 # JSON output mode for replies with a schema. Off because nothing needs it: in
 # 274 real dispatches 2 replies (0.7%) had the wrong form, and both came right
 # when sent once more with the error. JSON mode can also stream blanks.
@@ -99,6 +104,14 @@ def supports_json_object(model: Any) -> bool:
     name = str(getattr(model, "model_name", "") or getattr(model, "model", "")).lower()
     base = str(getattr(model, "openai_api_base", "") or getattr(model, "api_base", "") or "").lower()
     return "deepseek" in name or "deepseek" in base or "gpt" in name
+
+
+def gives_up_sooner(model: Any) -> Any:
+    """The model with the shorter bound on silence, where it has one."""
+    bound = getattr(model, "stream_chunk_timeout", None)
+    if not isinstance(bound, (int, float)) or bound <= STALLED_AFTER_S or not hasattr(model, "model_copy"):
+        return model
+    return model.model_copy(update={"stream_chunk_timeout": STALLED_AFTER_S})
 
 
 def _text(content: Any) -> str:
@@ -172,7 +185,7 @@ class ClosedBookMiddleware(AgentMiddleware):
         if not isinstance(current, int) or current > MAX_OUTPUT_TOKENS:
             settings["max_tokens"] = MAX_OUTPUT_TOKENS
         messages = [m for m in (request.messages or []) if not is_runtime_row(m)]
-        changes: dict[str, Any] = {"tools": [], "model_settings": settings}
+        changes: dict[str, Any] = {"tools": [], "model_settings": settings, "model": gives_up_sooner(request.model)}
         if messages and len(messages) != len(request.messages or []):
             changes["messages"] = messages
         changes.update(shared_prefix(request, messages))

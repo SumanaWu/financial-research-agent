@@ -179,7 +179,7 @@
         deliverable: `{"results": [{"claim": <index>, "ok": true|false, "problem"${disputable(subset) ? ', "counter"?, "counter_sources"?' : ''}}], "issues": [{"problem"}]}`,
         acceptance: '每句恰好一个结论；只核事实和引用，不评价文笔；不通过的写出依据',
       })}\nThe material above is the evidence the writer had.${unit.verifyContext ? `\n${unit.verifyContext}` : ''}${context ? `\n## 已通过的句子（只作对照，不用核）\n${context}` : ''}\n## 草稿（第 ${round} 稿）\n${subset.map(([, item], k) => `${k}. ${JSON.stringify(shown(item))}`).join('\n')}\n## 程序发现的问题\n${JSON.stringify(issues)}\nReturn {"results": [{"claim": 0, "ok": true, "problem": ""}, ...], "issues": []}: one result for every claim above, in order. "issues" holds only problems of the part as a whole (something missing). List as not ok only problems that make a sentence wrong.`
-      const opts = roleOf('verifier', { label: `Verify ${unit.label}${round > 1 ? ' (revised)' : ''}${reader ? ' (second reader)' : ''}`, schema: VERDICT, timeout: 150, ...(unit.verifier || {}), ...extra })
+      const opts = roleOf('verifier', { label: `Verify ${unit.label}${round > 1 ? ' (revised)' : ''}${reader ? ' (second reader)' : ''}`, schema: VERDICT, timeout: 240, ...(unit.verifier || {}), ...extra })
       return tries === 1
         ? agentResult(prompt, opts).then((r) => ({ value: r.ok ? receiptOf(r.value, subset.length) : null, tries: 2 }), () => ({ value: null, tries: 2 }))
         : attempt(prompt, opts, (reply) => receiptOf(reply, subset.length))
@@ -357,7 +357,7 @@
       const prompt = `${unit.write()}${extra ? `\n${extra.text}` : ''}\n## 你的上一稿（已通过的句子不要改）\n${numbered(listed.filter(([i]) => !open.has(i)))}\n## 待修改\n${numbered(listed.filter(([i]) => open.has(i))) || '（无，只需补写缺少的内容）'}\n## 核对发现的问题（程序和核验员）\n${JSON.stringify(failures.filter((x) => x.claim != null).concat(whole))}${needs}\n${REVISE(unit.fields || '"text", "sources", "view"?, "calc"?')}`
       const before = unit.items.slice()
       const writer = unit.writer || {}
-      const revised = await ask(prompt, roleOf(writer.agentType, { label: `Revise ${unit.label}`, timeout: 240, ...writer, schema: FIXES }), (reply) => {
+      const revised = await ask(prompt, roleOf(writer.agentType, { label: `Revise ${unit.label}`, timeout: 360, ...writer, schema: FIXES }), (reply) => {
         if (unit.onRevision) unit.onRevision(reply)
         return applyFixes(unit, reply, open)
       })

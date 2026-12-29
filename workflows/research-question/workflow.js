@@ -20,15 +20,15 @@ const task = `${brief}\n${gate.taskNote({
 })}\n${CITE}\nReturn {"status": "done", "claims": [{"text": "...", "sources": ["..."]}], "open_questions": [], "needs": []}.`
 
 phase('Write answer')
-const draft = await attempt(task, roleOf('sec-analyst', { label: 'Answer', schema: ANSWER, timeout: 240 }))
+const draft = await attempt(task, roleOf('sec-analyst', { label: 'Answer', schema: ANSWER, timeout: 360 }))
 if (!draft.ok) throw new Error(`回答没有写出来：分析员没有给出可用的回复（${draft.reason}）`)
 const unit = {
   key: 'answer', label: 'answer', items: draft.value.claims || [], max: 8,
   needs: draft.value.needs || [],
   evidence: brief,
   write: () => task,
-  writer: { agentType: 'sec-analyst', timeout: 240 },
-  verifier: { timeout: 150, essential: true },
+  writer: { agentType: 'sec-analyst', timeout: 360 },
+  verifier: { timeout: 240, essential: true },
   verifyAsk: `Check the answer to the follow-up question 「${question}」 below sentence by sentence: does each cited paragraph or value really support it; does it go beyond the evidence; do its numbers agree with the material above; and, as a whole, does it answer the question? The program has already found the problems listed; confirm or add to them.`,
   check: (items) => research('check_answer', { qid, claims: items }),
   lookup: async (u) => {

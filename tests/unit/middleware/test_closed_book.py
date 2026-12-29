@@ -60,6 +60,17 @@ def test_a_closed_reply_is_capped() -> None:
     assert "max_tokens" not in _run(None).model_settings
 
 
+def test_a_silent_closed_reply_is_given_up_after_a_minute() -> None:
+    from langchain_deepseek import ChatDeepSeek
+
+    model = ChatDeepSeek(model="deepseek-chat", api_key="x", stream_chunk_timeout=600.0)
+    assert _run({}, Request(model=model)).model.stream_chunk_timeout == closed_book.STALLED_AFTER_S
+    assert model.stream_chunk_timeout == 600.0  # the shared model is not touched
+    assert _run(None, Request(model=model)).model is model
+    model = ChatDeepSeek(model="deepseek-chat", api_key="x", stream_chunk_timeout=30.0)
+    assert _run({}, Request(model=model)).model is model
+
+
 def test_outside_a_graph_there_is_no_marker() -> None:
     assert closed_book.closed_book_settings() is None
 
