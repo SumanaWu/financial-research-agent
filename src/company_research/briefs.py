@@ -456,6 +456,7 @@ def common_brief(root: Path, spec: dict, company: str | None) -> tuple[str, set[
 
     out.append(f"- 数字单位：金额一律为{money_unit()}（1 亿 = 1e8），比率为百分比。引用时写表格最后一列的 ID。"
                + ("" if CURRENCY.get() == "USD" else f" 这家公司以 {CURRENCY.get()} 报告：写金额时用{money_unit()}，不要换算成美元。"))
+    out.append("- 表里的“—”只表示程序没有取到这个数，不表示公司没有披露：申报原文里可能有，正文不要据此写“未披露”。")
     out.append("- 短 ID（如 fact:revenue:FY2024、fact:revenue:FY2025Q3、fact:revenue:FY2025YTD-Q3）可直接作为引用；"
                "也可以在句子里写 {fact:revenue:FY2025Q3}，程序会换成准确的数字和单位。单季、申报累计和单季相加是不同的 ID，不要混用。")
     out += ["", "## 年度数据（metrics.json、observations.json）", ""]

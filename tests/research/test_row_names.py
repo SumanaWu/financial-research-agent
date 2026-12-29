@@ -27,3 +27,9 @@ def test_a_year_closing_in_the_first_days_of_january_is_the_year_before() -> Non
     # Calendar, June, September and retail years keep the year they end in.
     assert [fiscal_year(end) for end in ("2025-12-31", "2024-06-30", "2024-09-28", "2025-02-01")] == [2025, 2024, 2024, 2025]
     assert [fiscal_year("", start) for start in ("2025-01-01", "2023-07-01", "2023-10-01", "2024-02-04")] == [2025, 2024, 2024, 2025]
+
+
+def test_the_brief_says_an_empty_cell_is_not_a_missing_disclosure(tmp_path) -> None:
+    from src.company_research.briefs import common_brief
+
+    assert "不表示公司没有披露" in common_brief(tmp_path, {"cik": "1", "as_of": "2026-12-01"}, "X")[0]
