@@ -295,11 +295,11 @@ def collect(spec, root, identity, *, documents=True):
     annual = sorted({o["accession"] for o in observations}, key=lambda a: max(o["end"] for o in observations if o["accession"] == a))
     statements = read_statements(spec.cik, annual if documents else annual[-1:], identity, cache)
     taxonomy = facts_profile(facts)["taxonomy"]
-    corrections = misread(observations, statements, tag_table(taxonomy)["revenue"])
+    corrections = misread(observations, statements, tag_table(taxonomy))
     if corrections:
         facts = corrected(facts, taxonomy, tag_table(taxonomy), corrections)
         observations = [o for o in select_facts(facts, filings, cutoff(spec)) if o["end"] in periods]
-    lines = name_lines(observations, statements)
+    lines = name_lines(observations, statements, tag_table(taxonomy))
     quarterly = select_facts(facts, filings, cutoff(spec), annual=False)
     latest_quarter = max((o["end"] for o in quarterly), default=None)
     quarterly = [o for o in quarterly if o["end"] == latest_quarter]

@@ -266,7 +266,7 @@ _INSTANT = ("assets", "liabilities", "equity", "_lse", "_all_equity", "noncontro
 
 # What customers' contracts bring in is not the revenue of a company that also
 # leases, insures or lends, nor of one that gives rebates or hedges its prices.
-_CONTRACT_REVENUE = ("RevenueFromContractWithCustomerExcludingAssessedTax", "RevenueFromContractWithCustomerIncludingAssessedTax")
+CONTRACT_REVENUE = ("RevenueFromContractWithCustomerExcludingAssessedTax", "RevenueFromContractWithCustomerIncludingAssessedTax")
 
 
 def _contracts_only(companyfacts, taxonomy, currency, eligible):
@@ -282,12 +282,12 @@ def _contracts_only(companyfacts, taxonomy, currency, eligible):
                 yield (fact["accn"], fact.get("start"), fact.get("end")), fact["val"]
 
     contracts = {}
-    for tag in _CONTRACT_REVENUE:
+    for tag in CONTRACT_REVENUE:
         for key, value in facts(tag):
             contracts[key] = max(value, contracts.get(key, value))
     found = set()
     for tag in TAGS["revenue"]:
-        if tag not in _CONTRACT_REVENUE:
+        if tag not in CONTRACT_REVENUE:
             totals = list(facts(tag))
             on_statement = any(eligible[key[0]].get("form") in QUARTERLY_FORMS for key, _ in totals)
             found |= {key for key, value in totals if key in contracts and (value > contracts[key] or (on_statement and value < contracts[key]))}
@@ -457,7 +457,7 @@ def select_facts(companyfacts, filings, end, *, annual=True, profile=None):
                 filing = eligible.get(fact.get("accn"))
                 if not filing or fact.get("end", "") > end.date().isoformat():
                     continue
-                if tag in _CONTRACT_REVENUE and (fact["accn"], fact.get("start"), fact["end"]) in contracts_only:
+                if tag in CONTRACT_REVENUE and (fact["accn"], fact.get("start"), fact["end"]) in contracts_only:
                     continue
                 value = fact.get("val")
                 if (
@@ -1190,7 +1190,7 @@ def _fact_versions(companyfacts, eligible, end):
                     or isinstance(value, bool)
                     or not isinstance(value, (int, float))
                     or not math.isfinite(value)
-                    or (tag in _CONTRACT_REVENUE and (fact["accn"], fact.get("start"), fact["end"]) in contracts_only)
+                    or (tag in CONTRACT_REVENUE and (fact["accn"], fact.get("start"), fact["end"]) in contracts_only)
                 ):
                     continue
                 key = (metric, fact.get("start"), fact["end"])

@@ -1,5 +1,6 @@
 """Figures are held against the statements themselves: the line, not the tag, says what a figure is."""
 
+from src.company_research.core import tag_table
 from src.company_research.statements import corrected, misread, name_lines, read_statement, statement_pages
 
 ACC, END, BEFORE = "0001-26-1", "2025-12-28", "2024-12-29"
@@ -57,22 +58,23 @@ def test_the_primary_statements_are_picked_from_the_list() -> None:
 
 
 REVENUE_TAGS = ["RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues"]
+TAGS = tag_table("us-gaap")
 
 
 def test_a_segment_total_under_the_revenue_tag_gives_way_to_the_top_line() -> None:
     lines = {ACC: _lines(income=INCOME)}
-    assert misread([_seen("revenue", "Revenues", 5365.9e6)], lines, REVENUE_TAGS) == {"revenue": [REVENUE_TAGS[0]]}
+    assert misread([_seen("revenue", "Revenues", 5365.9e6)], lines, TAGS) == {"revenue": [REVENUE_TAGS[0]]}
     # Read right already, nothing to put right.
-    assert misread([_seen("revenue", REVENUE_TAGS[0], 4701.3e6)], lines, REVENUE_TAGS) == {}
+    assert misread([_seen("revenue", REVENUE_TAGS[0], 4701.3e6)], lines, TAGS) == {}
 
 
 def test_a_banks_fee_line_is_not_its_revenue() -> None:
     page = _page("Income - USD ($)<br> $ in Millions", _row("InterestAndDividendIncomeOperating", "Interest income", "900", "800"),
                  _row(REVENUE_TAGS[0], "Card fees", "20", "18"))
-    assert misread([_seen("revenue", "Revenues", 950e6)], {ACC: _lines(income=page)}, REVENUE_TAGS) == {}
+    assert misread([_seen("revenue", "Revenues", 950e6)], {ACC: _lines(income=page)}, TAGS) == {}
     # Not even where it comes first: a trust bank earns interest below it.
     trust = _page("Income - USD ($)<br> $ in Millions", _row(REVENUE_TAGS[0], "Trust and servicing fees", "50", "48"), _row("InterestIncomeExpenseNet", "Net interest income", "24", "22"))
-    assert misread([_seen("revenue", "Revenues", 81e6)], {ACC: _lines(income=trust)}, REVENUE_TAGS) == {}
+    assert misread([_seen("revenue", "Revenues", 81e6)], {ACC: _lines(income=trust)}, TAGS) == {}
 
 
 def test_net_income_is_the_companys_own_where_no_minority_line_stands_beside_it() -> None:
@@ -80,8 +82,8 @@ def test_net_income_is_the_companys_own_where_no_minority_line_stands_beside_it(
     others = _row("NetIncomeLossAttributableToNoncontrollingInterest", "Less: noncontrolling interests", "1", "1")
     title = "Income - USD ($)<br> $ in Millions"
     seen = [_seen("assets", "Assets", 9e6)]
-    assert misread(seen, {ACC: _lines(income=_page(title, own))}, REVENUE_TAGS) == {"net_income": ["ProfitLoss"]}
-    assert misread(seen, {ACC: _lines(income=_page(title, own, others))}, REVENUE_TAGS) == {}
+    assert misread(seen, {ACC: _lines(income=_page(title, own))}, TAGS) == {"net_income": ["ProfitLoss"]}
+    assert misread(seen, {ACC: _lines(income=_page(title, own, others))}, TAGS) == {}
 
 
 def test_a_year_whose_cover_and_statements_differ_by_days_keeps_its_balance_sheet() -> None:
@@ -96,18 +98,18 @@ def test_a_year_whose_cover_and_statements_differ_by_days_keeps_its_balance_shee
 
 def test_a_line_is_known_by_the_name_the_company_gives_it() -> None:
     lines = {ACC: _lines(cash=CASH)}
-    assert misread([_seen("capex", "PaymentsToAcquireProductiveAssets", 3e6)], lines, REVENUE_TAGS) == {
+    assert misread([_seen("capex", "PaymentsToAcquireProductiveAssets", 3e6)], lines, TAGS) == {
         "capex": ["PaymentsForCapitalImprovements"], "dividends": ["PaymentsToMinorityShareholders"]}
     # A tag of the company's own is in no public data set: the figure stays.
     own = _page("Cash - USD ($)<br> $ in Millions", _row("amt:DividendsAndAwards", "Dividends paid", "(9)", "(8)"))
-    assert misread([_seen("dividends", "PaymentsOfDividends", 7e6)], {ACC: _lines(cash=own)}, REVENUE_TAGS) == {}
+    assert misread([_seen("dividends", "PaymentsOfDividends", 7e6)], {ACC: _lines(cash=own)}, TAGS) == {}
 
 
 def test_operating_income_the_company_does_not_state_is_left_out() -> None:
     page = _page("Earnings - USD ($)<br> $ in Millions", _row("PremiumsEarnedNet", "Net earned premiums", "70", "60"),
                  _row("OperatingIncomeLoss", "Earnings before income taxes", "10", "9"))
-    assert misread([_seen("operating_income", "OperatingIncomeLoss", 10e6)], {ACC: _lines(income=page)}, REVENUE_TAGS) == {"operating_income": []}
-    assert misread([_seen("operating_income", "OperatingIncomeLoss", 10.5e6)], {ACC: _lines(income=INCOME)}, REVENUE_TAGS) == {}
+    assert misread([_seen("operating_income", "OperatingIncomeLoss", 10e6)], {ACC: _lines(income=page)}, TAGS) == {"operating_income": []}
+    assert misread([_seen("operating_income", "OperatingIncomeLoss", 10.5e6)], {ACC: _lines(income=INCOME)}, TAGS) == {}
 
 
 def test_corrected_facts_stand_under_the_metrics_tag_and_name_their_own() -> None:
@@ -125,10 +127,10 @@ def test_corrected_facts_stand_under_the_metrics_tag_and_name_their_own() -> Non
 def test_every_figure_carries_the_filings_name_or_says_it_is_from_the_notes() -> None:
     year = {"start": "2024-12-30"}
     seen = [{**_seen("capex", "PaymentsForCapitalImprovements", 67.9e6), **year}, {**_seen("sbc", "ShareBasedCompensation", 5e6), **year}, {**_seen("liabilities", "x", 1), "derived": "a − b"}]
-    assert name_lines(seen, {ACC: _lines(cash=CASH)}) == {"stated": 1, "noted": [f"sbc:{END}"]}
+    assert name_lines(seen, {ACC: _lines(cash=CASH)}, TAGS) == {"stated": 1, "noted": [f"sbc:{END}"]}
     # A balance that happens to equal a year's flow is not that line.
     debt = _seen("debt", "DebtLongtermAndShorttermCombinedAmount", 67.9e6)
-    assert name_lines([debt], {ACC: _lines(cash=CASH)})["stated"] == 0 and debt["line"] == ""
+    assert name_lines([debt], {ACC: _lines(cash=CASH)}, TAGS)["stated"] == 0 and debt["line"] == ""
     assert seen[0]["line"] == "Capital expenditures" and seen[1]["line"] == "" and "line" not in seen[2]
 
 
@@ -153,3 +155,25 @@ def test_total_debt_and_cash_say_what_they_hold() -> None:
     table = "\n".join(annual_table([row], seen)[0])
     assert "长期债务（不含一年内到期部分） | 27.00" in table and "债务合计（长期债务 + 一年内到期部分） | 32.00" in table
     assert "含受限现金" in table
+
+
+def test_a_part_or_a_wider_sum_from_a_note_is_not_the_metric() -> None:
+    title = "Income - USD ($)<br> $ in Millions"
+    bank = _page(title, _row("InterestAndDividendIncomeOperating", "Total interest income", "4692", "4500"))
+    assert misread([_seen("revenue", REVENUE_TAGS[0], 135e6)], {ACC: _lines(income=bank)}, TAGS)["revenue"] == [t for t in TAGS["revenue"] if "FromContract" not in t]
+    # On the statement under another tag of the metric, it stands, and has that line's name.
+    sales = _lines(income=_page(title, _row("Revenues", "Net sales", "20", "19")))
+    seen = {**_seen("revenue", REVENUE_TAGS[0], 20e6), "start": "2024-12-30"}
+    assert misread([seen], {ACC: sales}, TAGS) == {} and name_lines([seen], {ACC: sales}, TAGS)["stated"] == 1 and seen["line"] == "Net sales"
+    restricted = "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents"
+    balance = _page("Balance - USD ($)<br> $ in Millions", _row("CashAndCashEquivalentsAtCarryingValue", "Cash", "9", "8"))
+    assert misread([_seen("cash", restricted, 17e6)], {ACC: _lines(balance=balance)}, TAGS)["cash"] == ["CashAndCashEquivalentsAtCarryingValue"]
+    unnamed = _page("Balance - USD ($)<br> $ in Millions", _row("Assets", "Total assets", "90", "80"))
+    assert restricted not in misread([_seen("cash", restricted, 17e6)], {ACC: _lines(balance=unnamed)}, TAGS)["cash"]
+    assert misread([_seen("cash", restricted, 9e6)], {ACC: _lines(balance=balance)}, TAGS) == {}
+
+
+def test_capital_spending_under_an_unusual_tag_is_filled_in_but_share_purchases_are_not() -> None:
+    page = _page("Cash - USD ($)<br> $ in Millions", _row("PaymentsForCapitalImprovements", "Additions to property, equipment and leasehold improvements", "(115)", "(99)"),
+                 _row("PaymentsForRepurchaseOfRedeemableNoncontrollingInterest", "Purchase of shares", "(7)", "(6)"))
+    assert misread([_seen("assets", "Assets", 9e6)], {ACC: _lines(cash=page)}, TAGS) == {"capex": ["PaymentsForCapitalImprovements"]}

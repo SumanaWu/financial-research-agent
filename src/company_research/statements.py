@@ -8,6 +8,8 @@ what the company calls that line.
 
 import html
 import re
+
+from .core import CONTRACT_REVENUE, RESTRICTED_CASH
 from datetime import datetime
 
 _LEFT_OUT = re.compile(r"parenthe|(?:changes in|statements? of).*(?:equity|capital|deficit|net assets)", re.I)
@@ -92,8 +94,9 @@ def read_statement(page: str) -> list[dict]:
 # What a company calls the line, on the statement the figure belongs to. Only
 # items whose tags are known to miss or mislead; the rest is found by tag.
 LINE_NAMES = {
+    "cash": ("balance", r"^(?:total )?cash(?:,? cash equivalents| and (?:cash )?equivalents| and due from banks)?(?:,? (?:including|of which|\().*)?$", r"held|segregated|restricted cash$"),
     "capex": ("cash", r"^capital expenditure|(?:purchase|acquisition|addition|payment|investment|expenditure|property)s?\b.*(?:propert|premises|fixed assets|equipment|plant\b|building)",
-              r"proceeds|sale|accru|payable|unpaid|non-?cash|leas|business|net of cash|deposit|operating propert|real estate|securit"),
+              r"proceeds|sale|accru|payable|unpaid|non-?cash|leas(?!ehold)|business|net of cash|deposit|operating propert|real estate|securit"),
     "dividends": ("cash", r"\bdividends?\b|distributions?\b.*(?:stock|share|unit)", r"received|declared|accrued|payable|unpaid|non-?controlling|minority|subsidiar|preferred|reinvest|from |equity method|affiliate"),
     "buybacks": ("cash", r"(?:repurchase|purchase|acquisition|acquired|redemption|buyback)s?\b.*(?:stock|share)|^(?:stock|share) repurchase", r"proceeds|non-?controlling|minority|subsidiar|accru|unpaid|excise|preferred|plan\b|investment|withh|tax"),
     "operating_income": ("income", r"^(?:total )?(?:operating (?:income|profit|earnings|\(?loss)|(?:\(?loss\)?|income|earnings|profit)[^,]* from operations\b)", r"before|discontinued|continuing|other|non-?operating|per share"),
@@ -124,7 +127,7 @@ def top_line(lines: list[dict], end: str) -> dict | None:
     return next((line for line in lines if line["kind"] == "income" and end in line["values"]), None)
 
 
-def misread(observations: list[dict], statements: dict[str, list[dict]], revenue_tags) -> dict[str, list[str]]:
+def misread(observations: list[dict], statements: dict[str, list[dict]], tags: dict[str, list[str]]) -> dict[str, list[str]]:
     """Metric -> the tags of the lines that are it on the company's statements,
     where the figure chosen by tag is another one. An empty list: the company
     states no such line, and what carries the tag is something else.
@@ -138,9 +141,18 @@ def misread(observations: list[dict], statements: dict[str, list[dict]], revenue
         revenue, first = chosen.get((accession, end, "revenue")), top_line(lines, end)
         # Only the first line of all: further down, a bank's fees carry a
         # revenue tag too. And only where the chosen total is not on the page.
-        if (revenue and first and first["tag"] in revenue_tags and first["tag"] != revenue["tag"] and _REVENUE_NAME.search(first["label"])
+        if (revenue and first and first["tag"] in tags["revenue"] and first["tag"] != revenue["tag"] and _REVENUE_NAME.search(first["label"])
                 and not _on(lines, "income", revenue["tag"], end) and not _same(first["values"][end], revenue["value"])):
             found.setdefault("revenue", []).append(first["tag"])
+        # Two tags also hold a part or a wider sum given in a note: a bank's fees
+        # from customers, cash with what is restricted. Off the statement they
+        # are not the metric, and its other tags are read.
+        for metric, kind, elsewhere in (("revenue", "income", CONTRACT_REVENUE), ("cash", "balance", (RESTRICTED_CASH,))):
+            own = chosen.get((accession, end, metric))
+            if (own and own["tag"] in elsewhere and metric not in found and any(line["kind"] == kind for line in lines)
+                    and not any(line["kind"] == kind and _same(line["values"].get(end, 0), own["value"]) for line in lines)):
+                named = named_line(metric, lines, end) if metric in LINE_NAMES else None
+                found[metric] = [named["tag"]] if named and named["standard"] else [tag for tag in tags[metric] if tag not in elsewhere]
         # Net income tagged only with minority owners' share in it, on a
         # statement that gives them no line of their own: it is the company's.
         income = [line for line in lines if line["kind"] == "income" and end in line["values"]]
@@ -153,9 +165,9 @@ def misread(observations: list[dict], statements: dict[str, list[dict]], revenue
             # A tag of the company's own is in no public data set.
             if not named or not named["standard"] or (stated and _is_named(metric, stated)):
                 continue
-            # Dividends no known tag holds are still dividends; the other two
-            # are only put right, never filled in.
-            missing = metric == "dividends" and (end, metric) not in present and named["values"][end]
+            # Dividends and capital spending no known tag holds are filled in;
+            # share purchases are only put right, for many are not the company's.
+            missing = metric != "buybacks" and (end, metric) not in present and named["values"][end]
             if missing or (own and not _same(named["values"][end], own["value"])):
                 found.setdefault(metric, []).append(named["tag"])
         own = chosen.get((accession, end, "operating_income"))
@@ -191,7 +203,7 @@ def corrected(companyfacts: dict, taxonomy: str, tags: dict[str, list[str]], cor
     return {**companyfacts, "facts": {**companyfacts["facts"], taxonomy: group}}
 
 
-def name_lines(observations: list[dict], statements: dict[str, list[dict]]) -> dict:
+def name_lines(observations: list[dict], statements: dict[str, list[dict]], tags: dict[str, list[str]]) -> dict:
     """Write on each observation the company's own name for its line; one read
     from a filing's notes gets an empty name. A figure tagged twice is on the
     statement under the other tag. Returns what was found."""
@@ -202,8 +214,7 @@ def name_lines(observations: list[dict], statements: dict[str, list[dict]]) -> d
             continue
         same = [line for line in lines if (line["kind"] == "balance") == (not o.get("start")) and o["end"] in line["values"] and _same(line["values"][o["end"]], o["value"])]
         line = next((x for x in same if x["tag"] == o["tag"]), None)
-        if line is None and o["value"] and len({x["label"] for x in same}) == 1:
-            line = same[0]
+        line = line or next((x for x in same if o["value"] and (x["tag"] in tags.get(o["metric"], []) or (o["metric"] in LINE_NAMES and _is_named(o["metric"], x)))), None)
         o["line"] = line["label"] if line else ""
         stated += bool(line)
         if not line:

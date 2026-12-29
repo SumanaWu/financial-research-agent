@@ -214,7 +214,7 @@ async def _on_their_lines(cik: str, facts: dict[str, Any], filings: list[dict[st
         return facts
     taxonomy = core.facts_profile(facts)["taxonomy"]
     tags = core.tag_table(taxonomy)
-    return statements.corrected(facts, taxonomy, tags, statements.misread(seen, {accession: lines}, tags["revenue"]))
+    return statements.corrected(facts, taxonomy, tags, statements.misread(seen, {accession: lines}, tags))
 
 
 async def financials(args: dict[str, Any], user_id: str | None) -> dict[str, Any]:
