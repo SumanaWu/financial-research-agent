@@ -794,8 +794,8 @@ def build_evidence(root: Path) -> dict:
             "url": source.get("url"),
             "sections": {},
         }
-        if unread_sections(form, sections):
-            unread.append(f"{form} {source.get('reportDate') or source['id']}")
+        if missing := unread_sections(form, sections):
+            unread.append(f"{form} {source.get('reportDate') or source['id']} ({'+'.join(missing)})")
         for name, paragraphs in sections.items():
             payload["sections"][name] = [
                 {"id": f"{source['id']}#{name}-p{n}", **paragraph}

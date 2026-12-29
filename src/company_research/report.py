@@ -118,6 +118,11 @@ SECTION_TITLES = [
 ]
 ACCESSION = re.compile(r"\b\d{10}-\d{2}-\d{6}\b")
 
+def unread_text(filings: str) -> str:
+    """"20-F 2025-12-31 (mdna+notes), …" with the sections' names in Chinese."""
+    return re.sub(r" \(([a-z+]+)\)", lambda m: "（" + "、".join(EVIDENCE_SECTIONS.get(k, k) for k in m[1].split("+")) + "）", filings).replace(", ", "、")
+
+
 # The checker's gaps, said in Chinese (mirrors the result card's wording).
 GAP_RULES = [
     (r"^Narrative analysis not supplied$", lambda m: "还没有文字分析。"),
@@ -133,7 +138,7 @@ GAP_RULES = [
     (r"^Valuation unavailable: market data unavailable", lambda m: "估值未提供：没有取到历史行情数据。"),
     (r"^Valuation unavailable: (.*)$", lambda m: f"估值未提供：{m[1]}"),
     (r"^Filing document too large to read: (.*)$", lambda m: f"申报文件 {m[1]} 过大，没有读取正文；它的财务数据照常使用。"),
-    (r"^Filing sections not read: (.*)$", lambda m: f"这些申报的业务介绍、管理层讨论或附注没有完整读出，相关的原因分析可能偏薄；财务数据照常使用：{m[1].replace(', ', '、')}。"),
+    (r"^Filing sections not read: (.*)$", lambda m: f"这些申报里有章节没有完整读出，相关的原因分析可能偏薄；财务数据和其余章节照常使用：{unread_text(m[1])}。"),
     (r"^(\d{4}-\d{2}-\d{2}):([a-z_]+)$", lambda m: f"{m[1]} 这一期缺少{metric_name(m[2])}。"),
     (r"^Foreign private issuer: ", lambda m: "这是一家境外发行人：按年报（20-F 或 40-F）做年度分析，不提交 10-Q，所以没有季度数据。"),
     (r"^Peer data unavailable: (\d+)$", lambda m: f"同业公司（CIK {m[1]}）的数据没有取到，对比表中留空。"),

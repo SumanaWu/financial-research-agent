@@ -81,6 +81,17 @@ def test_what_could_not_be_read_is_told_and_is_no_failure():
     out = fold_delivery({"state": "partial", "errors": [], "gaps": []}, analysis={}, snapshot={"unread_filings": ["10-K 2025-12-31", "10-Q 2026-03-31"]})
     assert out["state"] == "partial" and out["gaps"] == ["Filing sections not read: 10-K 2025-12-31, 10-Q 2026-03-31"]
     assert "10-K 2025-12-31、10-Q 2026-03-31" in gap_text(out["gaps"][0])
+    assert "20-F 2025-12-31（管理层讨论与分析、财报附注）" in gap_text("Filing sections not read: 20-F 2025-12-31 (mdna+notes)")
+
+
+def test_the_writer_is_told_which_sections_were_not_read(tmp_path):
+    import json
+
+    from src.company_research.briefs import common_brief
+
+    assert "没有完整读到" not in common_brief(tmp_path, {"cik": "1", "as_of": "2026-12-01"}, "X")[0]
+    (tmp_path / "snapshot.json").write_text(json.dumps({"unread_filings": ["20-F 2025-12-31 (mdna)"]}), "utf-8")
+    assert "没有完整读到的章节：20-F 2025-12-31（管理层讨论与分析）" in common_brief(tmp_path, {"cik": "1", "as_of": "2026-12-01"}, "X")[0]
 
 
 def test_a_table_s_unit_is_taken_from_the_lines_above_it():

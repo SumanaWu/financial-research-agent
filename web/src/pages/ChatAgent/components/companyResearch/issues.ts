@@ -51,6 +51,8 @@ export function describeIssue(t: TFunction, text: string): string {
     if (params.section) params.section = SECTIONS.has(params.section) ? t(`companyResearch.section.${params.section}`) : params.section;
     if (params.metric) params.metric = metricName(t, params.metric);
     if (params.items) params.items = params.items.replace(/:([a-z_]+)/g, (_, key: string) => ` ${metricName(t, key)}`);
+    // "20-F 2025-12-31 (mdna+notes)": the sections by name.
+    if (params.filings) params.filings = params.filings.replace(/\(([a-z+]+)\)/g, (_, keys: string) => `(${keys.split('+').map(k => t(`companyResearch.issue.filingSection.${k}`)).join(' / ')})`);
     return t(`companyResearch.issue.${key}`, params);
   }
   return text;

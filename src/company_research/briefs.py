@@ -432,6 +432,10 @@ def common_brief(root: Path, spec: dict, company: str | None) -> tuple[str, set[
         out.append("- 研究区间：默认窗口（截止日前约 2 年的季度和最近几个财年）")
     if spec.get("focus"):
         out.append(f"- 研究重点：{spec['focus']}")
+    if unread := (_load(root, "snapshot.json", {}) or {}).get("unread_filings"):
+        from .report import unread_text
+
+        out.append(f"- 程序没有完整读到的章节：{unread_text(', '.join(unread))}。用读到的内容和表格写；这些章节里的事不要写成“公司没有披露”。")
     from .core import CURRENCY, money_unit
 
     out.append(f"- 数字单位：金额一律为{money_unit()}（1 亿 = 1e8），比率为百分比。引用时写表格最后一列的 ID。"
