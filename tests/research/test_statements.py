@@ -195,3 +195,9 @@ def test_a_half_is_rounded_up_as_on_paper() -> None:
 
     assert hundred_millions(500_500_000) == "5.01" and hundred_millions(-500_500_000) == "-5.01"
     assert hundred_millions(500_499_999) == "5.00" and hundred_millions(1.23456e12, 0) == "12,346"
+
+
+def test_a_notes_debt_below_the_balance_sheets_is_one_loan() -> None:
+    page = _page("Balance - USD ($)<br> $ in Millions", _row("LongTermDebtNoncurrent", "Long-term debt", "1,765", "1,832"))
+    assert misread([_seen("debt", "LongTermDebt", 150e6)], {ACC: _lines(balance=page)}, TAGS) == {"debt": ["LongTermDebtNoncurrent"]}
+    assert misread([_seen("debt", "LongTermDebt", 1600e6)], {ACC: _lines(balance=page)}, TAGS) == {}

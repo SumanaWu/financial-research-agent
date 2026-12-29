@@ -170,6 +170,12 @@ def misread(observations: list[dict], statements: dict[str, list[dict]], tags: d
             missing = metric != "buybacks" and (end, metric) not in present and named["values"][end]
             if missing or (own and not _same(named["values"][end], own["value"])):
                 found.setdefault(metric, []).append(named["tag"])
+        # A note's total debt may leave out the leases the balance sheet's line
+        # holds; one far below that line is a single loan's.
+        own = chosen.get((accession, end, "debt"))
+        shown = next((line for line in lines if line["kind"] == "balance" and line["tag"] in tags["debt"] and end in line["values"]), None)
+        if own and shown and own["value"] < shown["values"][end] * 0.8 and not _on(lines, "balance", own["tag"], end):
+            found.setdefault("debt", []).append(shown["tag"])
         own = chosen.get((accession, end, "operating_income"))
         if own and income:
             stated = _on(lines, "income", own["tag"], end)

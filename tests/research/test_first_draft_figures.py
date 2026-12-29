@@ -380,3 +380,17 @@ def test_the_figures_of_the_evidence_against_are_checked_too(tmp_path) -> None:
     fine, wrong = ({**claim, "counter": {"text": f"债务 {n} 亿美元", "sources": ["a:debt:2025-12-31"]}} for n in ("50.00", "56.00"))
     assert check_claims(refs, "trends", [fine]) == []
     assert [i["field"] for i in check_claims(refs, "trends", [wrong])] == ["counter"]
+
+
+@pytest.mark.parametrize(("text", "right"), [
+    ("单季净利率 43.6%", "单季净利率 43.7%"),  # 43.66% cut off instead of rounded
+    ("单季净利率 43.7%", "单季净利率 43.7%"),
+    ("单季净利率超过 43.6%", "单季净利率超过 43.6%"),
+    ("单季净利率 42.6%", "单季净利率 42.6%"),  # wrong by more: for the writer to put right
+])
+def test_a_percentage_cut_off_at_its_last_digit_is_rounded_by_the_program(tmp_path, text, right) -> None:
+    refs = _folder(tmp_path, [("net_income", "2026-09-30", 163_376_000), ("revenue", "2026-09-30", 374_183_000)])
+    claims = [{"text": text, "sources": ["a:net_income:2026-09-30", "a:revenue:2026-09-30"]}]
+    _, fixes, after = check_and_repair(refs, "trends", claims)
+    assert after[0]["text"] == right
+    assert [f.get("text") for f in fixes] == ([right] if right != text else [])

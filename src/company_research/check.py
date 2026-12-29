@@ -1825,6 +1825,28 @@ def repair_citations(refs: References, claims) -> list[dict]:
     return fixes
 
 
+def last_digit(refs: References, text: str, sources: list[str]) -> str:
+    """The text with a percentage whose last digit is one off put right: 43.66%
+    written as 43.6%. Only where the filings' own figures cited give the exact
+    value, and nothing cited prints the figure as it was written."""
+    facts = [s for s in sources if "#" not in s]
+    slipped = [n for n in text_numbers(text) if n["kind"] == "ratio" and n["precision"] < 0.0006 and not (_ABOVE.search(n["context"]) or _BELOW.search(n["context"]))]
+    if not facts or not slipped:
+        return text
+    exact = [abs(v) for v in worked_values(refs, facts, text) + [e["value"] for e in refs.aliases.values() if set(facts).issuperset(e["sources"])]]
+    known = exact + [abs(v) for v in refs.cited_values(sources) + worked_values(refs, sources, text) + year_on_year_sums(refs, sources)]
+    for number in sorted(slipped, key=lambda n: n["at"][0], reverse=True):
+        size = {**number, "value": abs(number["value"])}
+        if matches(size, known):
+            continue
+        start, end = number["at"]
+        written = re.search(r"\d+\.(\d+)", text[start:end])
+        near = {f"{v / number['scale']:.{len(written[1])}f}" for v in exact if abs(v - size["value"]) <= 2.2 * number["precision"]} if written else set()
+        if len(near) == 1:
+            text = text[:start] + text[start:end].replace(written[0], near.pop()) + text[end:]
+    return text
+
+
 def check_and_repair(refs: References, section, claims) -> tuple[list[dict], list[dict], list]:
     """(issues, fixes, claims): the check of the claims after the program's own
     repairs: short IDs and placeholders first, then citations of the wrong period."""
@@ -1837,6 +1859,12 @@ def check_and_repair(refs: References, section, claims) -> tuple[list[dict], lis
     fixes = {f["claim"]: dict(f) for f in expansions}
     for fix in repairs:
         fixes[fix["claim"]] = {**fixes.get(fix["claim"], {}), **fix}
+    for index, claim in enumerate(claims):
+        field = next((f for f in ("text", "statement") if isinstance(claim, dict) and isinstance(claim.get(f), str)), None)
+        sources = [s for s in claim.get("sources") or [] if isinstance(s, str)] if field else []
+        if field and (right := last_digit(refs, claim[field], sources)) != claim[field]:
+            claims = [*claims[:index], {**claim, field: right}, *claims[index + 1:]]
+            fixes[index] = {"claim": index, "sources": sources, **fixes.get(index, {}), field: right}
     issues = check_claims(refs, section, claims)
     for index, claim in enumerate(claims):
         for _field, text in _fields(claim) if isinstance(claim, dict) else ():
