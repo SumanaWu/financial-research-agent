@@ -10,14 +10,17 @@ import pytest
 from src.company_research.briefs import _own_years, annual_table, evidence_entry
 from src.company_research.check import (
     References,
+    calculated,
     check_and_repair,
     check_claims,
     coverage_items,
     fact_aliases,
     paragraph_numbers,
+    text_numbers,
     wrong_way,
 )
 from src.company_research.core import calculate, company_fiscal_years, industry_from
+from src.company_research.evidence import parse_document
 
 
 def _folder(tmp_path, facts=(), rows=None, heading="(in millions)"):
@@ -136,8 +139,8 @@ BANK = [("net_interest_income", 2023, 60e8), ("noninterest_income", 2023, 40e8),
 def test_the_annual_table_sets_the_years_side_by_side() -> None:
     observations = _years(*BANK)
     lines, ids = annual_table(calculate(observations), observations, "bank")
-    row = next(line for line in lines if line.startswith("| 净利润 "))
-    assert row == "| 净利润 | 20.00 亿美元 | 25.00 亿美元 | fact:net_income:<财年> |"
+    row = next(line for line in lines if line.startswith("| 归母净利润 "))
+    assert row == "| 归母净利润 | 20.00 亿美元 | 25.00 亿美元 | fact:net_income:<财年> |"
     assert {"fact:net_income:FY2023", "fact:net_income:FY2024", "a2024:net_income:2024-12-31"} <= ids
     assert any(line.startswith("| 指标 | FY2023 | FY2024 |") for line in lines)
 
@@ -189,6 +192,72 @@ def test_a_filing_that_states_one_unit_for_all_amounts_is_read_in_it(tmp_path) -
     assert _wrong(stated, "PPA 净销售额 208.34 亿美元", "a#business-p2") == []
     assert _wrong(stated, "PPA 净销售额 218.34 亿美元", "a#business-p2")
     assert _wrong(folder("The company makes equipment."), "PPA 净销售额 208.34 亿美元", "a#business-p2")
+
+
+def test_a_unit_on_a_line_of_its_own_counts_where_the_text_leaves_it_out(tmp_path) -> None:
+    (tmp_path / "observations.json").write_text("[]", "utf-8")
+    (tmp_path / "evidence").mkdir()
+
+    def folder(*texts):
+        (tmp_path / "evidence" / "a.json").write_text(json.dumps({"report_date": "2024-12-31", "sections": {"mdna": [
+            {"id": f"a#mdna-p{n}", "text": text} for n, text in enumerate(texts, 1)]}}), "utf-8")
+        return References(tmp_path)
+
+    unit, bare = "(Dollars in millions, except share and per share data)", "Impairment charges were $357.1 in 2024."
+    assert _wrong(folder(unit, bare), "减值 3.571 亿美元", "a#mdna-p2") == []
+    assert _wrong(folder(unit, bare), "减值 3.671 亿美元", "a#mdna-p2")
+    # A filing that writes "million" in its text means its bare dollars as they stand.
+    worded = folder(unit, "A fee of $500 is due.", "Sales were $12 million and costs $7 million.")
+    assert _wrong(worded, "费用 5.00 亿美元", "a#mdna-p2")
+
+
+def test_lines_placed_on_a_page_are_read_as_the_paragraph_they_form() -> None:
+    def page(*lines):
+        body = "".join(f'<div style="line-height:10pt;position:absolute;top:{top}pt"><span>{text}</span></div>' for top, text in lines)
+        return parse_document(f"<html><body>{body}</body></html>".encode())[0]
+
+    assert page((100, "Our Specialty generated $1,024.0"), (112, "million of fees, a year-"), (124, "over-year rise."), (146, "Costs rose.")) == [
+        "Our Specialty generated $1,024.0 million of fees, a year-over-year rise.", "Costs rose."]
+    # A bullet, an item heading and the top of the next page each start anew.
+    assert page((100, "We offer:"), (112, "• brokerage"), (124, "Item 7. Discussion"), (136, "Overview of the year"), (90, "Next page")) == [
+        "We offer:", "• brokerage", "Item 7. Discussion", "Overview of the year", "Next page"]
+
+
+@pytest.mark.parametrize(("calc", "value"), [
+    ("59.53 + 34.81 = 94.34 亿美元", 94.34e8),
+    ("5,953 + 3,481 = 9,434", 9434e6),  # bare figures, in the unit of the filing
+    ("(5953 + 3481) / 5953 = 158.5%", 1.58475),
+    ("102.8% - 95.5% = 7.3个百分点", 0.073),
+    ("59.53 + 34.81 = 95.34 亿美元", None),  # added up wrong
+    ("59.53 + 44.81 = 104.34 亿美元", None),  # starts from a figure nobody cited
+    ("0 - 59.53 = -59.53 亿美元", None),  # a sign turned, nothing worked out
+    ("59.53 亿美元", None),
+    ("__import__('os') = 1", None),
+])
+def test_a_calculation_counts_only_when_its_figures_are_cited_and_its_sum_is_right(calc, value) -> None:
+    got = calculated([5953e6, 3481e6, 1.028, 0.955], [calc])
+    assert got == ([] if value is None else [pytest.approx(value, rel=1e-4)])
+
+
+def test_a_figure_the_writer_worked_out_passes_with_its_calculation(tmp_path) -> None:
+    refs = _folder(tmp_path, rows=[["", "2024", "2023"], ["Florida", "310", "300"], ["Georgia", "225", "220"], ["Total branches", "1,247", "1,250"]], heading="")
+    claim = {"text": "两州分行约占全部的 42.9%", "sources": ["a#table-p1"]}
+    calc = ["(310 + 225) / 1247 = 42.9%"]
+    assert check_claims(refs, "business", [claim])
+    assert check_claims(refs, "business", [{**claim, "calc": calc}]) == []
+    assert check_claims(refs, "business", [{**claim, "text": "两州分行约占全部的 44.9%", "calc": calc}])
+    assert check_claims(refs, "business", [{**claim, "calc": ["(310 + 245) / 1247 = 44.5%"], "text": "两州分行约占全部的 44.5%"}])
+
+
+def test_figures_as_filings_print_them() -> None:
+    assert 23374e6 in paragraph_numbers("to a net debt position of $23,374m at 31 December")
+    fell = paragraph_numbers("up 2.5%, despite a $144.8 million, or 6.2%, decrease in average loans outstanding")
+    assert -144.8e6 in fell and -0.062 in fell
+    assert [n["value"] for n in text_numbers("截至 2025-11-30，98% 的地块")] == [pytest.approx(0.98)]
+    assert [n["value"] for n in text_numbers("约 1，250 亿美元")] == [pytest.approx(1250e8)]
+    page = "<table>" + "".join(f"<tr><td>{a}</td><td>{b}</td><td>{c}</td></tr>" for a, b, c in (
+        ("Patient revenue", "(1.8", ")%"), ("Other revenue", "11.3", "%"), ("Provision", "(24.1", ")%"))) + "</table>"
+    assert parse_document(f"<html><body>{page}</body></html>".encode())[1][0]["rows"][0] == ["Patient revenue", "(1.8)%"]
 
 
 def test_every_item_of_a_list_of_decreases_fell() -> None:

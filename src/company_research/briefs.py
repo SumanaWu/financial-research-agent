@@ -28,7 +28,7 @@ COMMON_FILE = "common.md"
 
 BASE_METRICS = (
     ("revenue", "收入"),
-    ("net_income", "净利润"),
+    ("net_income", "归母净利润"),  # the filing's NetIncomeLoss: what minority holders own is out of it
     ("operating_cashflow", "经营现金流"),
     ("capex", "资本开支"),
     ("assets", "总资产"),
@@ -44,7 +44,7 @@ BASE_METRICS = (
 )
 DERIVED = (
     ("revenue_growth", "收入增长率", ("revenue",), "本期收入 / 上期收入 − 1"),
-    ("net_margin", "净利率", ("net_income", "revenue"), "净利润 / 收入"),
+    ("net_margin", "净利率", ("net_income", "revenue"), "归母净利润 / 收入"),
     ("free_cashflow", "自由现金流", ("operating_cashflow", "capex"), "经营现金流 − 资本开支"),
     ("cash_conversion", "现金转换率", ("operating_cashflow", "net_income"), "经营现金流 / 净利润"),
     ("debt_ratio", "资产负债率", ("liabilities", "assets"), "总负债 / 总资产"),
@@ -54,7 +54,7 @@ DERIVED = (
     ("ebitda", "EBITDA", ("operating_income", "d_and_a"), "营业利润 + 折旧摊销"),
     ("net_debt", "净债务", ("debt", "debt_current", "short_borrowings", "other_short_borrowings", "cash", "short_investments"), "债务 − 现金及短期投资"),
     ("roe", "ROE", ("net_income", "equity"), "净利润 / 期末股东权益"),
-    ("payout_of_fcf", "股东回报占自由现金流", ("buybacks", "dividends", "operating_cashflow", "capex"), "（回购 + 分红）/ 自由现金流"),
+    ("payout_of_fcf", "回购加分红占自由现金流", ("buybacks", "dividends", "operating_cashflow", "capex"), "不是分红单独占比"),
     ("sbc_ratio", "股权激励占收入", ("sbc", "revenue"), "股权激励 / 收入"),
 )
 RATIOS = {

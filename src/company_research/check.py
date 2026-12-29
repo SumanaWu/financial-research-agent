@@ -17,6 +17,7 @@ correct it instead of the claim being dropped:
 
 from __future__ import annotations
 
+import ast
 import json
 import re
 from itertools import combinations, permutations
@@ -27,13 +28,14 @@ from .core import _INSTANT, ANALYSIS_SECTIONS, CURRENCY_NAMES, OPTIONAL_SECTIONS
 # How far a percentage or multiple may sit from what it is checked against
 # beyond its own rounding: the inputs were rounded too.
 REL_TOLERANCE = 0.0005
+MAX_CALCS = 8  # written calculations read of one claim
 MAX_SHOWN = 6  # amounts of one sentence paired with each other
 
 # Chinese amounts and ratios as the analysts write them, in any currency a
 # research can report in.
 _CURRENCY = "(?:" + "|".join(sorted(map(re.escape, set(CURRENCY_NAMES.values()) | {"元"}), key=len, reverse=True)) + ")"
 _CN_NUMBER = re.compile(
-    r"(?P<sign>(?<![\d%％亿万元倍])[-−负])?\s*(?P<num>\d[\d,，]*(?:\.\d+)?)\s*(?P<unit>(?P<scale>万亿|亿)" + _CURRENCY + r"?|(?P<scale2>十亿|百万|千|万)?" + _CURRENCY
+    r"(?P<sign>(?<![\d%％亿万元倍])[-−负])?\s*(?P<num>\d[\d,]*(?:，\d{3}(?!\d))*(?:\.\d+)?)\s*(?P<unit>(?P<scale>万亿|亿)" + _CURRENCY + r"?|(?P<scale2>十亿|百万|千|万)?" + _CURRENCY
     # Without a currency a million may count people or tons: read only where no noun follows.
     + r"|(?P<scale3>十亿|百万)(?=\s*(?:[，。、；：,;（(）)和与及升降增减至]|$))"
     + r"|%|％|个百分点|倍(?!数)|x|X)"
@@ -55,6 +57,9 @@ _EN_FALL_OF = re.compile(r"\b(?:decrease|decline|reduction)s? in [^.;,$]{1,90} o
 # "decreases of $536 million in gains and losses and $339 million in underwriting
 # profit": each of the list fell, up to the word that turns it.
 _EN_FALL_LIST = re.compile(r"\b(?:decrease|decline|reduction)s? of (?:(?!increas|offset|higher|improv|\brose\b|\bgrew\b)[^;]){1,160}\band\s*$", re.IGNORECASE)
+_EN_SHORT_UNIT = re.compile(r"((?:[$€£]|\b[A-Z]{3}\s?)\d[\d,]*(?:\.\d+)?)\s?(mn?|bn)\b")
+# "despite a $144.8 million, or 6.2%, decrease in average loans": told after its size and rate.
+_EN_FALL_NEXT = re.compile(r"^(?:,? or \(?\d[\d.]*\s?%\)?)?,? (?:decrease|decline|reduction|drop)\b", re.IGNORECASE)
 _EN_LESS = re.compile(r"^\s*(?:less|lower|fewer) than\b", re.IGNORECASE)
 _CN_SCALE = {"万亿": 1e12, "十亿": 1e9, "亿": 1e8, "百万": 1e6, "万": 1e4, "千": 1e3, None: 1.0}
 _EN_SCALE = {"trillion": 1e12, "billion": 1e9, "million": 1e6}
@@ -123,13 +128,15 @@ def paragraph_numbers(text: str, told: bool = False, bare: float = 0) -> list[fl
 
     # "$(56.0) million": the bracket is a minus, set after the currency sign.
     text = re.sub(r"\$\s?\((\d[\d,]*(?:\.\d+)?)\)(?=\s*(?:trillion|billion|million)\b)", r"$-\1", text)
+    # "net debt of $23,374m": how British and European issuers write millions.
+    text = _EN_SHORT_UNIT.sub(lambda m: f"{m[1]} {'billion' if m[2] == 'bn' else 'million'}", text)
     # "between $10.325 and $10.365 billion": the unit is told once, after both.
     text = _EN_RANGE.sub(lambda m: f"{m['first']} {m['unit']}{m['to']}{m['second']} {m['unit']}", text)
 
     def add(value: float, start: int, end: int) -> None:
         around = re.split(r"[.;]\s", text[max(0, start - 40): start])[-1] + " " + re.split(r"[.;,]", text[end: end + 16])[0]
         fell = value > 0 and (_EN_FALL.search(around) or _EN_FALL_OF.search(text[max(0, start - 120): start])
-                              or _EN_FALL_LIST.search(re.split(r"[.;]\s", text[max(0, start - 200): start])[-1]) or _EN_LESS.match(text[end:]))
+                              or _EN_FALL_LIST.search(re.split(r"[.;]\s", text[max(0, start - 200): start])[-1]) or _EN_LESS.match(text[end:]) or _EN_FALL_NEXT.match(text[end:]))
         if not (told and fell and not _EN_RISE.search(text[max(0, start - 120): end + 60])):
             values.append(value)
         if fell:
@@ -171,6 +178,16 @@ def paragraph_numbers(text: str, told: bool = False, bare: float = 0) -> list[fl
 
 # "All amounts are presented in millions of dollars, unless otherwise specified."
 _ALL_AMOUNTS = re.compile(r"\ball (?:dollar )?amounts (?:are |is )?(?:\w+ )?in (millions?|thousands?) of (?:U\.?S\.? )?dollars", re.I)
+# Others put it on a line of its own, "(Dollars in millions, except per share data)".
+_UNIT_ALONE = re.compile(r"\W*(?:U\.?S\.? )?dollars (?:are )?in (millions?|thousands?)\b[^.]{0,80}$", re.I)
+_BARE_DOLLARS = re.compile(r"\$\s?\d[\d,]*(?:\.\d)?(?![\d,.]*\d)(?!\s*(?:million|billion|thousand|per\b|a share))", re.I)
+_WORDED_DOLLARS = re.compile(r"\$\s?[\d.,]+\s*(?:million|billion|thousand)", re.I)
+
+
+def _written_bare(prose: list[dict]) -> bool:
+    """Whether a filing's text mostly gives its dollars with no unit word."""
+    texts = [p["text"] for p in prose]
+    return sum(len(_BARE_DOLLARS.findall(t)) for t in texts) > sum(len(_WORDED_DOLLARS.findall(t)) for t in texts)
 _EN_MULTIPLE = re.compile(r"(?<![\w.,$])(\d{1,3}(?:\.\d+)?)\s?(?:[x×](?!\w)|(?:times|turns)\b|(?:\s?to\s|\s?:\s?)1(?:\.0+)?(?![\d.,:]*\d|\w))")
 _SLIDE_UNIT = re.compile(r"\(\s*(?:US)?\$\s*(?:in\s+)?(MM?|B|K|millions?|billions?|thousands?)\s*(?:,\s*except[^()]{0,60})?\)", re.I)
 _SLIDE_FIGURE = re.compile(r"(?<![\w.,/-])(\()?\$?\s?(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)(?![\w,%/-]|\.\d| (?:million|billion|bps|basis))")
@@ -294,7 +311,7 @@ def table_values(text: str, scale: float, shares: float) -> list[float]:
 # the finding.
 _OUTFLOW_ROW = re.compile(
     r"\b(?:re)?payments?\b|\bretirements?\b|\b(?:re)?purchases?\b|\bexpenditures?\b|\bused (?:in|for|by)\b|\bdividends?\b"
-    r"|\bdistributions? to\b|\bacquisitions?\b|\binvestments? (?:in|of)\b|\badditions? to\b|\bless\b|\bcapital spending\b", re.I)
+    r"|\bdistributions? to\b|\bacquisitions?\b|\binvestments? (?:in|of)\b|\badditions? to\b|\bless\b|\bcapital spending\b|\bsold or repaid\b", re.I)
 # A cost is a minus only where the table writes its costs so: in every period.
 _COST_ROW = re.compile(r"\b(?:costs?|expenses?|charges?|eliminations?|provisions?|tax(?:es)?|reductions? of)\b", re.I)
 _RESULT_ROW = re.compile(r"\bproceeds\b|\bdeferred\b|\bgains?\b|\bbefore\b|\bincome\b(?! tax)|\bprofit\b|\bearnings\b|\bnet (?:change|decrease|increase)\b", re.I)
@@ -724,6 +741,8 @@ class References:
                 usual = printed_scale([p.get("rows") or [] for name in ("table", "notetable", "presstable") for p in sections.get(name, [])], known)
                 prose = [p for name, items in sections.items() if name not in ("table", "notetable", "presstable") for p in items]
                 stated = {m[1].lower() for p in prose if (m := _ALL_AMOUNTS.search(p["text"]))}
+                if not stated and _written_bare(prose):
+                    stated = {m[1].lower() for p in prose if (m := _UNIT_ALONE.match(p["text"]))}
                 if len(stated) == 1:
                     self.prose_unit.update(dict.fromkeys((p["id"] for p in prose), {"m": 1e6, "t": 1e3}[stated.pop()[0]]))
                 for section, paragraphs in sections.items():
@@ -934,6 +953,97 @@ def worked_values(refs: "References", known: list[str], text: str) -> list[float
     return out
 
 
+# "(59.53 + 34.81) / 91.83 = 102.7%": a figure the writer worked out, as its claim's "calc" shows it.
+CALC = re.compile(r"^(?P<work>[^=＝≈]+)[=＝≈](?P<result>[^=＝≈]+)$")
+CALC_SIGNS = str.maketrans("×÷−–（）xX", "*/--()**")
+_CALC_FIGURE = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(%|％|个百分点|万亿|十亿|亿|百万|万|billion|million|bn|mn)?\s*(?:" + _CURRENCY + r"|USD|US\$|\$|倍)?", re.I)
+_CALC_SCALES = {**_CN_SCALE, **_EN_SCALE, "bn": 1e9, "mn": 1e6, "%": 0.01, "％": 0.01, "个百分点": 0.01}
+
+
+def arithmetic(node: ast.AST) -> float:
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+        return float(node.value)
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+        return -arithmetic(node.operand) if isinstance(node.op, ast.USub) else arithmetic(node.operand)
+    if isinstance(node, ast.BinOp):
+        x, y = arithmetic(node.left), arithmetic(node.right)
+        if isinstance(node.op, ast.Add):
+            return x + y
+        if isinstance(node.op, ast.Sub):
+            return x - y
+        if isinstance(node.op, ast.Mult):
+            return x * y
+        if isinstance(node.op, ast.Div):
+            return x / y
+        if isinstance(node.op, ast.Pow) and abs(y) <= 40:
+            return float(x**y)
+    raise ValueError("not plain arithmetic")
+
+
+def calculated(values: list[float], calcs) -> list[float]:
+    """What a claim's written calculations come to. The program does each sum
+    again; a line counts only when every figure it starts from is a cited one
+    (or the result of a line before) and its own result is right."""
+    out: list[float] = []
+    for calc in (calcs if isinstance(calcs, list) else [calcs] if calcs else [])[:MAX_CALCS]:
+        match = CALC.match(str(calc).strip()[:300])
+        if not match:
+            continue
+        work = match["work"].replace("US$", "").replace("$", "").translate(CALC_SIGNS)
+        for scale in (1e8, 1e6, 1e9, 1e3, 1.0, 0.01, 1e4, 1e12):  # of figures written bare, one for the line
+            value = _recalculated(work, scale, [*values, *out])
+            if value is None:
+                continue
+            shown = text_numbers(match["result"].strip())
+            if not shown:
+                bare = re.fullmatch(r"\s*([-−]?\d[\d,]*)(\.\d+)?\s*", match["result"])
+                if not bare:
+                    break
+                size = float((bare[1] + (bare[2] or "")).replace(",", "").replace("−", "-"))
+                shown = [{"kind": "amount", "value": size * s, "precision": 0.5 * 10 ** -len((bare[2] or ".")[1:]) * s} for s in (scale, 1.0)]
+            if any(matches({**n, "value": abs(n["value"])}, [abs(value)], REL_TOLERANCE) for n in shown):
+                out.append(value)
+                break
+    return out
+
+
+def cited_line(item: dict) -> str:
+    """A checked sentence's sources, and the arithmetic behind its own figures,
+    for whoever restates it: "〔来源：…；算式：…〕"."""
+    calc = [c for c in item.get("calc") or [] if isinstance(c, str)]
+    return f"〔来源：{', '.join(item.get('sources') or [])}{'；算式：' + '，'.join(calc) if calc else ''}〕"
+
+
+def _recalculated(work: str, scale: float, known: list[float]) -> float | None:
+    """The left side of a calculation, its bare figures read in ``scale``; None
+    when one of them is not among ``known``, or nothing was worked out."""
+    cited: list[float] = []
+    strange = False
+
+    def figure(found: re.Match) -> str:
+        nonlocal strange
+        plain, unit = float(found[1].replace(",", "")), (found[2] or "").lower()
+        size = _CALC_SCALES[unit] if unit else scale
+        slack = 0.5 * 10 ** -len(found[1].partition(".")[2]) * size * (1 + 1e-6)
+        if any(abs(plain * size - abs(k)) <= slack for k in known):
+            cited.append(plain * size)
+            return repr(plain * size)
+        # A count of years or of terms, a 1 or a 100% is part of the method.
+        if plain == int(plain) and (plain <= 12 and not unit or plain == 100):
+            return repr(plain * (size if unit else 1))
+        strange = True
+        return "0"
+
+    try:
+        value = arithmetic(ast.parse(_CALC_FIGURE.sub(figure, work).strip(), mode="eval").body)
+    except (SyntaxError, ValueError, ZeroDivisionError, OverflowError, RecursionError):
+        return None
+    # A cited figure with its sign turned is not a calculation.
+    if strange or not cited or any(abs(abs(value) - c) <= 1e-9 * c for c in cited):
+        return None
+    return value
+
+
 def _days(a: str, b: str) -> int:
     from datetime import date
 
@@ -1010,7 +1120,7 @@ def year_on_year_sums(refs, known: list[str]) -> list[float]:
     return out
 
 
-_LOSS = re.compile(r"亏|负|赤字|逆差|缺口|流出")
+_LOSS = re.compile(r"亏|负|赤字|逆差|缺口|流出|拖累")
 # These turn the sign only of the figure they stand beside.
 _LOSS_BESIDE = re.compile(r"占用|损失|降幅|跌幅|净现金|扣除|减去|抵减|冲减")
 
@@ -1203,9 +1313,9 @@ def sign_lost(refs: "References", known: list[str], number: dict) -> bool:
     return not _TOLD_MINUS.search(max(before[-24:], re.split(r"[，,]", before)[-1], key=len) + (number.get("after") or ""))
 
 
-def match_text(refs, known, text) -> list[tuple[dict, bool, dict | None]]:
-    """Each number of ``text`` with whether its sources carry it, and the
-    quarterly sum it was read as, if any."""
+def match_text(refs, known, text, calcs=None) -> list[tuple[dict, bool, dict | None]]:
+    """Each number of ``text`` with whether its sources carry it or the claim's
+    own calculations lead to it, and the quarterly sum it was read as, if any."""
     values, worked = refs.cited_values(known), worked_values(refs, known, str(text)) + year_on_year_sums(refs, known)
     def reversed_fall(number: dict) -> bool:
         """A rise where the filing tells a fall of that size, and nothing cited a rise."""
@@ -1218,8 +1328,12 @@ def match_text(refs, known, text) -> list[tuple[dict, bool, dict | None]]:
     held = [number for number, ok, _ in rows if ok]
     own = [abs(value) for ref in known for _m, _p, value, first in refs.facts.get(ref, []) if first]
     own += [abs(entry["value"]) for alias, entry in (getattr(refs, "aliases", None) or {}).items() if alias.endswith(":sum") and set(known).issuperset(entry["sources"])]
-    out = []
+    out, shown = [], calculated(values + worked, calcs) if calcs else []
     for number, ok, calculation in rows:
+        if not ok and shown:
+            rose = number["value"] > 0 and _RISE_BESIDE.search(number["context"])
+            ok = matches(number, shown, REL_TOLERANCE) if rose else matches(
+                {**number, "value": abs(number["value"])}, [abs(v) for v in shown], REL_TOLERANCE)
         if not ok and _follows(number, held, own):
             ok = True
             held.append(number)  # a figure worked out may lead to the next
@@ -1522,7 +1636,7 @@ def check_claims(refs, section, claims):
             issues.append({"claim": index, "problem": "格式不对", "fix": "按格式重写"})
             continue
         for field, text in _fields(claim):
-            for issue in _check_text(refs, index, text, claim.get("sources") or []):
+            for issue in _check_text(refs, index, text, claim.get("sources") or [], claim.get("calc")):
                 issues.append({**issue, "field": field})
             for wrong in direction_issues(text):
                 issues.append({"claim": index, "field": field, "problem": f"变化方向与数字不符：“{wrong}”",
@@ -1548,8 +1662,8 @@ def _counted_a_missing_name(refs: References, claim: dict, sources: list[str]) -
         if row and 0 < r <= len(row) and int(m[3]) > 1 and _NUMERIC_CELL.match(str(row[r - 1][0]).strip()):
             replaced[s] = f"{m[1]}{int(m[3]) - 1}"
     repaired = list(dict.fromkeys(replaced.get(s, s) for s in sources))
-    if not replaced or not any(_check_text(refs, 0, text, sources) for _field, text in _fields(claim)) or any(
-            _check_text(refs, 0, text, repaired) for _field, text in _fields(claim)):
+    if not replaced or not any(_check_text(refs, 0, text, sources, claim.get("calc")) for _field, text in _fields(claim)) or any(
+            _check_text(refs, 0, text, repaired, claim.get("calc")) for _field, text in _fields(claim)):
         return None
     return {"sources": repaired, "replaced": replaced}
 
@@ -1563,7 +1677,7 @@ def _counted_without_names(refs: References, claim: dict, sources: list[str]) ->
     tables = {m[2] for s, m in cells.items() if m[3] == "1" and not refs.exists(s)}
     replaced = {s: f"{m[1]}{int(m[3]) + 1}" for s, m in cells.items() if m[2] in tables}
     repaired = list(dict.fromkeys(replaced.get(s, s) for s in sources))
-    if not replaced or any(_check_text(refs, 0, text, repaired) for _field, text in _fields(claim)):
+    if not replaced or any(_check_text(refs, 0, text, repaired, claim.get("calc")) for _field, text in _fields(claim)):
         return None
     return {"sources": repaired, "replaced": replaced}
 
@@ -1594,7 +1708,7 @@ def repair_citations(refs: References, claims) -> list[dict]:
             continue
         # A cell of words ("2031") is no figure to cite: its table is.
         words = {s: m[2] for s in sources if not refs.exists(s) and (m := _CELL_REF.fullmatch(s)) and _holds_words(refs, m)}
-        if words and not any(_check_text(refs, index, text, list(dict.fromkeys(words.get(s, s) for s in sources))) for _field, text in _fields(claim)):
+        if words and not any(_check_text(refs, index, text, list(dict.fromkeys(words.get(s, s) for s in sources)), claim.get("calc")) for _field, text in _fields(claim)):
             fixes.append({"claim": index, "sources": list(dict.fromkeys(words.get(s, s) for s in sources)), "replaced": words})
             continue
         unknown = [s for s in sources if not refs.exists(s)]
@@ -1605,7 +1719,7 @@ def repair_citations(refs: References, claims) -> list[dict]:
             continue
         repaired = list(dict.fromkeys(replaced.get(s, s) for s in sources))
         fixed = {**claim, "sources": repaired}
-        if any(_check_text(refs, index, text, repaired) for _field, text in _fields(fixed)):
+        if any(_check_text(refs, index, text, repaired, claim.get("calc")) for _field, text in _fields(fixed)):
             continue
         fixes.append({"claim": index, "sources": repaired, "replaced": replaced})
     return fixes
@@ -1644,7 +1758,7 @@ def _only_place(refs: References, cited: list[str], numbers: list[dict]) -> str 
     return places[0] if len(places) == 1 else None
 
 
-def _check_text(refs: References, index, text, sources):
+def _check_text(refs: References, index, text, sources, calcs=None):
     issues = []
     sources = [s for s in sources if isinstance(s, str)]
     if not str(text).strip():
@@ -1668,7 +1782,7 @@ def _check_text(refs: References, index, text, sources):
     numeric = any(refs.values.get(s) for s in known)
     issues += [{"claim": index, "problem": f"方向写反：从「{a['text']}」到「{b['text']}」与句中的升降相反", "fix": "核对两个数字的先后和升降，改正其一"}
                for a, b in wrong_way(str(text))]
-    checked = match_text(refs, known, text)
+    checked = match_text(refs, known, text, calcs)
     whole = "若是表里的变动率，引它所在的单元格；若是由表里的两个数算出来的，改引那两个单元格。" if any(s in refs.tables for s in known) else ""
     where = _only_place(refs, sources, [number for number, matched, _ in checked if not matched])
     for number, matched, _ in checked:
@@ -1696,7 +1810,7 @@ def _check_text(refs: References, index, text, sources):
                 {
                     "claim": index,
                     "problem": f"数字「{number['text']}」与所引用的数值对不上",
-                    "fix": f"{where} 里有这个数字：核对它说的是同一件事，是就改引它，不是就改正数字" if where else "按简报表格里的数值改正，或改引真正给出这个数字的来源。" + whole,
+                    "fix": f"{where} 里有这个数字：核对它说的是同一件事，是就改引它，不是就改正数字" if where else "按简报表格里的数值改正，或改引真正给出这个数字的来源；是由引用的数算出来的，就在 \"calc\" 里写出算式。" + whole,
                 }
             )
     return issues
@@ -1755,7 +1869,7 @@ def _count_numbers(report, refs, claims):
         text = claim.get("text") or ""
         known = [s for s in claim.get("sources") or [] if isinstance(s, str) and refs.exists(s)]
         for field, text in _fields(claim):
-            for _number, matched, calculation in match_text(refs, known, text):
+            for _number, matched, calculation in match_text(refs, known, text, claim.get("calc")):
                 report["numbers"]["checked"] += 1
                 if matched:
                     report["numbers"]["matched"] += 1

@@ -826,7 +826,8 @@ def filter_analysis(analysis, allowed):
             kept[section] = []
             continue
         good = [
-            {"text": c["text"].strip(), "sources": list(dict.fromkeys(c["sources"])), **({"view": True} if c.get("view") is True else {})}
+            {"text": c["text"].strip(), "sources": list(dict.fromkeys(c["sources"])), **({"view": True} if c.get("view") is True else {}),
+             **({"calc": c["calc"]} if c.get("calc") else {})}
             for c in claims[:100]
             if claim_is_supported(c, allowed)
         ]
@@ -1407,6 +1408,7 @@ def filter_judgments(candidates, reviews, allowed, base_judgments=()):
                     "kind": "new",
                     "statement": statement.strip(),
                     "sources": list(dict.fromkeys(sources)),
+                    **({"calc": candidate["calc"]} if candidate.get("calc") else {}),
                 }
             )
         else:
@@ -1435,6 +1437,7 @@ def filter_judgments(candidates, reviews, allowed, base_judgments=()):
                 if verdict in ("weaken", "mixed") and isinstance(proposed, str) and proposed.strip()
                 else base["statement"],
                 "sources": list(dict.fromkeys(sources)),
+                **({"calc": review["calc"]} if review.get("calc") else {}),
             }
         )
     return items, dropped

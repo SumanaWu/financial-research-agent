@@ -53,6 +53,17 @@ _SPACED = re.compile(r"^[\(\-−—$€£]*\s*\d{1,3}(?:[ \u00a0\u202f'’]\d{3}
 _NUMERIC_CELL = re.compile(r"^[\(\-−—$€]*\s*[\d,]+(\.\d+)?\s*[%\)]*$")
 
 
+# A page laid out as print gives every line its own block and its place on the page.
+_LINE_TOP = re.compile(r"(?:^|;)top:([\d.]+)pt")
+_LINE_HEIGHT = re.compile(r"(?:^|;)line-height:([\d.]+)pt")
+_NEW_PARAGRAPH = re.compile(r"[•●▪◦‣■–—]|\(?\d{1,2}[.)]\s")
+
+
+def _line_place(style: str) -> tuple[float, float] | None:
+    top, height = _LINE_TOP.search(style), _LINE_HEIGHT.search(style)
+    return (float(top[1]), float(height[1])) if top and height else None
+
+
 class _TextBlocks(HTMLParser):
     """Text blocks, as before, plus the data tables seen along the way.
 
@@ -68,6 +79,8 @@ class _TextBlocks(HTMLParser):
         self._stack = []  # (tag, starts_skip)
         self._skip = 0
         self._tables = []  # open tables: {"at", "rows", "spans", "cell"}
+        self._line = None  # place of the line being read: (top, line height)
+        self._above = None  # place of the line that ended the last block
 
     def _table_start(self, tag, attrs=()):
         if tag == "table":
@@ -105,8 +118,22 @@ class _TextBlocks(HTMLParser):
     def _flush(self):
         text = re.sub(r"\s+", " ", "".join(self._buffer)).strip()
         if text:
-            self.blocks.append(text)
+            if self._continues(text):
+                self.blocks[-1] += text if self.blocks[-1].endswith("-") else " " + text
+            else:
+                self.blocks.append(text)
+            self._above = self._line
         self._buffer = []
+
+    def _continues(self, text) -> bool:
+        """Whether this line goes on with the paragraph above it: one line
+        lower on the page, where a new paragraph stands further off."""
+        if not (self._line and self._above and self.blocks) or self._tables:
+            return False
+        (top, height), (above, _) = self._line, self._above
+        if not 0 < top - above <= 1.35 * height or _NEW_PARAGRAPH.match(text):
+            return False
+        return not _ITEM_RE.match(text) and not _ITEM_RE.match(self.blocks[-1])
 
     def handle_starttag(self, tag, attrs):
         tag = tag.lower()
@@ -117,6 +144,8 @@ class _TextBlocks(HTMLParser):
         if tag in _VOID_TAGS:
             return
         style = (dict(attrs).get("style") or "").replace(" ", "").lower()
+        if tag in _BLOCK_TAGS:
+            self._line = _line_place(style)
         # iXBRL hidden header blocks hold machine data, not prose.
         skip = tag in _SKIP_TAGS or "display:none" in style
         self._stack.append((tag, skip))
@@ -168,7 +197,7 @@ def _clean_cells(rows, spans):
                 continue
             if _SPACED.match(cell):  # "18 046": some foreign issuers part thousands with a space
                 cell = re.sub(r"(?<=\d)[ \u00a0\u202f'’](?=\d{3})", ",", cell)
-            if cell in ("%", ")", "%)") and cells:
+            if cell in ("%", ")", "%)", ")%") and cells:
                 cells[-1] = (cells[-1][0] + cell, cells[-1][1])
             elif cells and cells[-1][0] in ("$", "(", "($", "$("):
                 # The number's own place, not its sign's, is the column's.

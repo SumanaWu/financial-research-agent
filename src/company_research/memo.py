@@ -17,7 +17,7 @@ import json
 import re
 from pathlib import Path
 
-from .check import References, check_and_repair, check_claims, text_numbers
+from .check import References, check_and_repair, check_claims, cited_line, text_numbers
 
 # Working files of the memo workflow; only the delivered memo is sealed.
 MEMO_WORK = {"draft.json", "notes.json", "brief.md", "needs.json"}
@@ -72,7 +72,7 @@ def memo_brief(root: Path) -> dict:
         out.append(f"## {SECTION_NAMES.get(section, section)}")
         for claim in claims:
             if isinstance(claim, dict) and claim.get("text"):
-                out.append(f"- {'【分析】' if claim.get('view') is True else ''}{claim['text']}  〔来源：{', '.join(claim.get('sources') or [])}〕")
+                out.append(f"- {'【分析】' if claim.get('view') is True else ''}{claim['text']}  {cited_line(claim)}")
                 count += 1
         out.append("")
     judgments = (_load(root / "judgments.json") or {}).get("items") or []
@@ -83,7 +83,7 @@ def memo_brief(root: Path) -> dict:
                 continue
             statement = item.get("proposed_statement") or item.get("statement")
             verdict = f"（复核：{item['verdict']}）" if item.get("verdict") else ""
-            out.append(f"- {item.get('id')}：{statement}{verdict}  〔来源：{', '.join(item.get('sources') or [])}〕")
+            out.append(f"- {item.get('id')}：{statement}{verdict}  {cited_line(item)}")
         out.append("")
     quality = _load(root / "quality.json") or {}
     if quality.get("removed"):
