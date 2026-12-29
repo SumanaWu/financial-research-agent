@@ -286,6 +286,7 @@ for (const unit of units) {
     verifier: { timeout: TIMEOUT.verify },
     fields: FIELDS[unit.kind],
     disputes: !reviews,
+    readers: 2,
     max: MAX_ITEMS[unit.kind],
     check: programCheck(unit),
     normalize,

@@ -72,7 +72,7 @@ async def test_all_passing_keeps_the_short_path() -> None:
     host = TimedHost(new(), editor=EDITOR)
     await run(host)
     # write -> verify -> editor (its summary restates nothing here, so one check)
-    assert depth(host.spans) == 4 and len(host.labels) == 10
+    assert depth(host.spans) == 4 and len(host.labels) == 14
 
 
 @pytest.mark.asyncio
@@ -81,7 +81,7 @@ async def test_two_parts_with_one_error_each_take_four_layers_not_six() -> None:
         "Risks": [{"claim": 0, "problem": "x"}], "Business": [{"claim": 1, "problem": "y"}]})
     await run(host)
     assert depth(host.spans) == 4
-    assert len(host.labels) <= 14
+    assert len(host.labels) <= 18
     # The editor started before the revisions finished: it ran beside them.
     editor = next(s for s in host.spans if s["label"] == "Editor")
     revise = next(s for s in host.spans if s["label"] == "Revise Risks")

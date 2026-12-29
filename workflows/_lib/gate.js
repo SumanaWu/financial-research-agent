@@ -169,8 +169,8 @@
   // results come back keyed by the original index. A reply with no results is
   // sent once more; a reply that leaves claims out is asked again for those
   // claims only. A claim still without a verdict is reported in `missing`.
-  // unit: {label, evidence, supplementText?, verifyAsk?, verifyContext?, verifier?}
-  const verify = async (unit, rows, programIssues = [], round = 1, extra = {}, context = '') => {
+  // unit: {label, evidence, supplementText?, verifyAsk?, verifyContext?, verifier?, readers?}
+  const verifyOnce = async (unit, rows, programIssues, round, extra, context, reader) => {
     // Only after a revision: the writer first gets to answer the objection.
     const disputable = (subset) => Boolean(unit.disputes) && round > 1 && marked(subset)
     const send = (subset, issues, tries) => {
@@ -179,7 +179,7 @@
         deliverable: `{"results": [{"claim": <index>, "ok": true|false, "problem"${disputable(subset) ? ', "counter"?, "counter_sources"?' : ''}}], "issues": [{"problem"}]}`,
         acceptance: '每句恰好一个结论；只核事实和引用，不评价文笔；不通过的写出依据',
       })}\nThe material above is the evidence the writer had.${unit.verifyContext ? `\n${unit.verifyContext}` : ''}${context ? `\n## 已通过的句子（只作对照，不用核）\n${context}` : ''}\n## 草稿（第 ${round} 稿）\n${subset.map(([, item], k) => `${k}. ${JSON.stringify(shown(item))}`).join('\n')}\n## 程序发现的问题\n${JSON.stringify(issues)}\nReturn {"results": [{"claim": 0, "ok": true, "problem": ""}, ...], "issues": []}: one result for every claim above, in order. "issues" holds only problems of the part as a whole (something missing). List as not ok only problems that make a sentence wrong.`
-      const opts = roleOf('verifier', { label: `Verify ${unit.label}${round > 1 ? ' (revised)' : ''}`, schema: VERDICT, timeout: 150, ...(unit.verifier || {}), ...extra })
+      const opts = roleOf('verifier', { label: `Verify ${unit.label}${round > 1 ? ' (revised)' : ''}${reader ? ' (second reader)' : ''}`, schema: VERDICT, timeout: 150, ...(unit.verifier || {}), ...extra })
       return tries === 1
         ? agentResult(prompt, opts).then((r) => ({ value: r.ok ? receiptOf(r.value, subset.length) : null, tries: 2 }), () => ({ value: null, tries: 2 }))
         : attempt(prompt, opts, (reply) => receiptOf(reply, subset.length))
@@ -203,6 +203,27 @@
       }
     }
     return { issues, confirmed, missing }
+  }
+
+  // `unit.readers: 2` has two verifiers read the first draft at the same time,
+  // neither knowing of the other. One reader misses errors that a second one
+  // with the same instructions finds, so a claim passes only when no reader
+  // objects. A reader that does not answer leaves the other's verdicts standing.
+  const verify = async (unit, rows, programIssues = [], round = 1, extra = {}, context = '') => {
+    const readers = round === 1 ? unit.readers || 1 : 1
+    const receipts = (await Promise.all([...Array(readers).keys()]
+      .map((k) => verifyOnce(unit, rows, programIssues, round, extra, context, k)))).filter(Boolean)
+    if (receipts.length < 2) return receipts[0] || null
+    const objections = new Map()
+    for (const x of receipts.flatMap((r) => r.issues)) {
+      if (x.claim != null) objections.set(x.claim, objections.has(x.claim) ? { ...objections.get(x.claim), problem: `${objections.get(x.claim).problem}；另一位核验员：${x.problem}` } : x)
+    }
+    const confirmed = new Set(rows.map(([i]) => i).filter((i) => !objections.has(i) && receipts.some((r) => r.confirmed.has(i))))
+    return {
+      issues: [...objections.values(), ...receipts[0].issues.filter((x) => x.claim == null)],
+      confirmed,
+      missing: rows.map(([i]) => i).filter((i) => !objections.has(i) && !confirmed.has(i)),
+    }
   }
 
   // --- revisions ----------------------------------------------------------------

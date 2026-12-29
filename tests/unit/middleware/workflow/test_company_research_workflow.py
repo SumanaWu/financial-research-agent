@@ -153,9 +153,10 @@ async def test_new_research_writes_checks_verifies_edits_and_seals() -> None:
     assert {"draft-business", "done-business", "done-judgments", "editor"} <= set(saved)
     writers = [label for label in host.labels if host.opts[label]["agentType"] in WRITERS]
     assert sorted(writers) == ["Business", "Core judgments", "Financial trends", "Risks"]
-    assert sorted(label for label in host.labels if label.startswith("Verify")) == [
-        "Verify Business", "Verify Core judgments", "Verify Financial trends", "Verify Risks", "Verify Summary and corrections",
-    ]
+    # Every part has two first readers; the summary only restates checked claims.
+    parts = ["Verify Business", "Verify Core judgments", "Verify Financial trends", "Verify Risks"]
+    assert sorted(label for label in host.labels if label.startswith("Verify")) == sorted(
+        [*parts, *(f"{p} (second reader)" for p in parts), "Verify Summary and corrections"])
     assert "Editor" in host.labels
     result = final(host)
     assert set(result["analysis"]) == {"business", "trends", "risks", "summary"}
@@ -261,7 +262,7 @@ async def test_a_failed_writer_is_sent_once_more_then_left_out() -> None:
 
 @pytest.mark.asyncio
 async def test_a_failed_verifier_marks_its_part_unchecked() -> None:
-    host = Host(new(), fail_labels=("Verify Business", "Editor"), editor=None)
+    host = Host(new(), fail_labels=("Verify Business", "Verify Business (second reader)", "Editor"), editor=None)
     await _run(host)
     quality = final(host)["quality"]
     assert "business" in quality["unchecked"] and "editor" in quality["unchecked"]
@@ -444,7 +445,7 @@ async def test_a_resume_redoes_only_the_parts_without_a_saved_stage() -> None:
     host.labels.clear()
     outcome = await run_workflow_script(SCRIPT, {"resume": True}, host, WorkflowLimits())
     assert outcome.status == "completed", outcome.error
-    assert sorted(host.labels) == ["Editor", "Financial trends", "Verify Financial trends"]
+    assert sorted(host.labels) == ["Editor", "Financial trends", "Verify Financial trends", "Verify Financial trends (second reader)"]
 
 
 @pytest.mark.asyncio
@@ -513,7 +514,7 @@ async def test_no_verifier_receipt_quarantines_only_the_failed_unit():
     class BadReply(Host):
         async def agent(self, prompt, opts):
             reply = await super().agent(prompt, opts)
-            if opts["label"] == "Verify Business":
+            if opts["label"].startswith("Verify Business"):
                 return {"pass": False, "issues": []}
             return reply
 
@@ -680,6 +681,8 @@ async def test_a_receipt_without_verdicts_is_asked_again_and_a_left_out_claim_on
     class Partial(Host):
         async def agent(self, prompt, opts):
             reply = await super().agent(prompt, opts)
+            if opts["label"].endswith("(second reader)"):
+                return None  # the first reader's receipt stands alone
             if opts["label"] == "Verify Business":
                 # First: the old pass/issues shape (no verdicts) -> asked again.
                 if self.labels.count("Verify Business") == 1:
@@ -701,6 +704,27 @@ async def test_a_receipt_without_verdicts_is_asked_again_and_a_left_out_claim_on
     # checked once more in the second round rather than passed.
     assert host.labels.count("Verify Business") == 2 and "Verify Business (revised)" in host.labels
     assert [c["text"] for c in result["analysis"]["business"]] == ["Business", "Business two"]
+
+
+@pytest.mark.asyncio
+async def test_a_claim_passes_only_when_neither_reader_objects():
+    class SecondObjects(Host):
+        async def agent(self, prompt, opts):
+            reply = await super().agent(prompt, opts)
+            if opts["label"] == "Verify Risks":
+                return receipt(prompt, [{"claim": 0, "problem": "wrong year"}])
+            if opts["label"] == "Verify Risks (second reader)":
+                return receipt(prompt, [{"claim": 0, "problem": "another year"}, {"claim": 1, "problem": "misread source"}])
+            return reply
+
+    host = SecondObjects(new(), editor={"summary": [], "drop": [], "judgment_conflicts": []})
+    await _run(host)
+    # Both see the same draft, and the writer gets every objection once per claim.
+    drafts = [host.prompts[f"Verify Risks{x}"] for x in ("", " (second reader)")]
+    assert drafts[0] == drafts[1]
+    todo = host.prompts["Revise Risks"]
+    assert "wrong year" in todo and "another year" in todo and "misread source" in todo
+    assert final(host)["quality"]["verifier_issues"] == 2
 
 
 @pytest.mark.asyncio
