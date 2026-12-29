@@ -101,19 +101,7 @@ export function buildIndexData(
 
 export { INDEX_NAMES, INDEX_SYMBOLS, fallbackIndex, normalizeIndexSymbol };
 
-// --- Hello ---
-
-export async function fetchHello(): Promise<string> {
-  const { data } = await api.get('/hello', { responseType: 'text' });
-  return data;
-}
-
 // --- Users ---
-
-export async function createUser(userData: Record<string, unknown>): Promise<Record<string, unknown>> {
-  const { data } = await api.post('/api/v1/users', userData);
-  return data;
-}
 
 export async function getCurrentUser(params?: { refresh_tier?: boolean }): Promise<Record<string, unknown>> {
   const { data } = await api.get('/api/v1/users/me', { params });
@@ -178,14 +166,6 @@ export const listWatchlistItems = watchlistItemsApi.listWatchlistItems;
 export const updateWatchlistItem = watchlistItemsApi.updateWatchlistItem;
 
 /**
- * @deprecated Use listWatchlists() and listWatchlistItems() instead
- * This function is kept for backward compatibility but should not be used
- */
-export async function getWatchlistItems(): Promise<unknown> {
-  return watchlistItemsApi.listWatchlistItems('default');
-}
-
-/**
  * Adds a stock to a watchlist with full details
  * @param {Object} itemData - Stock item data: { symbol, instrument_type, exchange, name, notes, alert_settings }
  * @param {string} watchlistId - The watchlist ID (UUID or 'default')
@@ -210,22 +190,6 @@ const DEFAULT_WATCHLIST_SYMBOLS: string[] = ['AAPL', 'MSFT', 'NVDA', 'AMZN', 'TS
 const DEFAULT_WATCHLIST_NAMES: Record<string, string> = { AAPL: 'Apple', MSFT: 'Microsoft', NVDA: 'NVIDIA', AMZN: 'Amazon', TSLA: 'Tesla' };
 
 export { DEFAULT_WATCHLIST_SYMBOLS, DEFAULT_WATCHLIST_NAMES };
-
-/**
- * Get company names for a list of stock symbols (FMP profile companyName).
- * @param {string[]} symbols - e.g. ['AAPL', 'MSFT']
- * @returns {Promise<Record<string, string>>} symbol -> company name
- */
-export async function getStockCompanyNames(symbols: string[]): Promise<Record<string, string>> {
-  const list = [...(symbols || [])].map((s: string) => String(s).trim().toUpperCase()).filter(Boolean);
-  if (!list.length) return {};
-  try {
-    const { data } = await api.post('/api/v1/market-data/stocks/names', { symbols: list });
-    return data?.names ?? {};
-  } catch {
-    return {};
-  }
-}
 
 /** One listing's profile as `POST /market-data/profiles` sends it: the shape a framed app reads, field for field. */
 export type CompanyProfileRow = Profile;

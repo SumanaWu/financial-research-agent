@@ -540,15 +540,6 @@ export function disableRemoteControl(): Promise<RemoteControlStatus | null> {
 }
 
 /**
- * Whether this page is the hidden window behind the menu bar icon, the one
- * page that posts notifications and sets the dock badge. False on a shell
- * older than the menu bar, which reports no role at all.
- */
-export function isMenubarWindow(): boolean {
-  return desktop?.windowRole === 'menubar';
-}
-
-/**
  * Whether this page is the app's main window. A shell older than window roles
  * reports none, and is taken as main when it can send menu commands at all,
  * since that shell has only the one window that could.

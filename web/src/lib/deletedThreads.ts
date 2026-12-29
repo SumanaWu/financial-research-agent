@@ -39,11 +39,6 @@ registerAuthReset(() => {
   notify();
 });
 
-/** Outside React: whether this tab deleted the thread. */
-export function isThreadDeleted(threadId: string): boolean {
-  return deleted.has(threadId);
-}
-
 /**
  * Outside React: whether the thread was deleted or archived as far as this tab
  * knows, so its row has left the lists and no page of them holds it. The nav

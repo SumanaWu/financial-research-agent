@@ -54,11 +54,6 @@ export const TickerTapeConfigSchema = z.object({
   displayMode: z.catch(z.enum(TICKER_TAPE_DISPLAY_MODES), 'adaptive'),
 });
 
-export const STOCK_HEATMAP_DATA_SOURCES = [
-  'SPX500', 'NASDAQ100', 'DOW30', 'AllUSA', 'Asia', 'Europe', 'crypto',
-] as const;
-export const STOCK_HEATMAP_BLOCK_SIZES = ['market_cap_basic', 'volume', 'number_of_employees'] as const;
-export const STOCK_HEATMAP_BLOCK_COLORS = ['change', 'Perf.W', 'Perf.1M', 'Perf.YTD', 'Perf.Y'] as const;
 export const StockHeatmapConfigSchema = z.object({
   dataSource: looseString('SPX500'),
   blockSize: looseString('market_cap_basic'),
