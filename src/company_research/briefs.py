@@ -181,11 +181,13 @@ def focus_terms(question: str | None) -> list[str]:
 
 
 def filing_label(source: dict) -> str:
+    from .core import fiscal_year
+
     form = source.get("form") or ""
     report = source.get("reportDate") or source.get("report_date") or ""
     accepted = (source.get("acceptanceDateTime") or source.get("filingDate") or "")[:10]
     if form.startswith(("10-K", "20-F", "40-F")):
-        kind = (f"{report[:4]} 财年年报" if report else "年报") + (f"（{form.split('/')[0]}）" if not form.startswith("10-K") else "")
+        kind = (f"{fiscal_year(report)} 财年年报" if report else "年报") + (f"（{form.split('/')[0]}）" if not form.startswith("10-K") else "")
     elif form.startswith("10-Q"):
         kind = f"季报（截至 {report}）" if report else "季报"
     elif form.startswith("8-K"):
@@ -203,10 +205,9 @@ def _source_ids(observations, metric, end):
 
 
 def fiscal_years(metrics, observations) -> dict[str, tuple[str, str | None]]:
-    """period end -> (FY label, start date). The fiscal year is named by the
-    calendar year it ends in after its first day plus 364 days, the rule the
-    quarter table uses, so a June year ending 2024-06-30 is FY2024 in both."""
-    from datetime import date, timedelta
+    """period end -> (FY label, start date), named as the quarter table names it:
+    a June year ending 2024-06-30 is FY2024 in both."""
+    from .core import fiscal_year
 
     out = {}
     for row in metrics or []:
@@ -215,7 +216,7 @@ def fiscal_years(metrics, observations) -> dict[str, tuple[str, str | None]]:
                          and o["metric"] in ("revenue", "net_income", "operating_cashflow")})
         start = starts[0] if starts else None
         try:
-            year = (date.fromisoformat(start) + timedelta(days=364)).year if start else date.fromisoformat(end).year
+            year = fiscal_year(end, start)
         except ValueError:
             year = end[:4]
         out[end] = (f"FY{year}", start)

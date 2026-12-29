@@ -13,6 +13,7 @@ import re
 
 from . import charts
 from .briefs import cash_label
+from .core import fiscal_year
 
 esc = html.escape
 
@@ -220,7 +221,7 @@ class Sources:
         report = filing.get("report_date") or ""
         accepted = (filing.get("accepted") or "")[:10]
         if form.startswith(("10-K", "20-F", "40-F")):
-            kind = (f"{report[:4]} 财年年报" if report else "年报") + (f"（{form.split('/')[0]}）" if not form.startswith("10-K") else "")
+            kind = (f"{fiscal_year(report)} 财年年报" if report else "年报") + (f"（{form.split('/')[0]}）" if not form.startswith("10-K") else "")
         elif form.startswith("10-Q"):
             kind = f"季报（截至 {report}）" if report else "季报"
         elif form.startswith("8-K"):
@@ -454,7 +455,7 @@ def _claim_list(claims, sources, mark=False):
 
 
 # Said where a part is missing because its check never finished, not because it failed.
-UNFINISHED = '<p class="note">这一节的核验没有做完，所以没有交付。回到对话里让它接着做，已写好的稿子会保留。</p>'
+UNFINISHED = '<p class="note">这一节的核验没有做完，所以没有交付。在结果卡点“补核待办并生成新版本”，会接着把它做完。</p>'
 
 
 def render_claims(claims, sources, *, inline=False, unfinished=False):
@@ -711,7 +712,7 @@ def kpis(rows, valuation, kind):
         return money(value) + " 亿" if value is not None else "—"
 
     cards = [
-        (f"营业收入（{latest['period'][:4]} 财年）", amount(latest.get("revenue")), before.get("revenue") is not None and "上年 " + money(before["revenue"])),
+        (f"营业收入（{fiscal_year(latest['period'])} 财年）", amount(latest.get("revenue")), before.get("revenue") is not None and "上年 " + money(before["revenue"])),
         *(
             (METRIC_NAMES[key], value_text(key, latest.get(key)), before.get(key) is not None and "上年 " + value_text(key, before[key]))
             for key in ("revenue_growth", "net_margin")
@@ -746,7 +747,7 @@ def _short(key):
 
 def trend_figures(rows, quarters, kind):
     """Revenue, the rates the business is read by, the recent quarters and cash."""
-    years = [r["period"][:4] for r in rows]
+    years = [str(fiscal_year(r["period"])) for r in rows]
 
     def amounts(source, key):
         return [None if r.get(key) is None else r[key] / 1e8 for r in source]
@@ -811,8 +812,8 @@ def short_name(name):
 
 def valuation_figures(valuation):
     rows = valuation.get("rows") or []
-    labels = [f"{r['basis_period'][:4]} 财年末" if r["id"] != "valuation:as_of" else f"截止日 {r['price_date']}" for r in rows]
-    axis = [r["basis_period"][:4] if r["id"] != "valuation:as_of" else "截止日" for r in rows]
+    labels = [f"{fiscal_year(r['basis_period'])} 财年末" if r["id"] != "valuation:as_of" else f"截止日 {r['price_date']}" for r in rows]
+    axis = [str(fiscal_year(r["basis_period"])) if r["id"] != "valuation:as_of" else "截止日" for r in rows]
     return _figures([
         charts.lines(title, "财年末与截止日", labels, [(title, [r.get(key) if key != "fcf_yield" or r.get(key) is None else r[key] * 100 for r in rows], 1)], show=show, axis=axis, unit="%" if key == "fcf_yield" else "")
         for key, title, show in (("pe", "市盈率", multiple), ("ps", "市销率", multiple), ("ev_ebitda", "EV/EBITDA", multiple), ("fcf_yield", "自由现金流收益率", lambda v: f"{v:.1f}%"))

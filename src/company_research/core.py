@@ -646,6 +646,15 @@ def measure_inputs(key, row, inputs):
     return inputs
 
 
+def fiscal_year(end, start=None) -> int:
+    """The year a fiscal year is named by: the calendar year it ends in, read a
+    week early. A 52/53-week year closes on the weekday nearest December 31, so
+    the one ending 2026-01-02 is fiscal 2025. ``start`` names a year that is
+    still running, whose end is not known yet."""
+    day = date.fromisoformat(start) + timedelta(days=364) if start else date.fromisoformat(end)
+    return (day - timedelta(days=7)).year
+
+
 def company_fiscal_years(companyfacts, accessions):
     """Period end -> the year the company itself names that fiscal year by, from
     its annual reports: a retailer's year to 2025-02-01 is its fiscal 2024."""
@@ -1314,7 +1323,6 @@ def quarterly_series(companyfacts, filings, end, count=DEFAULT_QUARTERS, start=N
         start, _ = by_end[period_end]
         fy_start = fiscal_start_for(period_end, start)
         number = max(1, min(4, round(_days(fy_start, period_end) / 91.3)))
-        fiscal_year = (date.fromisoformat(fy_start) + timedelta(days=364)).year
         values = {}
         for metric in (*DURATION_METRICS, *extra):
             direct = next(
@@ -1367,7 +1375,7 @@ def quarterly_series(companyfacts, filings, end, count=DEFAULT_QUARTERS, start=N
                 "start": start,
                 "end": period_end,
                 "fiscal_year_start": fy_start,
-                "label": f"FY{fiscal_year} Q{number}",
+                "label": f"FY{fiscal_year(period_end, fy_start)} Q{number}",
                 "values": values,
             }
         )

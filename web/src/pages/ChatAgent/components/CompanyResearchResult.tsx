@@ -33,6 +33,7 @@ import {
   type ResearchState,
   type ResearchStepName,
 } from '../utils/api/companyResearch';
+import { fiscalYear } from '../utils/fiscalYear';
 import { createThreadWithTitle } from '../utils/api/threads';
 import { triggerFileDownload } from '../utils/api/files';
 import { usePreferences } from '@/hooks/usePreferences';
@@ -150,7 +151,7 @@ function Fundamentals({ fundamentals }: { fundamentals: ResearchFundamentals }) 
       {items.map(([key, label, value]) => (
         <div key={key} className="rounded-lg bg-(--color-bg-subtle) px-3 py-2" title={key === 'net_debt' ? fundamentals.net_debt_basis : undefined}>
           <p className="text-base font-semibold tabular-nums text-(--color-text-primary)">{value}</p>
-          <p className="text-xs text-(--color-text-tertiary)">{label} · {t('companyResearch.fundamentals.title', { period: fundamentals.period.slice(0, 4) })}</p>
+          <p className="text-xs text-(--color-text-tertiary)">{label} · {t('companyResearch.fundamentals.title', { period: fiscalYear(fundamentals.period) })}</p>
         </div>
       ))}
     </div>
@@ -201,7 +202,7 @@ function Peers({ rows }: { rows: ResearchPeerRow[] }) {
             <tr key={row.cik} className={cn('border-t border-(--color-border-subtle)', row.primary && 'font-medium text-(--color-text-primary)')}>
               <td className="py-1.5 pr-3 text-left">
                 {row.name ?? `CIK ${row.cik}`}
-                {row.period && <span className="ml-1 text-(--color-text-quaternary)">{row.period.slice(0, 4)}</span>}
+                {row.period && <span className="ml-1 text-(--color-text-quaternary)">{fiscalYear(row.period)}</span>}
               </td>
               {row.missing
                 ? <td colSpan={PEER_COLUMNS.length + 1} className="px-2 py-1.5 text-right text-(--color-text-tertiary)">{t('companyResearch.peersTable.missing')}</td>

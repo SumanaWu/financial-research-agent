@@ -23,7 +23,7 @@ import re
 from itertools import combinations, permutations
 from pathlib import Path
 
-from .core import _INSTANT, ANALYSIS_SECTIONS, CURRENCY_NAMES, OPTIONAL_SECTIONS, measure_inputs, money_unit
+from .core import _INSTANT, ANALYSIS_SECTIONS, CURRENCY_NAMES, OPTIONAL_SECTIONS, fiscal_year, measure_inputs, money_unit
 
 # How far a percentage or multiple may sit from what it is checked against
 # beyond its own rounding: the inputs were rounded too.
@@ -571,10 +571,8 @@ DERIVED_INPUTS = {
 
 
 def _fy_label(start: str | None, end: str) -> str:
-    from datetime import date, timedelta
-
     try:
-        return f"FY{(date.fromisoformat(start) + timedelta(days=364)).year}" if start else f"FY{end[:4]}"
+        return f"FY{fiscal_year(end, start)}"
     except ValueError:
         return f"FY{end[:4]}"
 
