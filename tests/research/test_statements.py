@@ -177,3 +177,21 @@ def test_capital_spending_under_an_unusual_tag_is_filled_in_but_share_purchases_
     page = _page("Cash - USD ($)<br> $ in Millions", _row("PaymentsForCapitalImprovements", "Additions to property, equipment and leasehold improvements", "(115)", "(99)"),
                  _row("PaymentsForRepurchaseOfRedeemableNoncontrollingInterest", "Purchase of shares", "(7)", "(6)"))
     assert misread([_seen("assets", "Assets", 9e6)], {ACC: _lines(cash=page)}, TAGS) == {"capex": ["PaymentsForCapitalImprovements"]}
+
+
+def test_a_sheet_written_in_two_precisions_balances_within_its_rounding() -> None:
+    from src.company_research.core import rounding
+
+    # A bank's assets and liabilities in millions, its equity to a tenth of one.
+    assert 0.4e6 < rounding(70862e6, 64784e6, 6078.4e6) < 5e6
+    assert rounding(70862e6, 64784e6, 6078e6) == 3e6
+    assert rounding(70862.123e6, 64784.456e6, 6078.111e6) == 3e3
+    # A round figure of a small company is no licence.
+    assert rounding(5e6, 3.2e6, 1.7e6) <= 3e5
+
+
+def test_a_half_is_rounded_up_as_on_paper() -> None:
+    from src.company_research.core import hundred_millions
+
+    assert hundred_millions(500_500_000) == "5.01" and hundred_millions(-500_500_000) == "-5.01"
+    assert hundred_millions(500_499_999) == "5.00" and hundred_millions(1.23456e12, 0) == "12,346"

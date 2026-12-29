@@ -13,7 +13,7 @@ import re
 
 from . import charts
 from .briefs import cash_label
-from .core import fiscal_year
+from .core import fiscal_year, hundred_millions
 
 esc = html.escape
 
@@ -189,7 +189,7 @@ def money(value):
         return "—"
     amount = value / 1e8
     digits = 0 if abs(amount) >= 1000 else 1 if abs(amount) >= 10 else 2
-    return f"{amount:,.{digits}f}"
+    return hundred_millions(value, digits)
 
 
 def value_text(key, value):
@@ -890,7 +890,7 @@ def render_quality(quality, statements=None):
             if calc["value"] != value:
                 differences.add(
                     f'{calc["start"]} 至 {calc["end"]} 的{METRIC_NAMES.get(calc["metric"], calc["metric"])}'
-                    f'按季相加为 {calc["value"]/1e8:,.2f} {unit()}，申报累计为 {value/1e8:,.2f} {unit()}。'
+                    f'按季相加为 {hundred_millions(calc["value"])} {unit()}，申报累计为 {hundred_millions(value)} {unit()}。'
                 )
     rows.extend(sorted(differences))
     removed = quality.get("removed") or []

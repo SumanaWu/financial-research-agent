@@ -23,7 +23,7 @@ import re
 from itertools import combinations, permutations
 from pathlib import Path
 
-from .core import _INSTANT, ANALYSIS_SECTIONS, CURRENCY_NAMES, OPTIONAL_SECTIONS, fiscal_year, measure_inputs, money_unit
+from .core import _INSTANT, ANALYSIS_SECTIONS, CURRENCY_NAMES, OPTIONAL_SECTIONS, fiscal_year, hundred_millions, measure_inputs, money_unit
 
 # How far a percentage or multiple may sit from what it is checked against
 # beyond its own rounding: the inputs were rounded too.
@@ -661,7 +661,7 @@ def format_figure(entry, currency: str | None = None) -> str:
     value = entry["value"]
     if entry.get("ratio"):
         return f"{value * 100:.1f}%"
-    return f"{value / 1e8:,.2f} {money_unit(currency)}"
+    return f"{hundred_millions(value)} {money_unit(currency)}"
 
 
 _ROW_REF = re.compile(r"(.+):r(\d+)")

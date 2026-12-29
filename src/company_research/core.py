@@ -6,6 +6,7 @@ import json
 import math
 import re
 from datetime import UTC, date, datetime, time, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -355,8 +356,13 @@ UNNAMED_SHARE = 0.05
 
 def rounding(*values) -> float:
     """What a sum of figures may be off by because each was rounded: three of
-    the unit they are all written in."""
-    return 3 * next((unit for unit in (1e6, 1e5, 1e3) if all(v % unit == 0 for v in values)), 0)
+    the unit they are all written in, or, where one is written more finely than
+    another, one of each figure's own unit. A round figure of a small company
+    may look coarser than it is, so the second stays under a ten-thousandth."""
+    def unit(*some):
+        return next((unit for unit in (1e6, 1e5, 1e3) if all(v % unit == 0 for v in some)), 0)
+
+    return max(3 * unit(*values), min(sum(unit(v) for v in values), max(abs(v) for v in values) * 1e-4))
 
 
 def _name_the_rest(result):
@@ -1023,6 +1029,12 @@ CURRENCY = contextvars.ContextVar("research_currency", default="USD")
 def money_unit(code: str | None = None) -> str:
     """亿美元, 亿新台币, …: the amount unit the briefs and reports write."""
     return "亿" + currency_name(code or CURRENCY.get())
+
+
+def hundred_millions(value, digits: int = 2) -> str:
+    """An amount in 亿, a half rounded up as on paper: 5.005 is 5.01, where
+    binary fractions print 5.00."""
+    return f"{(Decimal(repr(value)) / 10**8).quantize(Decimal(1).scaleb(-digits), ROUND_HALF_UP):,f}"
 
 
 def currency_name(code: str | None) -> str:

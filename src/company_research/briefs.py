@@ -105,11 +105,11 @@ def _load(root: Path, name: str, default=None):
 
 def money(value) -> str:
     """An amount in 亿 of the reporting currency (亿美元 for USD), two decimals."""
-    from .core import money_unit
+    from .core import hundred_millions, money_unit
 
     if value is None:
         return "—"
-    return f"{value / 1e8:,.2f} {money_unit()}"
+    return f"{hundred_millions(value)} {money_unit()}"
 
 
 def number(key, value) -> str:
