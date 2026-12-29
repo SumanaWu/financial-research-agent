@@ -105,6 +105,7 @@ def text_numbers(text: str) -> list[dict]:
                 "text": match.group(0).strip(),
                 "context": re.split(r"[。；;\n]", text[:match.start()])[-1][-100:],
                 "after": re.split(r"[，。；、,;（(\n]", text[match.end(): match.end() + 9])[0],
+                "named": re.split(r"[，。；、,;（(\n\d]", text[match.end(): match.end() + 20])[0],
                 "kind": kind,
                 "value": (-value if negative else value) * scale,
                 # Half a unit of the last digit written, in the value's scale.
@@ -179,7 +180,7 @@ def paragraph_numbers(text: str, told: bool = False, bare: float = 0) -> list[fl
 # "All amounts are presented in millions of dollars, unless otherwise specified."
 _ALL_AMOUNTS = re.compile(r"\ball (?:dollar )?amounts (?:are |is )?(?:\w+ )?in (millions?|thousands?) of (?:U\.?S\.? )?dollars", re.I)
 # Others put it on a line of its own, "(Dollars in millions, except per share data)".
-_UNIT_ALONE = re.compile(r"\W*(?:U\.?S\.? )?dollars (?:are )?in (millions?|thousands?)\b[^.]{0,80}$", re.I)
+_UNIT_ALONE = re.compile(r"\W*(?:(?:U\.?S\.? )?dollars (?:are )?)?in (millions?|thousands?)\b[^.]{0,80}$", re.I)
 _BARE_DOLLARS = re.compile(r"\$\s?\d[\d,]*(?:\.\d)?(?![\d,.]*\d)(?!\s*(?:million|billion|thousand|per\b|a share))", re.I)
 _WORDED_DOLLARS = re.compile(r"\$\s?[\d.,]+\s*(?:million|billion|thousand)", re.I)
 
@@ -954,9 +955,11 @@ def worked_values(refs: "References", known: list[str], text: str) -> list[float
 
 
 # "(59.53 + 34.81) / 91.83 = 102.7%": a figure the writer worked out, as its claim's "calc" shows it.
+# "33,998 - 27,044 = 6,954 千美元 ≈ 0.07 亿美元" gives the result twice.
 CALC = re.compile(r"^(?P<work>[^=＝≈]+)[=＝≈](?P<result>[^=＝≈]+)$")
+_CALC_PARTS = re.compile(r"[=＝≈]")
 CALC_SIGNS = str.maketrans("×÷−–（）xX", "*/--()**")
-_CALC_FIGURE = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(%|％|个百分点|万亿|十亿|亿|百万|万|billion|million|bn|mn)?\s*(?:" + _CURRENCY + r"|USD|US\$|\$|倍)?", re.I)
+_CALC_FIGURE = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(%|％|个百分点|万亿|十亿|亿|百万|万|千(?=美元|元)|billion|million|bn|mn)?\s*(?:" + _CURRENCY + r"|USD|US\$|\$|倍)?", re.I)
 _CALC_SCALES = {**_CN_SCALE, **_EN_SCALE, "bn": 1e9, "mn": 1e6, "%": 0.01, "％": 0.01, "个百分点": 0.01}
 
 
@@ -980,28 +983,30 @@ def arithmetic(node: ast.AST) -> float:
     raise ValueError("not plain arithmetic")
 
 
-def calculated(values: list[float], calcs) -> list[float]:
+def calculated(values: list[float], calcs, printed: str = "") -> list[float]:
     """What a claim's written calculations come to. The program does each sum
     again; a line counts only when every figure it starts from is a cited one
-    (or the result of a line before) and its own result is right."""
+    (or the result of a line before) and its own result is right. ``printed``:
+    the cited text, for counts that are no amount ("6,150,104 patient visits")."""
     out: list[float] = []
     for calc in (calcs if isinstance(calcs, list) else [calcs] if calcs else [])[:MAX_CALCS]:
-        match = CALC.match(str(calc).strip()[:300])
-        if not match:
+        left, *results = [part.strip() for part in _CALC_PARTS.split(str(calc)[:300])]
+        if not results or not all(results):
             continue
-        work = match["work"].replace("US$", "").replace("$", "").translate(CALC_SIGNS)
+        work = left.replace("US$", "").replace("$", "").translate(CALC_SIGNS)
         for scale in (1e8, 1e6, 1e9, 1e3, 1.0, 0.01, 1e4, 1e12):  # of figures written bare, one for the line
-            value = _recalculated(work, scale, [*values, *out])
+            value = _recalculated(work, scale, [*values, *out], printed)
             if value is None:
                 continue
-            shown = text_numbers(match["result"].strip())
+            shown = text_numbers(re.sub(r"[（()）]", "", results[-1]))
             if not shown:
-                bare = re.fullmatch(r"\s*([-−]?\d[\d,]*)(\.\d+)?\s*", match["result"])
+                bare = re.fullmatch(r"([-−]?\d[\d,]*)(\.\d+)?", results[-1])
                 if not bare:
                     break
                 size = float((bare[1] + (bare[2] or "")).replace(",", "").replace("−", "-"))
                 shown = [{"kind": "amount", "value": size * s, "precision": 0.5 * 10 ** -len((bare[2] or ".")[1:]) * s} for s in (scale, 1.0)]
-            if any(matches({**n, "value": abs(n["value"])}, [abs(value)], REL_TOLERANCE) for n in shown):
+            # One off in the last digit is a slip of rounding; the sentence is held to the program's own value.
+            if any(matches({**n, "value": abs(n["value"]), "precision": 2 * n["precision"]}, [abs(value)], REL_TOLERANCE) for n in shown):
                 out.append(value)
                 break
     return out
@@ -1014,7 +1019,7 @@ def cited_line(item: dict) -> str:
     return f"〔来源：{', '.join(item.get('sources') or [])}{'；算式：' + '，'.join(calc) if calc else ''}〕"
 
 
-def _recalculated(work: str, scale: float, known: list[float]) -> float | None:
+def _recalculated(work: str, scale: float, known: list[float], printed: str) -> float | None:
     """The left side of a calculation, its bare figures read in ``scale``; None
     when one of them is not among ``known``, or nothing was worked out."""
     cited: list[float] = []
@@ -1024,13 +1029,16 @@ def _recalculated(work: str, scale: float, known: list[float]) -> float | None:
         nonlocal strange
         plain, unit = float(found[1].replace(",", "")), (found[2] or "").lower()
         size = _CALC_SCALES[unit] if unit else scale
+        # A count of years or of terms, a 1 or a 100% is part of the method.
+        if plain == 100 or plain <= 12 and not unit and "." not in found[1]:
+            return repr(plain * (size if unit else 1))
         slack = 0.5 * 10 ** -len(found[1].partition(".")[2]) * size * (1 + 1e-6)
         if any(abs(plain * size - abs(k)) <= slack for k in known):
             cited.append(plain * size)
             return repr(plain * size)
-        # A count of years or of terms, a 1 or a 100% is part of the method.
-        if plain == int(plain) and (plain <= 12 and not unit or plain == 100):
-            return repr(plain * (size if unit else 1))
+        if not unit and plain >= 1000 and re.search(rf"(?<![\d.,]){plain:,.0f}(?![\d]|[.,]\d)", printed):
+            cited.append(plain * size)
+            return repr(plain * size)
         strange = True
         return "0"
 
@@ -1122,7 +1130,7 @@ def year_on_year_sums(refs, known: list[str]) -> list[float]:
 
 _LOSS = re.compile(r"亏|负|赤字|逆差|缺口|流出|拖累")
 # These turn the sign only of the figure they stand beside.
-_LOSS_BESIDE = re.compile(r"占用|损失|降幅|跌幅|净现金|扣除|减去|抵减|冲减")
+_LOSS_BESIDE = re.compile(r"占用|损失|降幅|跌幅|净现金|扣除|减去|抵减|冲减|转回|冲回")
 
 
 _GAIN = re.compile(r"收益|利得|和解款|退税|得益")
@@ -1158,7 +1166,7 @@ def _match_number(refs, known, number, values, worked):
     if not direct and _ASSET_ROSE.search(context) and any(_cash_flow_table(refs, s) for s in known):
         # Cash put into receivables or stock is a minus of the cash flow statement.
         direct = matches({**number, "value": -number["value"]}, values)
-    if not direct and number["value"] > 0 and _GAIN.search(clause[-24:] + after):
+    if not direct and number["value"] > 0 and _GAIN.search(clause[-24:] + (number.get("named") or after)):
         # A measure "before one-off items" takes a gain off: a gain is named by its size.
         direct = matches({**number, "value": -number["value"]}, _taken_off(refs, known))
     if number["kind"] != "amount":
@@ -1295,7 +1303,7 @@ def _is_aside(text: str, number: dict) -> bool:
 
 
 # What tells a fall, a loss or an outflow beside a figure written by its size.
-_TOLD_MINUS = re.compile(r"亏|负|赤字|逆差|缺口|流出|占用|消耗|损失|下降|下滑|减少|降|跌|回落|收缩|萎缩|缩减|收窄|拖累|转弱|少|低于|扣除|抵减|冲减|净现金")
+_TOLD_MINUS = re.compile(r"亏|负|赤字|逆差|缺口|流出|占用|消耗|损失|下降|下滑|减少|降|跌|回落|收缩|萎缩|缩减|收窄|拖累|转弱|少|低于|扣除|抵减|冲减|净现金|转回|冲回")
 
 
 def sign_lost(refs: "References", known: list[str], number: dict) -> bool:
@@ -1328,7 +1336,11 @@ def match_text(refs, known, text, calcs=None) -> list[tuple[dict, bool, dict | N
     held = [number for number, ok, _ in rows if ok]
     own = [abs(value) for ref in known for _m, _p, value, first in refs.facts.get(ref, []) if first]
     own += [abs(entry["value"]) for alias, entry in (getattr(refs, "aliases", None) or {}).items() if alias.endswith(":sum") and set(known).issuperset(entry["sources"])]
-    out, shown = [], calculated(values + worked, calcs) if calcs else []
+    out, shown = [], []
+    if calcs:
+        # What the program worked out from the lines cited is a figure to start from too.
+        own_measures = [entry["value"] for entry in (getattr(refs, "aliases", None) or {}).values() if set(known).issuperset(entry["sources"])]
+        shown = calculated(values + worked + own_measures, calcs, "\n".join(refs.paragraphs.get(s, "") for s in known))
     for number, ok, calculation in rows:
         if not ok and shown:
             rose = number["value"] > 0 and _RISE_BESIDE.search(number["context"])

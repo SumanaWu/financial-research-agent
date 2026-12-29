@@ -204,6 +204,7 @@ def test_a_unit_on_a_line_of_its_own_counts_where_the_text_leaves_it_out(tmp_pat
             {"id": f"a#mdna-p{n}", "text": text} for n, text in enumerate(texts, 1)]}}), "utf-8")
         return References(tmp_path)
 
+    assert _wrong(folder("(In millions, except share data)", "We paid $300.0 cash at closing."), "首付 3.00 亿美元", "a#mdna-p2") == []
     unit, bare = "(Dollars in millions, except share and per share data)", "Impairment charges were $357.1 in 2024."
     assert _wrong(folder(unit, bare), "减值 3.571 亿美元", "a#mdna-p2") == []
     assert _wrong(folder(unit, bare), "减值 3.671 亿美元", "a#mdna-p2")
@@ -233,10 +234,16 @@ def test_lines_placed_on_a_page_are_read_as_the_paragraph_they_form() -> None:
     ("59.53 + 44.81 = 104.34 亿美元", None),  # starts from a figure nobody cited
     ("0 - 59.53 = -59.53 亿美元", None),  # a sign turned, nothing worked out
     ("59.53 亿美元", None),
+    ("59.53 / 34.81 - 1 = 71.0%", 0.7101),  # a 1 is part of the method
+    ("5,953,000 千美元 - 3,481,000 千美元 = 2,472,000 千美元 ≈ 24.72 亿美元", 24.72e8),
+    ("59.53 / 34.81 = 1.71（倍）", 1.7101),
+    ("9.00 + 34.81 = 43.81 亿美元", 43.81e8),  # but a 9.00 is a figure
+    ("6,150,104 / 5,353,189 - 1 = 14.9%", 0.14887),  # counts the cited text prints
+    ("6,150,104 / 5,353,188 - 1 = 14.9%", None),
     ("__import__('os') = 1", None),
 ])
 def test_a_calculation_counts_only_when_its_figures_are_cited_and_its_sum_is_right(calc, value) -> None:
-    got = calculated([5953e6, 3481e6, 1.028, 0.955], [calc])
+    got = calculated([5953e6, 3481e6, 9e8, 1.028, 0.955], [calc], "6,150,104 total visits compared to 5,353,189")
     assert got == ([] if value is None else [pytest.approx(value, rel=1e-4)])
 
 
