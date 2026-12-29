@@ -46,6 +46,7 @@ FinWorkbench：在本机运行的 AI 投研工作台。核心是**公司研究�
 ```bash
 make install                  # 安装依赖
 make up PROVIDER=docker       # 第一次启动；之后用 docker compose up
+docker compose stop           # 停掉全部服务，数据都保留
 make research-check           # 检查本机环境
 make help                     # 全部命令
 
