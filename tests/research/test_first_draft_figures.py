@@ -432,3 +432,14 @@ def test_the_reader_is_told_which_item_a_part_lacks() -> None:
     assert _pending_name("trends", {"coverage": {"trends": rows}}) == "财务趋势（没写到：资产负债结构）"
     assert _pending_name("trends", {"coverage": {"trends": rows[1:]}}) == "财务趋势"
     assert _pending_name("judgments", {}) == "核心判断"
+
+
+def test_a_rate_worked_out_of_rounded_amounts_is_put_right(tmp_path) -> None:
+    refs = _folder(tmp_path, [("net_income", "2026-09-30", 384_281_000), ("net_income", "2025-09-30", 335_775_000)])
+    claim = {"text": "前三季净利合计 3.84 亿，同比增 14.3%", "sources": ["a:net_income:2026-09-30", "a:net_income:2025-09-30"], "calc": ["3.84 / 3.36 - 1 = 14.3%"]}
+    assert check_and_repair(refs, "trends", [claim])[2][0]["text"] == "前三季净利合计 3.84 亿，同比增 14.4%"
+
+
+def test_a_move_between_two_equal_figures_is_sent_back() -> None:
+    assert wrong_way("总资产收益率从 1.0% 升至 1.0%")
+    assert not wrong_way("总资产收益率从 0.97% 升至 1.04%")

@@ -1379,7 +1379,8 @@ def wrong_way(text: str) -> list[tuple[dict, dict]]:
         if not went or went.re is _THAN and (_LISTED_BEFORE.search(text[:a["at"][0]]) or _LISTED_AFTER.match(text[b["at"][1]:])):
             continue
         rose = b["value"] > a["value"] if went.re is _WENT else a["value"] > b["value"]
-        if a["value"] != b["value"] and rose != bool(went["up"]):
+        # "从 1.0% 升至 1.0%" tells a move its own figures do not show.
+        if a["value"] == b["value"] and went.re is _WENT or a["value"] != b["value"] and rose != bool(went["up"]):
             found.append((a, b))
     return found
 
@@ -1834,15 +1835,16 @@ def repair_citations(refs: References, claims) -> list[dict]:
     return fixes
 
 
-def last_digit(refs: References, text: str, sources: list[str]) -> str:
-    """The text with a percentage whose last digit is one off put right: 43.66%
-    written as 43.6%. Only where the filings' own figures cited give the exact
-    value, and nothing cited prints the figure as it was written."""
+def last_digit(refs: References, text: str, sources: list[str], calcs=None) -> str:
+    """The text with a percentage whose last digit is off put right: 43.66%
+    written as 43.6%, or 14.45% worked out of rounded amounts as 14.3%. Only
+    where the filings' own figures cited give the exact value, and nothing
+    cited prints the figure as it was written."""
     facts = [s for s in sources if "#" not in s]
     slipped = [n for n in text_numbers(text) if n["kind"] == "ratio" and n["precision"] < 0.0006 and not (_ABOVE.search(n["context"]) or _BELOW.search(n["context"]))]
     if not facts or not slipped:
         return text
-    exact = [abs(v) for v in worked_values(refs, facts, text) + [e["value"] for e in refs.aliases.values() if set(facts).issuperset(e["sources"])]]
+    exact = [abs(v) for v in worked_values(refs, facts, text) + year_on_year_sums(refs, facts) + [e["value"] for e in refs.aliases.values() if set(facts).issuperset(e["sources"])]]
     known = exact + [abs(v) for v in refs.cited_values(sources) + worked_values(refs, sources, text) + year_on_year_sums(refs, sources)]
     for number in sorted(slipped, key=lambda n: n["at"][0], reverse=True):
         size = {**number, "value": abs(number["value"])}
@@ -1850,7 +1852,8 @@ def last_digit(refs: References, text: str, sources: list[str]) -> str:
             continue
         start, end = number["at"]
         written = re.search(r"\d+\.(\d+)", text[start:end])
-        near = {f"{v / number['scale']:.{len(written[1])}f}" for v in exact if abs(v - size["value"]) <= 2.2 * number["precision"]} if written else set()
+        shown = any(written and written[0] in str(calc) for calc in calcs or [])
+        near = {f"{v / number['scale']:.{len(written[1])}f}" for v in exact if abs(v - size["value"]) <= (4 if shown else 2.2) * number["precision"]} if written else set()
         if len(near) == 1:
             text = text[:start] + text[start:end].replace(written[0], near.pop()) + text[end:]
     return text
@@ -1871,7 +1874,7 @@ def check_and_repair(refs: References, section, claims) -> tuple[list[dict], lis
     for index, claim in enumerate(claims):
         field = next((f for f in ("text", "statement") if isinstance(claim, dict) and isinstance(claim.get(f), str)), None)
         sources = [s for s in claim.get("sources") or [] if isinstance(s, str)] if field else []
-        if field and (right := last_digit(refs, claim[field], sources)) != claim[field]:
+        if field and (right := last_digit(refs, claim[field], sources, claim.get("calc"))) != claim[field]:
             claims = [*claims[:index], {**claim, field: right}, *claims[index + 1:]]
             fixes[index] = {"claim": index, "sources": sources, **fixes.get(index, {}), field: right}
     issues = check_claims(refs, section, claims)
