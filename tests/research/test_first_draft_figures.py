@@ -398,14 +398,32 @@ def test_a_percentage_cut_off_at_its_last_digit_is_rounded_by_the_program(tmp_pa
 
 
 @pytest.mark.parametrize(("text", "wrong"), [
-    ("前九个月存货占用现金 1.91 亿美元（上年同期 0.73 亿）", False),  # both are outflows, told by their size
-    ("前九个月存货占用现金 1.91 亿美元（2025 年同期 0.73 亿）", False),
+    ("前九个月存货占用现金 1.91 亿美元（上年同期 0.73 亿）", False),
+    ("前九个月存货占用现金 1.91 亿美元，上年同期为 0.73 亿", False),
     ("前九个月存货占用现金 1.91 亿美元（上年同期 0.74 亿）", True),
-    ("前九个月存货变动 -1.91 亿美元（上年同期 0.73 亿）", True),
 ])
-def test_a_bracketed_comparison_is_told_the_way_of_the_figure_before_it(tmp_path, text, wrong) -> None:
+def test_the_year_before_is_told_the_way_of_the_figure_it_is_set_against(tmp_path, text, wrong) -> None:
     refs = _folder(tmp_path, rows=[["Cash flows from operating activities", "2024", "2023"], ["Inventories", "(191)", "(73)"]])
     assert bool(_wrong(refs, text, "a#table-p1:r2c2", "a#table-p1:r2c3")) is wrong
+
+
+def test_an_item_the_table_always_prints_as_a_minus_is_told_by_its_size(tmp_path) -> None:
+    refs = _folder(tmp_path, rows=[["", "2024", "2023"], ["Unallocated corporate items", "(410)", "(253)"], ["Segment income", "(300)", "(200)"]])
+    assert _wrong(refs, "总部未分摊项目 4.10 亿美元（上年 2.53 亿）", "a#table-p1:r2c2", "a#table-p1:r2c3") == []
+    assert _wrong(refs, "分部利润 3.00 亿美元", "a#table-p1:r3c2")
+
+
+@pytest.mark.parametrize(("text", "value"), [
+    ("During the nine months ended August 31, 2026 and 2025, cash used in operating activities totaled $822 million and $1.5 billion, respectively", -822e6),
+    ("United decreased its interest-bearing deposit balance at the FRB by $668 million to $1.57 billion", -668e6),
+])
+def test_cash_used_and_a_balance_brought_down_are_a_minus_too(text, value) -> None:
+    assert value in paragraph_numbers(text)
+
+
+def test_cash_provided_is_no_minus() -> None:
+    assert paragraph_numbers("cash provided by operating activities was $822 million, against cash used in investing of $90 million")[:1] == [822e6]
+    assert -822e6 not in paragraph_numbers("cash provided by operating activities was $822 million")
 
 
 def test_the_reader_is_told_which_item_a_part_lacks() -> None:

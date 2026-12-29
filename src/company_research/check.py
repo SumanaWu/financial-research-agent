@@ -64,6 +64,7 @@ _EN_FALL_OF = re.compile(r"\b(?:decrease|decline|reduction)s? in [^.;,$]{1,90} o
 _EN_FALL_LIST = re.compile(r"\b(?:decrease|decline|reduction)s? of (?:(?!increas|offset|higher|improv|\brose\b|\bgrew\b)[^;]){1,160}\band\s*$", re.IGNORECASE)
 _EN_SHORT_UNIT = re.compile(r"((?:[$€£]|\b[A-Z]{3}\s?)\d[\d,]*(?:\.\d+)?)\s?(mn?|bn)\b")
 # "despite a $144.8 million, or 6.2%, decrease in average loans": told after its size and rate.
+_EN_USED = re.compile(r"\bcash (?:flows? )?used (?:in|for|by)\b(?!.*\bprovided\b)[^;]*$", re.IGNORECASE)
 _EN_FALL_NEXT = re.compile(r"^(?:,? or \(?\d[\d.]*\s?%\)?)?,? (?:decrease|decline|reduction|drop)\b", re.IGNORECASE)
 _EN_LESS = re.compile(r"^\s*(?:less|lower|fewer) than\b", re.IGNORECASE)
 _CN_SCALE = {"万亿": 1e12, "十亿": 1e9, "亿": 1e8, "百万": 1e6, "万": 1e4, "千": 1e3, None: 1.0}
@@ -212,6 +213,8 @@ def paragraph_numbers(text: str, told: bool = False, bare: float = 0) -> list[fl
         last_fall, last_rise = (max((m.start() for m in p.finditer(clause)), default=-1) for p in (_EN_FALL, _EN_RISE))
         fell = value > 0 and (last_fall > last_rise and re.search(r"\band\b|,", clause[last_fall:]) or _EN_FALL.search(around) or _EN_FALL_OF.search(text[max(0, start - 120): start])
                               or _EN_FALL_LIST.search(re.split(r"[.;]\s", text[max(0, start - 200): start])[-1]) or _EN_LESS.match(text[end:]) or _EN_FALL_NEXT.match(text[end:]))
+        # "cash used in operating activities was $271.9 million", "decreased its balance at the bank by $668 million"
+        fell = fell or value > 0 and bool(_EN_USED.search(clause) or last_fall > last_rise and re.search(r"\bby(?: approximately| about)?\s*$", clause))
         if not (told and fell and not _EN_RISE.search(text[max(0, start - 120): end + 60])):
             values.append(value)
         if fell:
@@ -387,7 +390,10 @@ def table_values(text: str, scale: float, shares: float) -> list[float]:
 _OUTFLOW_ROW = re.compile(
     r"\b(?:re)?payments?\b|\bretirements?\b|\b(?:re)?purchases?\b|\bexpenditures?\b|\bused (?:in|for|by)\b|\bdividends?\b"
     r"|\bdistributions? to\b|\bacquisitions?\b|\binvestments? (?:in|of)\b|\badditions? to\b|\bless\b|\bcapital spending\b|\bsold or repaid\b", re.I)
-# A cost is a minus only where the table writes its costs so: in every period.
+# Any other item is told by its size only where the table prints it as a minus in every period: a cost, money
+# paid for a business, a segment's unallocated items. A result, a balance, a change or a total may come out either way.
+_EITHER_WAY = re.compile(r"income|loss|earnings|profit|ebitda|margin|equity|surplus|deficit|\bcash (?:provided|flow)|\bnet cash\b|change|increase|decrease"
+                         r"|effect|results?\b|\breturn|adjust|payable|liabilit|receivable|inventor|assets?\b|\bloans?\b|deposits?\b|borrowing|\bdebt\b|\btotal\b|\bnet$", re.I)
 _COST_ROW = re.compile(r"\b(?:costs?|expenses?|charges?|eliminations?|provisions?|tax(?:es)?|reductions? of)\b", re.I)
 _RESULT_ROW = re.compile(r"\bproceeds\b|\bdeferred\b|\bgains?\b|\bbefore\b|\bincome\b(?! tax)|\bprofit\b|\bearnings\b|\bnet (?:change|decrease|increase)\b", re.I)
 
@@ -397,7 +403,8 @@ def with_magnitude(row: list[str], values: list[float]) -> list[float]:
     ("capital spending of 7,992") writes the amount alone."""
     label = str(row[0])
     figures = [str(c).strip() for c in row[1:] if _NUMERIC_CELL.match(str(c).strip()) and re.search(r"\d", str(c))]
-    cost = _COST_ROW.search(label) and len(figures) > 1 and all(c.lstrip("$ ").startswith(("(", "-")) for c in figures)
+    named = _COST_ROW.search(label) or re.search(r"[A-Za-z]{3}", label) and not _EITHER_WAY.search(label.strip())
+    cost = named and len(figures) > 1 and all(c.lstrip("$ ").startswith(("(", "-")) for c in figures)
     # A cash flow statement takes a gain back out of net income: "Gain on sale | (627)".
     if not re.match(r"\W*(?:net )?gains? (?:on|from)\b", label, re.I) and (
             not (cost or _OUTFLOW_ROW.search(label)) or _RESULT_ROW.search(label)):
@@ -1233,9 +1240,9 @@ def _match_number(refs, known, number, values, worked):
     # "被扣除的收益由 0.54 亿扩大至 1.39 亿": the word stands before the first of the row.
     clause = re.split(r"[，,]", context)[-1]
     series = re.match(r"(.*?)[从由](?=.*\d)", clause)
-    # "存货占用现金 1.91 亿（上年同期 0.73 亿）": the figure in brackets is told the way of the one before them.
-    compared = re.match(r"(.*?)\d[\d,.]*\s*[万亿]*(?:美元|元)?\s*[（(](?:上年|去年|上一年|(?:FY)?20\d\d)[^（）()]*$", clause)
-    beside = [part[-14:] for part in (re.split(r"[，、,]", context)[-1], series[1] if series else "", compared[1].rstrip() if compared else "")]
+    # "存货占用现金 1.91 亿，上年同期为 0.73 亿": the year before is told the way of the figure it is set against.
+    compared = re.match(r"(.*)\d\s*[万亿]*(?:美元|元)?\s*[，,（(][^\d，,（()）]{0,4}(?:上年|去年|上一年|20\d\d)[^，,（()）]*$", re.split(r"[；;]", context)[-1])
+    beside = [part[-14:] for part in (re.split(r"[，、,]", context)[-1], series[1] if series else "", compared[1].rstrip("0123456789., ") if compared else "")]
     if not direct and (_LOSS.search(context[-40:] + after) or any(_LOSS_BESIDE.search(part) for part in (beside[0] + after, *beside[1:]))):
         # A loss or an outflow is written as a size, and filed as a minus.
         direct = matches({**number, "value": abs(number["value"])}, [abs(v) for v in values + worked])
