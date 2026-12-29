@@ -21,7 +21,7 @@ from src.company_research.check import (
     wrong_way,
 )
 from src.company_research.core import calculate, company_fiscal_years, filter_analysis, filter_judgments, industry_from
-from src.company_research.evidence import parse_document
+from src.company_research.evidence import evidence_ids, parse_document
 from src.company_research.report import _pending_name
 
 
@@ -423,3 +423,10 @@ def test_the_reader_is_told_which_item_a_part_lacks() -> None:
 def test_a_move_between_two_equal_figures_is_sent_back() -> None:
     assert wrong_way("总资产收益率从 1.0% 升至 1.0%")
     assert not wrong_way("总资产收益率从 0.97% 升至 1.04%")
+
+
+def test_a_cell_the_check_reads_is_one_the_sealing_keeps(tmp_path) -> None:
+    refs = _folder(tmp_path, rows=[["", "2024", "2023"], ["Impairment of goodwill", "—", "2,936.8"], ["Net debt to adjusted EBITDA", "2.2x", "(0.4)x"], ["Notes", "n/a", "see below"]])
+    kept = {i for i in evidence_ids(tmp_path) if ":r" in i}
+    assert kept == {r for r in refs.kind_of if ":r" in r}
+    assert {"a#table-p1:r2c2", "a#table-p1:r3c2"} <= kept and "a#table-p1:r4c2" not in kept

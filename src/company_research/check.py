@@ -271,6 +271,17 @@ _SLIDE_UNIT = re.compile(r"\(\s*(?:US)?\$\s*(?:in\s+)?(MM?|B|K|millions?|billion
 _SLIDE_FIGURE = re.compile(r"(?<![\w.,/-])(\()?\$?\s?(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)(?![\w,%/-]|\.\d| (?:million|billion|bps|basis))")
 _DASH = re.compile(r"[$€]?\s*[—–-]\s*%?")
 _NUMERIC_CELL = re.compile(r"^[\(\-−—+$€£]*\s*[\d,]+(\.\d+)?\s*(?:[%\)]*|[x×])$")
+
+
+def told_in_words(cell: str) -> list[float]:
+    """What a cell that is no plain number states: nothing, by a dash, or a rate in its words ("2.2x")."""
+    return [0.0] if _DASH.fullmatch(cell) else paragraph_numbers(cell)
+
+
+def is_citable(cell: str) -> bool:
+    return bool(_NUMERIC_CELL.match(cell) or told_in_words(cell))
+
+
 # "$3,448", "(6.1%)", "(6.1)%", "$(95)": some filings keep the sign in the cell.
 _TABLE_NUMBER = re.compile(r"[$€£]?\s*[(\-−+]?\s*[$€£]?\s*[\d,]*\d(?:\.\d+)?\s*(?:%?\)?%{0,2}|[x×])")
 
@@ -852,7 +863,7 @@ class References:
                 ref = f"{paragraph['id']}:r{r}c{c}"
                 if not _NUMERIC_CELL.match(text):
                     # A dash stands for nothing, and a row's name may state a rate.
-                    told = [0.0] if _DASH.fullmatch(text) else paragraph_numbers(text)
+                    told = told_in_words(text)
                     if told:
                         self.values.setdefault(ref, []).extend(told)
                         self.kind_of[ref] = "cell"

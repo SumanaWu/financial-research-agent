@@ -14,6 +14,7 @@ from pathlib import Path
 
 from .adjustments import build as build_adjustments
 from .adjustments import is_candidate
+from .check import is_citable
 
 # Sections worth reading for business, trend and risk analysis, plus the
 # financial statements and their notes (10-K Item 8, 10-Q Part I Item 1:
@@ -698,11 +699,12 @@ TABLE_SECTIONS = ("table", "notetable", "presstable")
 
 def cell_ids(paragraph: dict) -> list[str]:
     """Citable cells of one table paragraph: ``<table id>:r<row>c<col>``,
-    1-based over the rows and cells as the brief shows them, numbers only."""
+    1-based over the rows and cells as the brief shows them. The ones the check
+    reads a figure in: a sentence it passed must not be dropped at the sealing."""
     out = []
     for r, row in enumerate(paragraph.get("rows") or [], 1):
         for c, cell in enumerate(row, 1):
-            if _NUMERIC_CELL.match(str(cell).strip()):
+            if is_citable(str(cell).strip()):
                 out.append(f"{paragraph['id']}:r{r}c{c}")
     return out
 
