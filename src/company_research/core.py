@@ -150,6 +150,7 @@ MEZZANINE_TAGS = [
 # More line items, shown when the company tags them. A missing one is not a
 # data gap: banks, for instance, report no gross profit. The tag a value came
 # from is kept on its observation and shown with the figure.
+RESTRICTED_CASH = "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents"
 EXTRA_TAGS = {
     "cost_of_revenue": ["CostOfRevenue", "CostOfGoodsAndServicesSold"],
     "gross_profit": ["GrossProfit"],
@@ -163,8 +164,9 @@ EXTRA_TAGS = {
     "dividends": ["PaymentsOfDividends", "PaymentsOfDividendsCommonStock"],
     "sbc": ["ShareBasedCompensation", "AllocatedShareBasedCompensationExpense"],
     # Cash, cash equivalents and short-term investments where the company
-    # tags the total; otherwise cash and cash equivalents alone.
-    "cash": ["CashCashEquivalentsAndShortTermInvestments", "CashAndCashEquivalentsAtCarryingValue"],
+    # tags the total; otherwise cash and cash equivalents alone; last, the
+    # total with restricted cash, which some tag alone.
+    "cash": ["CashCashEquivalentsAndShortTermInvestments", "CashAndCashEquivalentsAtCarryingValue", RESTRICTED_CASH],
     # Total debt where tagged; otherwise long-term debt, completed below with
     # the current portion and short-term borrowings (see _debt_total).
     "debt": [
@@ -251,7 +253,7 @@ def facts_profile(companyfacts) -> dict:
     return {"taxonomy": "us-gaap", "currency": "USD"}
 
 
-def _tag_table(taxonomy):
+def tag_table(taxonomy):
     if taxonomy == "ifrs-full":
         return {**IFRS_TAGS, "noncontrolling_interest": ["NoncontrollingInterests"]}
     return _SELECT_TAGS
@@ -411,6 +413,12 @@ def _derive_liabilities(result):
     return [r for r in result if not (r["metric"] in ("noncontrolling_interest", "mezzanine_equity") and r["end"] in derived)]
 
 
+def _same_close(end, reported):
+    if not reported:
+        return False
+    return end == reported or abs((date.fromisoformat(end) - date.fromisoformat(reported)).days) <= 7
+
+
 def select_facts(companyfacts, filings, end, *, annual=True, profile=None):
     """Select only facts tied to eligible accessions, never latest frame values.
 
@@ -435,7 +443,7 @@ def select_facts(companyfacts, filings, end, *, annual=True, profile=None):
             eligible[filing["accessionNumber"]] = filing
     contracts_only = _contracts_only(companyfacts, taxonomy, currency, eligible)
     result = []
-    for metric, tags in _tag_table(taxonomy).items():
+    for metric, tags in tag_table(taxonomy).items():
         candidates = {}
         for rank, tag in enumerate(tags):
             records = (
@@ -466,7 +474,9 @@ def select_facts(companyfacts, filings, end, *, annual=True, profile=None):
                     if fact.get("start"):
                         continue
                     # Do not mix quarterly instants into annual comparison columns.
-                    if fact["end"] != filing.get("reportDate") and not full_year_6k:
+                    # A 52/53-week year's cover may name the exact last day and
+                    # its statements the month's end.
+                    if not _same_close(fact["end"], filing.get("reportDate")) and not full_year_6k:
                         continue
                 else:
                     if not fact.get("start"):
@@ -591,9 +601,10 @@ def _cash_total(values, tags):
         return None, None
     if (tags or {}).get("cash") == "CashCashEquivalentsAndShortTermInvestments":
         return cash, "现金、等价物及短期投资合计"
+    held = "现金及等价物（含受限现金）" if (tags or {}).get("cash") == RESTRICTED_CASH else "现金及等价物"
     if values.get("short_investments") is not None:
-        return cash + values["short_investments"], "（现金及等价物 + 短期投资）"
-    return cash, "现金及等价物（未单独披露短期投资）"
+        return cash + values["short_investments"], f"（{held} + 短期投资）"
+    return cash, f"{held}（未单独披露短期投资）"
 
 
 def _extra_measures(row, values, tags=None):
@@ -613,6 +624,8 @@ def _extra_measures(row, values, tags=None):
     debt, debt_basis = _debt_total(values, tags)
     cash, cash_basis = _cash_total(values, tags)
     row["debt_total"], row["cash_total"] = debt, cash
+    if debt is not None:
+        row["debt_total_basis"] = debt_basis
     row["net_debt"] = debt - cash if debt is not None and cash is not None else None
     if row["net_debt"] is not None:
         row["net_debt_basis"] = f"{debt_basis} − {cash_basis}"
@@ -987,9 +1000,9 @@ INDUSTRY_MEASURES = {
 INDUSTRY_LABELS = {"bank": "银行", "lender": "贷款机构", "broker": "券商", "insurance": "保险公司", "general": "一般企业"}
 # What a kind does not measure: not written, not a gap, not on the checklist.
 INDUSTRY_NOT_APPLICABLE = {
-    "bank": ("gross_profit", "gross_margin", "operating_margin", "ebitda", "cost_of_revenue", "operating_cashflow", "capex", "free_cashflow", "cash_conversion", "fcf_yield", "net_debt"),
-    "lender": ("gross_profit", "gross_margin", "operating_margin", "ebitda", "cost_of_revenue", "operating_cashflow", "capex", "free_cashflow", "cash_conversion", "fcf_yield", "net_debt"),
-    "broker": ("gross_profit", "gross_margin", "operating_margin", "ebitda", "cost_of_revenue", "capex", "free_cashflow", "cash_conversion", "fcf_yield", "net_debt"),
+    "bank": ("gross_profit", "gross_margin", "operating_margin", "ebitda", "cost_of_revenue", "operating_cashflow", "capex", "free_cashflow", "cash_conversion", "fcf_yield", "debt_total", "net_debt"),
+    "lender": ("gross_profit", "gross_margin", "operating_margin", "ebitda", "cost_of_revenue", "operating_cashflow", "capex", "free_cashflow", "cash_conversion", "fcf_yield", "debt_total", "net_debt"),
+    "broker": ("gross_profit", "gross_margin", "operating_margin", "ebitda", "cost_of_revenue", "capex", "free_cashflow", "cash_conversion", "fcf_yield", "debt_total", "net_debt"),
     "insurance": ("gross_profit", "gross_margin", "ebitda", "cost_of_revenue", "capex", "net_debt"),
     "general": (),
 }

@@ -515,7 +515,7 @@ def table_numbers(text: str, scale: float) -> list[float]:
 # that year's items may carry them.
 DERIVED_KEYS = (
     "revenue_growth", "net_margin", "free_cashflow", "cash_conversion", "debt_ratio",
-    "gross_profit", "gross_margin", "operating_margin", "ebitda", "net_debt", "roe",
+    "gross_profit", "gross_margin", "operating_margin", "ebitda", "debt_total", "net_debt", "roe",
     "shareholder_return", "payout_of_fcf", "sbc_ratio",
     "net_revenue", "efficiency_ratio", "loan_to_deposit", "provision_ratio", "roa", "loss_ratio",
 )
@@ -556,6 +556,7 @@ DERIVED_INPUTS = {
     "gross_margin": ("gross_profit", "revenue", "cost_of_revenue"),
     "operating_margin": ("operating_income", "revenue"),
     "ebitda": ("operating_income", "d_and_a"),
+    "debt_total": ("debt", "debt_current", "short_borrowings", "other_short_borrowings"),
     "net_debt": ("debt", "debt_current", "short_borrowings", "other_short_borrowings", "cash", "short_investments"),
     "roe": ("net_income", "equity"),
     "shareholder_return": ("buybacks", "dividends"),

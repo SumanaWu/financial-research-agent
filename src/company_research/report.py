@@ -37,6 +37,7 @@ METRIC_NAMES = {
     "ebitda": "EBITDA（营业利润 + 折旧摊销）",
     "cash": "现金及短期投资",
     "debt": "债务",
+    "debt_total": "债务合计",
     "net_debt": "净债务",
     "roe": "ROE（净利润 / 期末权益）",
     "shareholder_return": "股东回报（买入本公司股票 + 分红）",
@@ -88,6 +89,7 @@ DERIVED_INPUTS = {
     "gross_margin": ("gross_profit", "revenue", "cost_of_revenue"),
     "operating_margin": ("operating_income", "revenue"),
     "ebitda": ("operating_income", "d_and_a"),
+    "debt_total": ("debt", "debt_current", "short_borrowings", "other_short_borrowings"),
     "net_debt": ("debt", "debt_current", "short_borrowings", "other_short_borrowings", "cash", "short_investments"),
     "roe": ("net_income", "equity"),
     "shareholder_return": ("buybacks", "dividends"),
@@ -250,7 +252,7 @@ class Sources:
             name = metric_name(fact["metric"])
             company = self.filings.get(accession, {}).get("company") or ""
             prefix = f"{company} " if company and company != self.company else ""
-            detail = f"{prefix}{name}（{fact['end']}）"
+            detail = f"{prefix}{name}（{fact['end']}）" + (f" · 报表行名 {fact['line']}" if fact.get("line") else "")
             excerpt = f"{'由申报数值计算' if fact.get('derived') else '申报数值'} {fact['value']:,.0f} 美元（{money(fact['value'])} 亿）" if isinstance(fact.get("value"), (int, float)) else ""
             return accession, self.filing_name(accession), url, detail, excerpt, url
         if ref in self.filings:
@@ -856,11 +858,24 @@ def _unit_name(key):
     return SECTION_NAMES.get(base, SECTION_NAMES.get(key, key))
 
 
-def render_quality(quality):
+def statement_check(found) -> list[str]:
+    """How many of the annual figures stand on the company's own statements."""
+    if not found or not found.get("read"):
+        return []
+    rows = [f"年度数据里，{found.get('stated', 0)} 个数已对回公司正式报表（资产负债表、利润表、现金流量表）上的同一行。"]
+    if noted := found.get("noted"):
+        names = dict.fromkeys(metric_name(x.split(":")[0]) for x in noted)
+        rows.append(f"另有 {len(noted)} 个数不在正式报表上，取自附注或公司的汇总披露：{'、'.join(names)}。")
+    for metric, tags in (found.get("corrected") or {}).items():
+        rows.append(f"{metric_name(metric)}：" + ("标准标签指向了报表上的另一行，已改用公司报表里的这一行。" if tags else "公司报表没有单列这一项，不采用附注里相近的数。"))
+    return rows
+
+
+def render_quality(quality, statements=None):
     """核对说明: how the text was checked, and what the checks removed."""
     if not quality:
         return ""
-    rows = []
+    rows = statement_check(statements)
     numbers = quality.get("numbers") or {}
     if numbers.get("checked"):
         rows.append(f"正文中的 {numbers['checked']} 个数字逐一与所引用的数值核对，{numbers.get('matched', 0)} 个一致。")
@@ -1012,7 +1027,7 @@ def render(root, *, spec, company, rows, observations, sources_list, checks, ana
     adjusted = _load_json(root / "adjustments.json") if root is not None else None
     if adjusted is not None:  # a research made before they were read has none
         body += render_adjustments(adjusted, sources)
-    body += render_quality(quality)
+    body += render_quality(quality, (snapshot or {}).get("statements"))
     if quality.get("calculations"):
         lines = []
         for calc in quality["calculations"]:

@@ -16,7 +16,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from xml.etree import ElementTree
 
-from src.company_research import core
+from src.company_research import core, statements
 from src.server.services.open_data.source import Source, SourceError, day, remembered
 from src.tools.sec.identity import NO_IDENTITY, saved_identity
 
@@ -186,6 +186,37 @@ def _fiscal_years(facts: dict[str, Any], filings: list[dict[str, Any]]) -> dict[
     return out
 
 
+def _latest_annual(facts: dict[str, Any], filings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """What the latest annual report gives, as the tags have it."""
+    observations = core.select_facts(facts, filings, datetime.now(UTC))
+    last = max((o["end"] for o in observations if o["metric"] in ("revenue", "net_income", "assets")), default=None)
+    return [o for o in observations if o["end"] == last]
+
+
+async def _on_their_lines(cik: str, facts: dict[str, Any], filings: list[dict[str, Any]], user_id: str | None) -> dict[str, Any]:
+    """The facts with a metric whose tag sits on another line read from its own
+    (``company_research.statements``). Without the filing's pages, as they are."""
+    seen = await asyncio.to_thread(_latest_annual, facts, filings)
+    if not seen or not await saved_identity(user_id):
+        return facts
+    accession = max(seen, key=lambda o: o["published_at"])["accession"]
+
+    async def make() -> list[dict[str, Any]]:
+        headers = await _headers(user_id, archive=True)
+        listed = (await SOURCE.get(_url(cik, accession, "FilingSummary.xml"), headers=headers)).decode("utf-8", "replace")
+        pages = statements.statement_pages(listed)
+        bodies = await asyncio.gather(*(SOURCE.get(_url(cik, accession, name), headers=headers) for name, _ in pages))
+        return [{**line, "kind": kind} for (_, kind), body in zip(pages, bodies, strict=True) for line in statements.read_statement(body.decode("utf-8", "replace"))]
+
+    try:
+        lines = await remembered("sec", f"lines:{accession}", 7 * DAY_S, make)
+    except SourceError:
+        return facts
+    taxonomy = core.facts_profile(facts)["taxonomy"]
+    tags = core.tag_table(taxonomy)
+    return statements.corrected(facts, taxonomy, tags, statements.misread(seen, {accession: lines}, tags["revenue"]))
+
+
 async def financials(args: dict[str, Any], user_id: str | None) -> dict[str, Any]:
     symbols = args.get("symbols")
     symbols = [symbols] if isinstance(symbols, str) else symbols
@@ -204,10 +235,11 @@ async def financials(args: dict[str, Any], user_id: str | None) -> dict[str, Any
         async def make() -> dict[str, Any]:
             listed = await _filings(cik, user_id)
             facts = await SOURCE.json(f"{API}/api/xbrl/companyfacts/CIK{cik}.json", headers=await _headers(user_id))
+            facts = await _on_their_lines(cik, facts, listed["filings"], user_id)
             rows, currency = await asyncio.to_thread(_statement_rows, facts, listed["filings"], period, count)
             return {"rows": rows, "currency": currency}
 
-        kept = await remembered("sec", f"statements:{cik}:{period}:{count}", 1800, make)
+        kept = await remembered("sec", f"statements:v2:{cik}:{period}:{count}", 1800, make)
         rows = [{"symbol": symbol.strip().upper(), "currency": kept["currency"], **{k: v for k, v in r.items() if v is not None},
                  "source_url": _url(cik, r["accession"]) if r.get("accession") else None} for r in kept["rows"]]
         if not rows:

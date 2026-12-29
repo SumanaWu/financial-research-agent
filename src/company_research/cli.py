@@ -19,6 +19,8 @@ from zoneinfo import ZoneInfo
 from .compare import compare
 from .core import (
     company_fiscal_years,
+    facts_profile,
+    tag_table,
     ANALYSIS_SECTIONS,
     OPTIONAL_SECTIONS,
     ResearchRequest,
@@ -46,6 +48,7 @@ from .core import (
 from .briefs import build_briefs, needs_path, supplement
 from .check import run_check
 from .memo import MEMO_WORK
+from .statements import corrected, misread, name_lines, read_statement, statement_pages
 from .evidence import build_evidence, evidence_ids, evidence_sources, exhibit_needed, paragraph_lookup
 
 # A filing document larger than this is not read (its XBRL figures still are):
@@ -187,6 +190,34 @@ def file_sha256(path):
     return h.hexdigest()
 
 
+def read_statements(cik, accessions, identity, cache):
+    """The lines of the primary statements of each annual filing, by accession.
+    A filing never changes, so what was read is kept; one whose pages cannot be
+    fetched is left out, and its figures stay as their tags give them."""
+    def one(accession):
+        kept = cache / f"statements-{accession}.json" if cache is not None else None
+        try:
+            return json.loads(kept.read_text())
+        except (AttributeError, OSError, ValueError):
+            pass
+        folder = f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{accession.replace('-', '')}/"
+        try:
+            pages = statement_pages(fetch(folder + "FilingSummary.xml", identity).decode("utf-8", "replace"))
+            lines = [{**line, "kind": kind} for name, kind in pages
+                     for line in read_statement(fetch(folder + name, identity).decode("utf-8", "replace"))]
+        except (OSError, ValueError):
+            return []
+        if kept is not None and lines:
+            try:
+                kept.write_text(json.dumps(lines))
+            except OSError:
+                pass
+        return lines
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        return {a: lines for a, lines in zip(accessions, pool.map(one, accessions)) if lines}
+
+
 def write(path, data):
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -255,9 +286,20 @@ def collect(spec, root, identity, *, documents=True):
     )
     hits.append(hit)
     write(raw / "companyfacts.json", facts)
+    facts_sha256 = digest(facts)
     observations = select_facts(facts, filings, cutoff(spec))
     periods = annual_periods(observations, spec.start)
     observations = [o for o in observations if o["end"] in periods]
+    # A tag can sit on another line than the one it names: each figure is held
+    # against the statements themselves, the latest report alone for a peer.
+    annual = sorted({o["accession"] for o in observations}, key=lambda a: max(o["end"] for o in observations if o["accession"] == a))
+    statements = read_statements(spec.cik, annual if documents else annual[-1:], identity, cache)
+    taxonomy = facts_profile(facts)["taxonomy"]
+    corrections = misread(observations, statements, tag_table(taxonomy)["revenue"])
+    if corrections:
+        facts = corrected(facts, taxonomy, tag_table(taxonomy), corrections)
+        observations = [o for o in select_facts(facts, filings, cutoff(spec)) if o["end"] in periods]
+    lines = name_lines(observations, statements)
     quarterly = select_facts(facts, filings, cutoff(spec), annual=False)
     latest_quarter = max((o["end"] for o in quarterly), default=None)
     quarterly = [o for o in quarterly if o["end"] == latest_quarter]
@@ -318,7 +360,8 @@ def collect(spec, root, identity, *, documents=True):
             "filer": filer_kind(submissions),
             "fiscal_years": company_fiscal_years(facts, {f["accessionNumber"] for f in filings}),
             "skipped_documents": sorted(skipped),
-            "facts_sha256": digest(facts),
+            "statements": {**lines, "read": sorted(statements), "unread": sorted(set(annual if documents else annual[-1:]) - set(statements)), "corrected": corrections},
+            "facts_sha256": facts_sha256,
         },
     )
     write(root / "request.json", request)  # commit marker after all snapshot files

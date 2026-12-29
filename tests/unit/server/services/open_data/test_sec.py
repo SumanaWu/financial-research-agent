@@ -107,7 +107,10 @@ def test_only_choices_to_trade_look_like_it() -> None:
 @pytest.fixture
 def edgar(monkeypatch):
     """EDGAR with one company, and no cache."""
-    asked: list[tuple[str, str]] = []
+    class Asked(list):
+        pages: dict
+
+    asked = Asked()
     year = {"form": "10-K", "filed": "2026-02-01", "fy": 2025, "fp": "FY", "accn": "0001-26-000001"}
 
     def annual(value):
@@ -126,10 +129,17 @@ def edgar(monkeypatch):
         asked.append((url, headers["User-Agent"]))
         return pages["facts" if "companyfacts" in url else url.rsplit("/", 1)[-1]]
 
+    async def page(self, url, *, params=None, headers=None):
+        if (name := url.rsplit("/", 1)[-1]) not in pages:
+            raise SourceError("not_found", "no such page")
+        return pages[name].encode()
+
     async def identity(user_id):
         return "Jane jane@real.com" if user_id else None
 
+    asked.pages = pages
     monkeypatch.setattr(Source, "json", fake)
+    monkeypatch.setattr(Source, "get", page)
     monkeypatch.setattr(sec, "saved_identity", identity)
     monkeypatch.setattr(source, "_redis", lambda: None)
     return asked
@@ -143,6 +153,19 @@ async def test_financials_answer_for_the_companies_that_exist_and_name_the_one_t
     assert row["source_url"].endswith("/data/7/000126000001/") and "operating_income" in out["not_tagged"]["CO"]
     assert list(out["failed"]) == ["NOPE"] and out["count"] == 1
     assert "jane" not in str(out).lower()
+
+
+@pytest.mark.asyncio
+async def test_revenue_is_the_top_line_of_the_income_statement_not_a_larger_total(edgar) -> None:
+    contract = "RevenueFromContractWithCustomerExcludingAssessedTax"
+    fact = edgar.pages["facts"]["facts"]["us-gaap"]["Revenues"]["units"]["USD"][0]
+    edgar.pages["facts"]["facts"]["us-gaap"][contract] = {"units": {"USD": [{**fact, "val": 160}]}}
+    edgar.pages["FilingSummary.xml"] = "<Report><HtmlFileName>R4.htm</HtmlFileName><ShortName>Statements of Operations</ShortName><MenuCategory>Statements</MenuCategory></Report>"
+    edgar.pages["R4.htm"] = (
+        '<table class="report"><tr><th class="tl" rowspan="2"><strong>Operations - USD ($)</strong></th><th class="th">12 Months Ended</th></tr><tr><th class="th"><div>Dec. 31, 2025</div></th></tr>'
+        f"""<tr><td class="pl"><a onclick="Show.showAR( this, 'defref_us-gaap_{contract}', window );">Net revenues</a></td><td class="nump">160<span></span></td></tr></table>""")
+    (row,) = (await open_data.call("sec_financials", {"symbols": ["CO"]}, "u"))["data"]
+    assert row["revenue"] == 160 and row["tags"]["revenue"] == contract
 
 
 @pytest.mark.asyncio

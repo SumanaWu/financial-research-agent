@@ -54,6 +54,7 @@ DERIVED = (
     ("gross_margin", "毛利率", ("gross_profit", "revenue", "cost_of_revenue"), "毛利润 / 收入"),
     ("operating_margin", "营业利润率", ("operating_income", "revenue"), "营业利润 / 收入"),
     ("ebitda", "EBITDA", ("operating_income", "d_and_a"), "营业利润 + 折旧摊销"),
+    ("debt_total", "债务合计", ("debt", "debt_current", "short_borrowings", "other_short_borrowings"), "长期债务 + 一年内到期部分 + 短期借款"),
     ("net_debt", "净债务", ("debt", "debt_current", "short_borrowings", "other_short_borrowings", "cash", "short_investments"), "债务 − 现金及短期投资"),
     ("roe", "ROE", ("net_income", "equity"), "净利润 / 期末股东权益"),
     ("payout_of_fcf", "回购加分红占自由现金流", ("buybacks", "dividends", "operating_cashflow", "capex"), "买入本公司股票的现金 + 分红，再除以自由现金流；不是分红单独占比"),
@@ -228,8 +229,11 @@ def _own_years(root, metrics, observations) -> str:
     does, the two names side by side: its filings speak in its own."""
     own = _load(root, "snapshot.json", {}).get("fiscal_years") or {}
     pairs = [(end, int(fy[2:]), int(own[end])) for end, (fy, _start) in fiscal_years(metrics, observations).items() if end in own]
-    if not pairs or len({ours - theirs for _end, ours, theirs in pairs}) != 1 or pairs[-1][1] == pairs[-1][2]:
+    if all(ours == theirs for _end, ours, theirs in pairs):
         return ""
+    if len({ours - theirs for _end, ours, theirs in pairs}) != 1:
+        return ("这家公司自己的财年叫法和本简报对不上，逐年对应是：" + "；".join(f"截至 {end}，申报原文称 {theirs} 财年，本简报记为 FY{ours}" for end, ours, theirs in pairs)
+                + "。写进句子的年份一律用本简报的叫法。")
     end, ours, theirs = pairs[-1]
     return (f"这家公司自己的叫法不同：截至 {end} 的财年，申报原文称 {theirs} 财年，本简报记为 FY{ours}，其余各年同样差 {abs(ours - theirs)} 年。"
             "读原文时按这个对应，写进句子的年份一律用本简报的叫法。")
@@ -237,7 +241,11 @@ def _own_years(root, metrics, observations) -> str:
 
 def cash_label(source_ids) -> str:
     """What the cash row holds: many filers tag no total that includes short-term investments."""
+    from .core import RESTRICTED_CASH
+
     ids = list(source_ids)
+    if ids and all(RESTRICTED_CASH in x for x in ids):
+        return "现金及等价物（含受限现金，不含短期投资）"
     combined = [("CashCashEquivalentsAndShortTermInvestments" in x) for x in ids]
     if not any(combined):
         return "现金及等价物（不含短期投资）"
@@ -245,7 +253,7 @@ def cash_label(source_ids) -> str:
 
 
 def annual_table(metrics, observations, kind: str = "general") -> tuple[list[str], set[str]]:
-    from .core import INDUSTRY_MEASURES, INDUSTRY_METRICS, INDUSTRY_NOT_APPLICABLE, measure_inputs
+    from .core import DEBT_WITHOUT_CURRENT, INDUSTRY_MEASURES, INDUSTRY_METRICS, INDUSTRY_NOT_APPLICABLE, measure_inputs
 
     lines, ids = [], set()
     if not metrics:
@@ -264,8 +272,15 @@ def annual_table(metrics, observations, kind: str = "general") -> tuple[list[str
     named = [years.get(p, (p[:4], None)) for p in periods]
     lines.append("各财年：" + "；".join(f"{fy} = {start or '?'}~{end}" for (fy, start), end in zip(named, periods, strict=True)))
     lines.append("")
-    lines.append("| 指标 | " + " | ".join(fy for fy, _ in named) + " | 引用 ID（<财年> 换成列名） |")
-    lines.append("| --- |" + " --- |" * (len(named) + 1))
+    # What the filing itself calls the line, where its statements were read: the
+    # name here is the program's, and the company's line may hold something else.
+    named_lines = any("line" in o for o in observations)
+    lines.append("| 指标 | " + " | ".join(fy for fy, _ in named) + (" | 公司报表上的行名（含义以它为准）" if named_lines else "") + " | 引用 ID（<财年> 换成列名） |")
+    lines.append("| --- |" + " --- |" * (len(named) + 1 + named_lines))
+
+    def stated_as(key):
+        found = [o["line"] for o in sorted(observations, key=lambda o: o["end"]) if o["metric"] == key and o["end"] in periods and "line" in o]
+        return "" if not found else found[-1].replace("|", "/") or "（取自附注，不在正式报表上）"
 
     def line(kind_of_id, key, label, shown):
         """``shown``: one (text, alias or None, filing IDs) per year, None where nothing is known."""
@@ -282,7 +297,7 @@ def annual_table(metrics, observations, kind: str = "general") -> tuple[list[str
                 ids.add(alias)
             cells.append(text if alias or not refs else f"{text}〔{', '.join(refs)}〕")
         short = f"{kind_of_id}:{key}:<财年>" if any(item and item[1] for item in shown) else "见各格"
-        lines.append(f"| {label} | " + " | ".join(cells) + f" | {short} |")
+        lines.append(f"| {label} | " + " | ".join(cells) + (f" | {stated_as(key) if kind_of_id == 'fact' else ''}" if named_lines else "") + f" | {short} |")
 
     for key, label in [*BASE_METRICS, *extra_items]:
         if key in skip:
@@ -295,11 +310,13 @@ def annual_table(metrics, observations, kind: str = "general") -> tuple[list[str
             shown.append((number(key, row.get(key)), alias if clean else None, refs) if row.get(key) is not None or refs else None)
         if key == "cash":
             label = cash_label(ref for item in shown if item for ref in item[2])
+        if key == "debt" and all(o["tag"] in DEBT_WITHOUT_CURRENT for o in observations if o["metric"] == key and o["end"] in periods):
+            label = "长期债务（不含一年内到期部分）"
         line("fact", key, label, shown)
     for key, label, inputs, formula in [*DERIVED, *extra_derived]:
         if key in skip:
             continue
-        shown, bases = [], [row.get("net_debt_basis") if key == "net_debt" else None for row in metrics if row.get(key) is not None]
+        shown, bases = [], [row.get(f"{key}_basis") for row in metrics if row.get(key) is not None]
         for index, (row, (fy, _start)) in enumerate(zip(metrics, named, strict=True)):
             if row.get(key) is None:
                 shown.append(None)
@@ -310,8 +327,10 @@ def annual_table(metrics, observations, kind: str = "general") -> tuple[list[str
                     (o["end"] for o in observations if o["metric"] == "revenue" and o["end"] < row["period"]), default=None)
                 refs += _source_ids(observations, "revenue", earlier) if earlier else []
             text = number(key, row[key])
-            if len(set(bases)) > 1 and row.get("net_debt_basis"):
-                text += f"（{row['net_debt_basis']}）"
+            if len(set(bases)) > 1 and row.get(f"{key}_basis"):
+                text += f"（{row[f'{key}_basis']}）"
+            if key == "payout_of_fcf":
+                text += "".join(f"（没有取到{name}，未计入）" for m, name in (("buybacks", "回购"), ("dividends", "分红")) if row.get(m) is None)
             alias = f"calc:{key}:{fy}"
             shown.append((text, alias if alias in aliases else None, refs))
         line("calc", key, f"{label}（{bases[0] if len(set(bases)) == 1 and bases[0] else formula}）", shown)
