@@ -197,7 +197,7 @@ async def base_research_scope(base_thread_id, user_id, *, workspace_id, spec, re
 _SEALED_NAME = re.compile(r"^(?:(?:raw|evidence|analysis|briefs|memo)/)?[A-Za-z0-9][A-Za-z0-9._#\-]{0,200}$")
 _MAX_MANIFEST_ENTRIES = 400
 _SMALL_FILE = 2_000_000
-_RAW_FILE = 25_000_000
+_RAW_FILE = 100_000_000  # a large bank's annual report runs to 36 MB, read here only to be hashed
 _REQUIRED = {
     "request.json",
     "sources.json",
