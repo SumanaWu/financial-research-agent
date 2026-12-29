@@ -101,3 +101,12 @@ def test_claim_text_loses_raw_ids_and_file_names() -> None:
     assert reader_text("营收下降约3%（0000320193-23-000106#mdna-p28、#mdna-p24）。") == "营收下降约3%。"
     assert reader_text("metrics.json 显示 revenue_growth 为 2%") == "财务指标表 显示 收入增长率 为 2%"
     assert reader_text("普通句子（同比+5%）。") == "普通句子（同比+5%）。"
+
+
+def test_a_part_whose_check_never_finished_is_not_called_unsupported() -> None:
+    from src.company_research.report import render_claims, render_judgments
+
+    assert "核验没有做完" in render_claims([], None, unfinished=True)
+    assert "没有通过出处核验" in render_claims([], None)
+    assert "核验没有做完" in render_judgments({"items": []}, None, unfinished=True)
+    assert "没有形成" in render_judgments({"items": []}, None)

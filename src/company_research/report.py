@@ -453,10 +453,14 @@ def _claim_list(claims, sources, mark=False):
     ) + "</ul>"
 
 
-def render_claims(claims, sources, *, inline=False):
+# Said where a part is missing because its check never finished, not because it failed.
+UNFINISHED = '<p class="note">这一节的核验没有做完，所以没有交付。回到对话里让它接着做，已写好的稿子会保留。</p>'
+
+
+def render_claims(claims, sources, *, inline=False, unfinished=False):
     """The facts of a part, then what the writer reads into them, set apart."""
     if not claims:
-        return '<p class="note">这一节没有通过出处核验的分析。</p>'
+        return UNFINISHED if unfinished else '<p class="note">这一节没有通过出处核验的分析。</p>'
     if inline:
         return _claim_list(claims, sources, mark=True)
     facts, views = [c for c in claims if not c.get("view")], [c for c in claims if c.get("view")]
@@ -466,8 +470,10 @@ def render_claims(claims, sources, *, inline=False):
     return out
 
 
-def render_judgments(judgments, sources):
+def render_judgments(judgments, sources, *, unfinished=False):
     items = judgments["items"]
+    if not items and unfinished:
+        return _section("核心判断", "judgments", UNFINISHED)
     if not items:
         return _section("核心判断", "judgments", '<p class="note">本次没有形成有证据支持的核心判断。</p>')
     out = '<p class="note">以下是研究提出的判断建议，在结果卡片中逐条采纳后才成为正式判断。</p><ul class="claims">'
@@ -972,7 +978,7 @@ def render(root, *, spec, company, rows, observations, sources_list, checks, ana
     for key, title in SECTION_TITLES:
         if key == "business":
             if judgments is not None:
-                body += render_judgments(judgments, sources)
+                body += render_judgments(judgments, sources, unfinished="judgments" in pending)
         claims = analysis.get(key)
         if key == "changes":
             if comparison is None and not claims:
@@ -991,7 +997,7 @@ def render(root, *, spec, company, rows, observations, sources_list, checks, ana
             body += _section(title, "valuation", valuation_figures(valuation) + (render_claims(claims, sources) if claims else "") + render_valuation_table(valuation, sources))
         else:
             figures = trend_figures(rows, quarters, kind) if key == "trends" else ""
-            body += _section(title, key, figures + render_claims(claims or [], sources))
+            body += _section(title, key, figures + render_claims(claims or [], sources, unfinished=key in pending))
     body += '<div class="periods"><a href="#annual">年度</a><a href="#quarters">季度</a></div>'
     body += render_annual(
         rows,
