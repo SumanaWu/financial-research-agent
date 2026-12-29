@@ -161,7 +161,7 @@ make research-bench THREADS="<线程ID>:aapl"                                  #
 - 查看文件内容时，使用 Read 工具并指定 `offset` 和 `limit`，不要用 `cat` 读取大文件。
 - 需要完整日志时，先把输出写入文件，再用 `grep` 或 `tail` 只查看关键部分。
 - 排查错误时优先用 `grep -inE "error|fail|exception"` 定位，不要直接打印全部日志。
-- 不再需要的长输出，应及时用 `/compact` 压缩或开新会话，避免占满上下文。
+- 长输出占用上下文较多时，提醒用户用 `/compact` 压缩或开新会话。
 
 ## 边界
 
