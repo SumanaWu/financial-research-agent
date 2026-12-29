@@ -12,6 +12,7 @@ import json
 import re
 
 from . import charts
+from .briefs import cash_label
 
 esc = html.escape
 
@@ -37,7 +38,7 @@ METRIC_NAMES = {
     "debt": "债务",
     "net_debt": "净债务",
     "roe": "ROE（净利润 / 期末权益）",
-    "shareholder_return": "股东回报（回购 + 分红）",
+    "shareholder_return": "股东回报（买入本公司股票 + 分红）",
     "payout_of_fcf": "股东回报占自由现金流",
     "sbc": "股权激励",
     "sbc_ratio": "股权激励占收入",
@@ -60,7 +61,7 @@ METRIC_NAMES = {
 INPUT_NAMES = {
     "cost_of_revenue": "营业成本",
     "d_and_a": "折旧和摊销",
-    "buybacks": "股票回购",
+    "buybacks": "买入本公司股票",
     "dividends": "分红",
     "debt_current": "一年内到期的长期债务",
     "short_borrowings": "短期借款",
@@ -240,7 +241,7 @@ class Sources:
                 detail = f"{EVIDENCE_SECTIONS.get(section, section)} · 第 {number} 段"
             url = paragraph.get("url") or self.filings.get(accession, {}).get("url", "")
             excerpt = "" if paragraph.get("rows") else paragraph["text"][:280]
-            return accession, self.filing_name(accession), url, detail, excerpt, url
+            return accession, self.filing_name(accession), url, detail, excerpt, url if paragraph.get("rows") else at_passage(url, paragraph["text"])
         if ref in self.facts:
             fact = self.facts[ref]
             accession = fact["accession"]
@@ -274,39 +275,46 @@ class Sources:
         return f'<table class="mini">{body}</table>{more}'
 
     def cite(self, refs):
-        """Superscript citation marks for ``refs``, numbered in order of first use.
-        Three or more numbers in a row are one mark: a sentence with fifteen
-        sources stays a sentence."""
+        """One mark per sentence, however many sources it has: it opens a card
+        that lists them by filing, each a link to its place in the original. On
+        paper, where nothing opens, the numbers of the source list stand there."""
         numbers, anchors = {}, ""
         for ref in dict.fromkeys(refs):
             if ref not in self.numbers:
                 self.numbers[ref] = len(self.numbers) + 1
                 anchors += f'<span id="cite-{self.numbers[ref]}"></span>'
             numbers[self.numbers[ref]] = ref
+        if not numbers:
+            return ""
         runs = []
         for n in sorted(numbers):
             if runs and n == runs[-1][-1] + 1:
                 runs[-1].append(n)
             else:
                 runs.append([n])
-        marks = []
-        for run in runs:
-            for part in [run] if len(run) > 2 else [[n] for n in run]:
-                marks.append(f'<a class="cite" href="#src-{part[0]}">{part[0] if len(part) == 1 else f"{part[0]}–{part[-1]}"}{self._card([numbers[n] for n in part])}</a>')
-        return '<sup class="cites">' + anchors + " ".join(marks) + "</sup>" if marks else ""
+        printed = ", ".join(str(r[0]) if len(r) == 1 else f"{r[0]}–{r[-1]}" for r in runs)
+        count = f" {len(numbers)}" if len(numbers) > 1 else ""
+        return (f'{anchors}<span class="cite" tabindex="0" role="button" aria-label="{len(numbers)} 处出处">'
+                f'<span class="mark">出处{count}</span><span class="nums">{printed}</span>{self._card(numbers)}</span>')
 
-    def _card(self, refs):
-        """What a citation mark shows on hover: one source in full, or the list of several."""
-        if len(refs) == 1:
-            _, group, _, detail, excerpt, _ = self.describe(refs[0])
-            return f'<span class="card"><b>{esc(group)}</b><span>{esc(detail)}</span>' + (f"<q>{esc(excerpt)}</q>" if excerpt else "") + self.table_html(refs[0]) + "</span>"
+    def _card(self, numbers):
+        """What a mark opens: ``{n: ref}`` grouped by filing, every line a link."""
         groups = {}
-        for ref in refs:
-            _, group, _, detail, _, _ = self.describe(ref)
-            groups.setdefault(group, []).append(detail)
-        return '<span class="card">' + "".join(
-            f"<b>{esc(group)}</b><span>{esc('；'.join(details[:6]))}{f' 等 {len(details)} 项' if len(details) > 6 else ''}</span>" for group, details in groups.items()
-        ) + "</span>"
+        for n in sorted(numbers):
+            _, group, _, detail, excerpt, url = self.describe(numbers[n])
+            groups.setdefault(group, []).append((n, detail, excerpt, url))
+        alone = next(iter(numbers.values())) if len(numbers) == 1 else None
+        out = ""
+        for group, rows in groups.items():
+            out += f"<b>{esc(group)}</b>"
+            for n, detail, excerpt, url in rows:
+                target = f'href="{esc(url, quote=True)}"' + ("" if url.startswith("#") else ' target="_blank" rel="noopener"') if url else f'href="#src-{n}"'
+                value = (self.facts.get(numbers[n]) or {}).get("value")
+                shown = f"<small>{money(value)} 亿</small>" if isinstance(value, (int, float)) and not alone else ""
+                out += f'<a {target}><i>{n}</i><span>{esc(detail)}</span>{shown}</a>'
+                if alone and excerpt:
+                    out += f"<q>{esc(excerpt)}</q>"
+        return f'<span class="card">{out}{self.table_html(alone) if alone else ""}</span>'
 
     def dot(self, refs):
         """A small source dot for a table number: hover names it, click opens the filing."""
@@ -325,13 +333,13 @@ class Sources:
         for ref, n in sorted(self.numbers.items(), key=lambda item: item[1]):
             key, title, url, detail, excerpt, link = self.describe(ref)
             groups.setdefault(key, {"title": title, "url": url, "items": []})["items"].append((n, detail, excerpt, link))
-        out = '<section id="sources"><h2>' + charts.icon("sources") + '来源</h2><p class="note">正文中的上标数字对应下列来源；鼠标悬停在数字上可预览摘录。</p><ol class="groups">'
+        out = '<section id="sources"><h2>' + charts.icon("sources") + '来源</h2><p class="note">点正文句末的“出处”，会列出这句话的全部来源，每条都能直接打开原文。打印版用上标数字对应下面的编号。</p><ol class="groups">'
         for key, group in groups.items():
             title = f'<a href="{esc(group["url"], quote=True)}" target="_blank" rel="noopener">{esc(group["title"])}</a>' if group["url"] else esc(group["title"])
             small = f'<small>SEC 编号 {esc(key)}</small>' if ACCESSION.fullmatch(key) else ""
             out += f'<li class="group"><div class="gtitle">{title}{small}</div><ul>'
             for n, detail, excerpt, link in group["items"]:
-                out += f'<li id="src-{n}"><span class="num">{n}</span><div><span>{esc(detail)}</span>' + (f"<q>{esc(excerpt)}</q>" if excerpt else "") + self.table_html(ref_of[n]) + f'<a class="back" href="#cite-{n}">返回首引 ↑</a></div></li>'
+                out += f'<li id="src-{n}"><span class="num">{n}</span><div>' + (f'<a href="{esc(link, quote=True)}" target="_blank" rel="noopener">{esc(detail)}</a>' if link.startswith("http") else f"<span>{esc(detail)}</span>") + (f"<q>{esc(excerpt)}</q>" if excerpt else "") + self.table_html(ref_of[n]) + f'<a class="back" href="#cite-{n}">返回首引 ↑</a></div></li>'
             out += "</ul></li>"
         out += "</ol>"
         uncited = [a for a in all_filings if a not in groups]
@@ -344,6 +352,20 @@ class Sources:
         return out + "</section>"
 
 
+def at_passage(url, text):
+    """``url`` opened at the cited passage: browsers scroll to the words after
+    ``#:~:text=`` and mark them; one that cannot opens the filing as before."""
+    words = str(text or "").split()
+    if not url.startswith("http") or "#" in url or len(words) < 4:
+        return url
+    from urllib.parse import quote
+
+    def part(some):
+        return quote(" ".join(some), safe="").replace("-", "%2D")
+
+    return f"{url}#:~:text=" + (part(words) if len(words) <= 12 else f"{part(words[:6])},{part(words[-6:])}")
+
+
 def valuation_label(row):
     if row["id"] == "valuation:as_of":
         return f"截止日（{row['price_date']}）"
@@ -351,41 +373,42 @@ def valuation_label(row):
 
 
 STYLE = """
-:root{--page:#fff;--raised:#fff;--soft:#f6f6f6;--ink:#1f1f1e;--muted:#5f5e5a;--rule:#e6e6e6;--edge:#cdd2d9;--link:#1b62b8;--amber:#d07d33;--quiet:#b4bac4;--s1:#257de0;--s2:#f47230;--s3:#00b894;--good:#1a7f37;--bad:#cf222e;--warn:#8a5a00;--mono:"JetBrains Mono",Menlo,Consolas,ui-monospace,monospace}
+:root{--page:#fbfbfa;--raised:#fff;--soft:#f1f3f5;--ink:#1e2a38;--muted:#5a6878;--rule:#e4e8ec;--edge:#c6cfd8;--link:#2a5f94;--amber:#a8763f;--quiet:#b3becb;--mist:#edf3f9;--sage:#eaf3ef;--sand:#f8f3e9;--sagein:#4d7f70;--s1:#2e669c;--s2:#ac7139;--s3:#7664a7;--good:#2f7552;--bad:#a8434a;--warn:#85601f;--mono:"JetBrains Mono",Menlo,Consolas,ui-monospace,monospace;--serif:"Source Han Serif SC","Noto Serif SC","Songti SC","STSong","SimSun",Georgia,"Times New Roman",serif}
 *{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--ink);font:15px/1.8 Geist,"Noto Sans SC",-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;overflow-wrap:anywhere}
 main{max-width:1120px;margin:0 auto;padding:36px 28px 96px}
-header{display:flex;align-items:flex-start;gap:16px;margin-bottom:28px}header>.px{width:36px;height:36px;margin-top:4px;color:var(--s1)}
-h1{font-size:28px;line-height:1.3;margin:0;font-weight:650;text-wrap:balance}h1 .ticker{font:600 24px var(--mono);margin-left:14px;color:var(--muted)}
-h2{display:flex;align-items:center;gap:10px;font-size:20px;line-height:1.4;margin:0 0 14px;font-weight:650}h2 .px{color:var(--s1)}
+header{display:flex;align-items:center;gap:20px;margin-bottom:0;padding:22px 0 20px;border-top:3px double var(--ink);border-bottom:1px solid var(--ink)}header>.px{width:54px;height:54px;padding:9px;background:var(--mist);color:var(--s1)}
+h1,h2,h3{font-family:var(--serif)}h1{font-size:30px;line-height:1.3;margin:0;font-weight:700;letter-spacing:.01em;text-wrap:balance}h1 .ticker{font:500 20px var(--mono);margin-left:14px;color:var(--muted)}
+.sheet{counter-reset:sec}h2{display:flex;align-items:center;gap:12px;font-size:21px;line-height:1.4;margin:0 0 16px;padding-bottom:9px;border-bottom:1px solid var(--edge);font-weight:700}h2 .px{width:28px;height:28px;padding:5px;background:var(--mist);color:var(--s1)}section:not(#summary):not(#focus)>h2{counter-increment:sec}section:not(#summary):not(#focus)>h2::after{content:counter(sec);order:-1;min-width:1.1em;font:500 15px var(--mono);color:var(--muted)}
 h3{font-size:15px;margin:26px 0 8px}
 .meta{color:var(--muted);font-size:13px;display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center;margin-top:6px}
 .tag{display:inline-block;padding:0 7px;font-size:12px;line-height:20px;font-weight:600;border:1px solid var(--edge);color:var(--muted)}
-.tag.good{color:var(--good);border-color:currentColor}.tag.bad{color:var(--bad);border-color:currentColor}.tag.warn{color:var(--warn);border-color:currentColor}.tag.view{margin-right:8px;border-color:var(--amber);color:var(--ink);font-weight:500}
-.kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));border-block:1px solid var(--edge);margin:0 0 28px}.kpi{padding:14px 12px 12px 0;min-width:0}.kpi+.kpi{padding-left:14px;border-left:1px solid var(--rule)}
+.tag.good{color:var(--good);border-color:currentColor}.tag.bad{color:var(--bad);border-color:currentColor}.tag.warn{color:var(--warn);border-color:currentColor}.tag.view{margin-right:8px;border-color:transparent;background:var(--mist);color:var(--link);font-weight:500}
+.kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));border-bottom:1px solid var(--ink);margin:0 0 28px}.kpi{padding:14px 12px 12px 0;min-width:0}.kpi+.kpi{padding-left:14px;border-left:1px solid var(--rule)}
 .kpi span{display:block;color:var(--muted);font-size:12px;line-height:1.5}.kpi b{display:block;font:600 21px/1.5 var(--mono);letter-spacing:-.02em;white-space:nowrap}.kpi small{display:block;color:var(--muted);font:400 11px/1.5 var(--mono)}
-.callout{display:flex;gap:12px;border:1px solid var(--edge);border-left:3px solid var(--amber);padding:12px 16px;margin:0 0 24px;font-size:14px;line-height:1.7}.callout .px{margin-top:3px;color:var(--amber)}.callout ul{margin:2px 0 0;padding-left:18px}
+.callout{display:flex;gap:12px;background:var(--sand);padding:12px 16px;margin:0 0 24px;font-size:14px;line-height:1.7}.callout .px{margin-top:3px;color:var(--amber)}.callout ul{margin:2px 0 0;padding-left:18px}
 nav{display:flex;gap:0 18px;overflow-x:auto;white-space:nowrap;position:sticky;top:0;z-index:5;background:var(--page);border-bottom:1px solid var(--edge);margin-bottom:36px}
 nav a{padding:11px 0;font-size:13.5px;color:var(--muted);text-decoration:none}nav a:hover{color:var(--ink)}nav hr{display:none}
 section{margin:0 0 60px;scroll-margin-top:64px}
 a{color:var(--link)}a:hover{text-decoration:underline}a:focus-visible,summary:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .claims{list-style:none;padding:0;margin:0;max-width:50em}.claims li{margin:0 0 14px}.claims .lead{font-weight:650}
-#summary .claims,#focus .claims{font-size:16.5px}
+#summary .claims,#focus .claims{font:400 16.5px/1.9 var(--serif);max-width:none}#summary,#focus{padding:18px 24px 8px;border-block:1px solid var(--edge);background:linear-gradient(var(--mist),var(--mist)) left/3px 100% no-repeat}#summary>h2,#focus>h2{border:0;padding:0;margin-bottom:10px}#summary>h2 .px,#focus>h2 .px{background:none;padding:0;width:18px;height:18px}
 #judgments .claims{counter-reset:j}#judgments .claims>li{counter-increment:j;padding-left:38px;position:relative;margin-bottom:18px}#judgments .claims>li::before{content:counter(j);position:absolute;left:0;top:4px;width:22px;height:22px;border:1px solid var(--edge);font:600 12px/20px var(--mono);text-align:center;color:var(--muted)}
 .judgment .verdict{margin-right:8px}.judgment .reason{color:var(--muted);font-size:14px;margin-top:4px}
-.reading{border-left:3px solid var(--amber);padding:2px 0 2px 20px;margin:24px 0 28px;max-width:51.5em}.reading h3{margin:0 0 8px}.reading h3 small{font-weight:400;font-size:12px;color:var(--muted);margin-left:10px}.reading .claims li:last-child{margin-bottom:0}
-.table-wrap{overflow-x:auto;border-block:1px solid var(--edge);margin:12px 0}table{border-collapse:collapse;width:100%;font-size:13px;line-height:1.5}
+.reading{background:var(--mist);padding:16px 22px 18px;margin:24px 0 28px;max-width:53em}.reading h3{display:flex;align-items:center;margin:0 0 10px}.reading h3 .px{margin-right:9px;color:var(--s1)}.against{display:flex;gap:9px;margin:8px 0 0;padding:8px 12px;background:var(--sage);font-size:14px;line-height:1.7}.against .px{width:15px;height:15px;margin-top:5px;color:var(--sagein)}.against b{color:var(--sagein)}.reading h3 small{font-weight:400;font-size:12px;color:var(--muted);margin-left:10px}.reading .claims li:last-child{margin-bottom:0}
+.table-wrap{overflow-x:auto;border-block:1.5px solid var(--ink);margin:14px 0}table{border-collapse:collapse;width:100%;font-size:13px;line-height:1.5}
 th,td{overflow-wrap:normal;padding:8px 12px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap}td{font-family:var(--mono);font-size:12.5px}th:first-child,td:first-child{text-align:left;padding-left:0}tbody th:first-child{position:sticky;left:0;background:var(--page);padding-right:16px;white-space:normal;min-width:10em}
-thead th{font-weight:500;color:var(--muted);font-size:12px;border-color:var(--edge);vertical-align:bottom;white-space:normal;min-width:5.5em}tr:last-child td,tr:last-child th{border-bottom:0}tbody th{font-weight:500}tbody tr:hover td{background:var(--soft)}
+thead th{font-weight:500;color:var(--muted);font-size:12px;border-color:var(--ink);vertical-align:bottom;white-space:normal;min-width:5.5em}tr:last-child td,tr:last-child th{border-bottom:0}tbody th{font-weight:500}tbody tr:hover td{background:var(--soft)}
 tr.primary th{font-weight:700}tr.primary td{font-weight:600}td small,th small{color:var(--muted);font-weight:400}
 .note{color:var(--muted);font-size:13px;line-height:1.7;margin:6px 0;max-width:62em}
-sup.cites{font:500 11px/1 var(--mono);margin-left:3px;vertical-align:baseline;position:relative;top:-.45em}a.cite{position:relative;display:inline-block;white-space:nowrap;padding:3px 2px;color:var(--link);text-decoration:none}a.cite:hover,a.cite:focus{background:var(--link);color:var(--page)}
+.cite{position:relative;display:inline-block;margin-left:6px;cursor:pointer;white-space:nowrap}.cite .mark{padding:1px 6px;border-radius:9px;background:var(--soft);color:var(--muted);font-size:11.5px;line-height:1.5}.cite:hover .mark,.cite:focus-within .mark{background:var(--link);color:var(--page)}.cite:focus{outline:0}.cite:focus-visible .mark{outline:2px solid var(--ink);outline-offset:2px}.cite .nums{display:none}
+.cite .card{bottom:100%;max-height:320px;overflow-y:auto;cursor:auto}.cite .card b{margin-top:8px}.cite .card b:first-child{margin-top:0}.cite .card a{display:flex;gap:8px;padding:3px 0;color:var(--link);text-decoration:none}.cite .card a:hover span{text-decoration:underline}.cite .card a span{color:inherit;min-width:0}.cite .card small{margin-left:auto;color:var(--ink);font:400 12px/1.75 var(--mono);white-space:nowrap}.cite .card i{flex:none;min-width:1.6em;color:var(--muted);font:500 12px/1.75 var(--mono);text-align:right}
 a.dot{position:relative;display:inline-block;width:5px;height:5px;border:8px solid transparent;margin:-8px -11px -8px -3px;box-sizing:content-box;background:var(--quiet);background-clip:content-box;vertical-align:middle}a.dot:hover{background-color:var(--link)}
 .card{display:none;position:absolute;z-index:10;left:50%;bottom:calc(100% + 6px);transform:translateX(-50%);width:320px;max-width:80vw;background:var(--raised);color:var(--ink);border:1px solid var(--edge);box-shadow:0 6px 20px rgba(0,0,0,.14);padding:10px 12px;font:400 13px/1.55 Geist,"Noto Sans SC",-apple-system,"PingFang SC",sans-serif;text-align:left;white-space:normal}
 .card b{display:block;margin-bottom:2px}.card span{display:block;color:var(--muted)}.card q,#sources q{display:block;margin-top:6px;color:var(--ink);quotes:"“" "”";font-size:13px}
-a.cite:hover .card,a.cite:focus .card,a.dot:hover .card,a.dot:focus .card{display:block}
+.cite:hover .card,.cite:focus-within .card,a.dot:hover .card,a.dot:focus .card{display:block}
 table.mini{margin-top:6px;font-size:12px;width:auto}table.mini td{padding:2px 6px;border-bottom:1px solid var(--rule);white-space:normal}
 #sources ol.groups{list-style:none;padding:0;margin:12px 0}.group{border-top:1px solid var(--edge);padding:14px 0}.gtitle{font-weight:600}.gtitle small{display:block;color:var(--muted);font:400 12px var(--mono)}
-.group ul{list-style:none;padding:0;margin:8px 0 0}.group li{display:flex;gap:12px;padding:6px 0;font-size:13.5px;line-height:1.65}.group li:target{background:var(--soft);box-shadow:-3px 0 var(--amber)}.group li>div{min-width:0;overflow-x:auto}
+.group ul{list-style:none;padding:0;margin:8px 0 0}.group li{display:flex;gap:12px;padding:6px 0;font-size:13.5px;line-height:1.65}.group li:target{background:var(--mist)}.group li>div{min-width:0;overflow-x:auto}
 .num{flex:none;width:26px;color:var(--muted);font:500 12px/22px var(--mono);text-align:right}.back{margin-left:8px;font-size:12px}
 details{margin-top:12px;color:var(--muted);font-size:13px}summary{padding:6px 0;cursor:pointer}ul.plain{padding-left:18px;font-size:14px}
 .periods{display:flex;margin:0 0 20px}.periods a{padding:5px 20px;border:1px solid var(--edge);text-decoration:none;color:var(--muted);font-size:14px}.periods a+a{border-left:0}
@@ -395,9 +418,9 @@ main:has(#annual:target) .periods [href="#annual"],main:has(#quarters:target) .p
 @media screen and (min-width:1060px){
 .sheet{display:grid;grid-template-columns:148px minmax(0,1fr);column-gap:52px}
 nav{display:block;white-space:normal;top:28px;align-self:start;max-height:calc(100vh - 56px);overflow-y:auto;border:0;margin:0}nav a{display:block;padding:5px 0;line-height:1.5}nav hr{display:block;border:0;border-top:1px solid var(--rule);margin:10px 0}section{scroll-margin-top:28px}}
-@media(max-width:760px){main{padding:22px 16px 56px}h1{font-size:23px}h1 .ticker{font-size:18px;margin-left:10px}.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.kpi:nth-child(3n+1){padding-left:0;border-left:0}.kpi:nth-child(n+4){border-top:1px solid var(--rule)}.kpi b{font-size:16px}#summary .claims,#focus .claims{font-size:15.5px}.card{position:fixed;left:12px;right:12px;bottom:12px;width:auto;max-width:none;transform:none;max-height:40vh;overflow:auto}.reading{padding-left:14px}section{margin-bottom:44px}}
-@media screen and (prefers-color-scheme:dark){:root{--page:#191919;--raised:#2a2b2e;--soft:#232426;--ink:#e6e6e4;--muted:#a3a7ae;--rule:#2e3033;--edge:#46494e;--link:#79b5f5;--amber:#e9954a;--quiet:#5c5f65;--s1:#338ced;--s2:#e76624;--s3:#00a888;--good:#6fcf8a;--bad:#ff8f88;--warn:#f0c069}}
-@media print{@page{size:A4;margin:16mm}main{padding:0;max-width:none}body{font-size:10pt}nav,.periods,.back,a.dot{display:none}.card{display:none!important}
+@media(max-width:760px){main{padding:22px 16px 56px}h1{font-size:23px}h1 .ticker{font-size:18px;margin-left:10px}.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.kpi:nth-child(3n+1){padding-left:0;border-left:0}.kpi:nth-child(n+4){border-top:1px solid var(--rule)}.kpi b{font-size:16px}#summary .claims,#focus .claims{font-size:15.5px}#summary,#focus{padding:14px 14px 4px}header>.px{width:42px;height:42px;padding:6px}.card{position:fixed;left:12px;right:12px;bottom:12px;width:auto;max-width:none;transform:none;max-height:40vh;overflow:auto}.cite .card{bottom:12px;max-height:50vh}.reading{padding:14px 14px 12px}section{margin-bottom:44px}}
+@media screen and (prefers-color-scheme:dark){:root{--page:#17191c;--raised:#23272c;--soft:#22262b;--ink:#dfe4e9;--muted:#9aa6b2;--rule:#292e34;--edge:#414952;--link:#8db6de;--amber:#cd9a61;--quiet:#566170;--mist:#1d2732;--sage:#1c2926;--sand:#2a2620;--sagein:#86b5a5;--s1:#5890ca;--s2:#c0834b;--s3:#8b79be;--good:#7fbf9d;--bad:#dd8d90;--warn:#d6b06f}}
+@media print{:root{--page:#fff}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}@page{size:A4;margin:16mm}main{padding:0;max-width:none}body{font-size:10pt}nav,.periods,.back,a.dot{display:none}.card,.cite .mark{display:none!important}.cite{margin-left:2px}.cite .nums{display:inline;font:500 7.5pt/1 var(--mono);vertical-align:super;white-space:normal}
 h1,h2,h3,thead{break-after:avoid}tr,.claims li,.group li,.kpis,.reading li{break-inside:avoid}section{margin-bottom:28px}
 thead{display:table-header-group}.table-wrap,.group li>div{overflow:visible}th,td,thead th{font-size:8pt;white-space:normal;padding:3px;min-width:0}tbody th:first-child{position:static}
 details::details-content{display:block;content-visibility:visible}#sources{break-before:page}.kpi b{font-size:13pt}}
@@ -421,7 +444,7 @@ def claim_text(text):
 def _counter(item, sources):
     """The evidence against a conclusion the verifier disputed, under it."""
     counter = item.get("counter")
-    return f'<div class="reason">反面证据：{esc(counter["text"])}{sources.cite(counter["sources"])}</div>' if counter else ""
+    return f'<div class="against">{charts.icon("counter")}<div><b>反面证据：</b>{esc(counter["text"])}{sources.cite(counter["sources"])}</div></div>' if counter else ""
 
 
 def _claim_list(claims, sources, mark=False):
@@ -439,7 +462,7 @@ def render_claims(claims, sources, *, inline=False):
     facts, views = [c for c in claims if not c.get("view")], [c for c in claims if c.get("view")]
     out = _claim_list(facts, sources) if facts else ""
     if views:
-        out += f'<div class="reading"><h3>分析<small>研究员依据所引事实的推断，不是公司的说法</small></h3>{_claim_list(views, sources)}</div>'
+        out += f'<div class="reading"><h3>{charts.icon("reading")}分析<small>研究员依据所引事实的推断，不是公司的说法</small></h3>{_claim_list(views, sources)}</div>'
     return out
 
 
@@ -479,14 +502,15 @@ def render_annual(rows, observations, sources, *, financial=False, anomalies=(),
     refs = {}
     for o in observations:
         refs.setdefault((o["end"], o["metric"]), []).append(o["source_id"])
-    out = '<p class="note">金额单位：' + unit() + '；比率为百分比。数字旁的小圆点可查看来源申报。毛利润在公司没有直接披露时为收入减营业成本；现金在公司没有披露“现金及短期投资”合计时只含现金及等价物。</p><div class="table-wrap"><table><thead><tr><th>指标</th>' + "".join(f"<th>{esc(r['period'])}</th>" for r in rows) + "</tr></thead><tbody>"
+    out = '<p class="note">金额单位：' + unit() + '；比率为百分比。数字旁的小圆点可查看来源申报。毛利润在公司没有直接披露时为收入减营业成本。</p><div class="table-wrap"><table><thead><tr><th>指标</th>' + "".join(f"<th>{esc(r['period'])}</th>" for r in rows) + "</tr></thead><tbody>"
     for key in ANNUAL_FIELDS:
         if key in INDUSTRY_ROWS and key not in shown_industry:
             continue
         not_applicable = key in not_for_kind
         if not not_applicable and all(r.get(key) is None for r in rows) and key not in BASE_ROWS:
             continue  # an extra measure the company never reports
-        out += f"<tr><th>{METRIC_NAMES[key]}</th>"
+        name = cash_label(ref for r in rows for ref in refs.get((r["period"], key), [])) if key == "cash" else METRIC_NAMES[key]
+        out += f"<tr><th>{name}</th>"
         for r in rows:
             if not_applicable:
                 out += "<td>不适用</td>"
@@ -792,7 +816,7 @@ def valuation_figures(valuation):
 def price_figure(valuation):
     history = (valuation or {}).get("history") or []
     marks = [(r["price_date"], f"市盈率 {multiple(r.get('pe'))}，市销率 {multiple(r.get('ps'))}") for r in (valuation or {}).get("rows", [])]
-    return charts.price_line(history, marks, note="美元，月末收盘，按最新股本还原拆股；橙色方块是估值取价日")
+    return charts.price_line(history, marks, note="美元，月末收盘，按最新股本还原拆股；赭色方块是估值取价日")
 
 
 def load_peer_filings(root, peers):

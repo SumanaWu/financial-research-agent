@@ -23,7 +23,7 @@ def page(analysis, **extra):
 
 def body_text(html):
     before_sources = html.split('<section id="sources">')[0]
-    no_cards = re.sub(r'<span class="card">.*?</span></span>|<span class="card">.*?</q></span>', " ", before_sources)
+    no_cards = re.sub(r'<span class="card">.*?</span>', " ", before_sources, flags=re.S)
     return re.sub(r"<[^>]+>", " ", re.sub(r"<style>.*?</style>", "", no_cards, flags=re.S))
 
 
@@ -34,18 +34,28 @@ def test_citations_are_numbered_once_and_named_in_words() -> None:
             {"text": "同一出处再次引用。", "sources": [f"{ACC}#risk-p3"]},
         ]
     })
-    marks = re.findall(r'<a class="cite" href="#src-(\d+)">', html)
-    assert marks == ["1", "2", "1"]
+    assert re.findall(r'<span class="mark">([^<]+)</span><span class="nums">([^<]+)<', html) == [("出处 2", "1–2"), ("出处", "1")]
     assert 'id="src-1"' in html and 'id="src-2"' in html and 'id="src-3"' not in html
     assert "Apple Inc. 2024 财年年报（10-K，2024-11-01 提交）" in html
     assert "风险因素 · 第 3 段" in html and "Supply chain disruptions" in html
 
 
-def test_a_run_of_sources_is_one_mark_and_every_source_stays_listed() -> None:
+def test_a_link_opens_the_filing_at_the_cited_words() -> None:
+    from src.company_research.report import at_passage
+
+    url = "https://www.sec.gov/x.htm"
+    assert at_passage(url, "Supply-chain disruptions, if any, hurt") == url + "#:~:text=Supply%2Dchain%20disruptions%2C%20if%20any%2C%20hurt"
+    assert at_passage(url, " ".join(f"w{i}" for i in range(20))) == url + "#:~:text=w0%20w1%20w2%20w3%20w4%20w5,w14%20w15%20w16%20w17%20w18%20w19"
+    assert at_passage(url, "short") == url and at_passage("", "a b c d e") == "" and at_passage("#valuation", "a b c d e") == "#valuation"
+    html = page({"risks": [{"text": "供应链风险。", "sources": [f"{ACC}#risk-p3"]}]})
+    assert html.count('href="https://www.sec.gov/x.htm#:~:text=Supply%20chain') == 2  # the card and the list
+
+
+def test_many_sources_are_one_mark_and_every_source_stays_listed() -> None:
     more = {f"{ACC}#risk-p{n}": {"text": f"Paragraph {n}.", "url": ""} for n in range(1, 6)}
     PARAGRAPHS.update(more)
     html = page({"risks": [{"text": "多处出处。", "sources": list(more)}]})
-    assert re.findall(r'<a class="cite" href="#src-(\d+)">([^<]+)<', html) == [("1", "1–5")]
+    assert html.count('class="cite"') == 1 and '<span class="mark">出处 5</span><span class="nums">1–5</span>' in html
     assert all(f'id="src-{n}"' in html and f'id="cite-{n}"' in html for n in range(1, 6))
 
 

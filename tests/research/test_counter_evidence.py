@@ -25,5 +25,6 @@ def test_the_evidence_against_travels_with_the_claim() -> None:
 
 def test_the_report_prints_both_sides() -> None:
     claim = _claim(counter={"text": "债务<上升", "sources": ["b"]})
-    assert "增长稳健[a]<div class=\"reason\">反面证据：债务&lt;上升[b]</div>" in _claim_list([claim], _Sources())
+    html = _claim_list([claim], _Sources())
+    assert "增长稳健[a]<div class=\"against\">" in html and "<b>反面证据：</b>债务&lt;上升[b]" in html
     assert _counter(_claim(), _Sources()) == ""
