@@ -884,8 +884,8 @@ def industry_from(sic, present=()):
     """The kind from the SIC code, corrected by what the company discloses: a
     holding company or a company under an unusual SIC that reports deposits
     and net interest income is measured as a bank, one that reports earned
-    premiums and claims as an insurer. ``present`` is the set of metric names
-    found in its filings."""
+    premiums and claims as an insurer, and a mortgage trust as a lender.
+    ``present`` is the set of metric names found in its filings."""
     kind = industry_kind(sic)
     present = set(present or ())
     if kind == "general":
@@ -893,6 +893,10 @@ def industry_from(sic, present=()):
             return "bank"
         if {"premiums", "claims"} <= present:
             return "insurance"
+        # A trust that holds loans and securities and not buildings lives off the
+        # spread between their interest and its own; it reports no revenue.
+        if str(sic) == "6798" and "net_interest_income" in present and "revenue" not in present:
+            return "lender"
     return kind
 
 
