@@ -52,7 +52,7 @@
 | `goal` | 要做什么。`{params.<名>}` 换成参数值。子 Agent 看不到对话，目标要写完整 |
 | `needs` | 依赖哪些步骤。没有依赖关系的步骤会同时执行；一步只看得到它依赖的结果 |
 | `deliverable` | `findings`（默认，带来源的事实，登记到协作板）、`claims`（引用编号的句子）、`text`，或一份 JSON Schema |
-| `gate` | `verified` 表示交给质量关口：程序核对数字和引用，独立核验员逐句复核，只改有问题的句子，仍不通过的删去 |
+| `gate` | `verified` 表示交给质量关口：程序核对数字和引用，独立核验员逐句复核（脚本里给单元写 `readers: 2`，第一稿就由两位核验员同时读），只改有问题的句子，仍不通过的删去 |
 | `acceptance` | 验收条件，会同时交给执行者 |
 | `optional` | 失败时不影响整体 |
 | `closed` | 不给工具，只凭提示作答；适合写作和核验 |
@@ -67,7 +67,7 @@
 
 - **缺口当场补**：交付 `findings` 的步骤用 `needs: [{"what", "by", "blocks"}]` 报缺口。只有写明 `"blocks": true`（没有它这一步达不到目标、而且应当查得到）的，程序才立即派一位去补，任务为小档；每步最多 2 个，每次运行最多 6 个，只补一轮。公司没有披露的不算缺口，写成一条发现。不想要就在流程里写 `"fill": false`。
 - **来源冲突**：至少一方还没有查到原始来源时，程序加一步去查原始申报；双方都已是原始来源（如原报数和重述数）就只列出来，不再派人。
-- **有界讨论** `discuss.run({question, evidence, ids, sides, judge, choices})`（脚本里用）：双方闭卷各写最强理由，回应一轮，承认或拿证据反驳，由没参与的一方裁定。不投票。`discuss.decide({question, evidence, ids, by, choices})` 是对照用的单人判断：看同样的材料，不看讨论。例子见 [`workflows/investment-review/`](../workflows/investment-review/)。
+- **有界讨论** `discuss.run({question, evidence, ids, sides, judge, choices})`（脚本里用）：双方闭卷各写最强理由，回应一轮，承认或拿证据反驳，由没参与的一方裁定。不投票。传 `check: (claims) => act('check_claims', { claims })`，程序就核对论点、回应和裁定里的数字，对不上的写在 `doubt`（裁定是 `doubts`）里，下一位读者看得到。`discuss.decide({question, evidence, ids, by, choices})` 是对照用的单人判断：看同样的材料，不看讨论。例子见 [`workflows/investment-review/`](../workflows/investment-review/)。
 
 ### 程序动作和限制
 
