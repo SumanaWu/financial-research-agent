@@ -383,20 +383,6 @@ def test_the_figures_of_the_evidence_against_are_checked_too(tmp_path) -> None:
     assert [i["field"] for i in check_claims(refs, "trends", [wrong])] == ["counter"]
 
 
-@pytest.mark.parametrize(("text", "right"), [
-    ("单季净利率 43.6%", "单季净利率 43.7%"),  # 43.66% cut off instead of rounded
-    ("单季净利率 43.7%", "单季净利率 43.7%"),
-    ("单季净利率超过 43.6%", "单季净利率超过 43.6%"),
-    ("单季净利率 42.6%", "单季净利率 42.6%"),  # wrong by more: for the writer to put right
-])
-def test_a_percentage_cut_off_at_its_last_digit_is_rounded_by_the_program(tmp_path, text, right) -> None:
-    refs = _folder(tmp_path, [("net_income", "2026-09-30", 163_376_000), ("revenue", "2026-09-30", 374_183_000)])
-    claims = [{"text": text, "sources": ["a:net_income:2026-09-30", "a:revenue:2026-09-30"]}]
-    _, fixes, after = check_and_repair(refs, "trends", claims)
-    assert after[0]["text"] == right
-    assert [f.get("text") for f in fixes] == ([right] if right != text else [])
-
-
 @pytest.mark.parametrize(("text", "wrong"), [
     ("前九个月存货占用现金 1.91 亿美元（上年同期 0.73 亿）", False),
     ("前九个月存货占用现金 1.91 亿美元，上年同期为 0.73 亿", False),
@@ -432,12 +418,6 @@ def test_the_reader_is_told_which_item_a_part_lacks() -> None:
     assert _pending_name("trends", {"coverage": {"trends": rows}}) == "财务趋势（没写到：资产负债结构）"
     assert _pending_name("trends", {"coverage": {"trends": rows[1:]}}) == "财务趋势"
     assert _pending_name("judgments", {}) == "核心判断"
-
-
-def test_a_rate_worked_out_of_rounded_amounts_is_put_right(tmp_path) -> None:
-    refs = _folder(tmp_path, [("net_income", "2026-09-30", 384_281_000), ("net_income", "2025-09-30", 335_775_000)])
-    claim = {"text": "前三季净利合计 3.84 亿，同比增 14.3%", "sources": ["a:net_income:2026-09-30", "a:net_income:2025-09-30"], "calc": ["3.84 / 3.36 - 1 = 14.3%"]}
-    assert check_and_repair(refs, "trends", [claim])[2][0]["text"] == "前三季净利合计 3.84 亿，同比增 14.4%"
 
 
 def test_a_move_between_two_equal_figures_is_sent_back() -> None:

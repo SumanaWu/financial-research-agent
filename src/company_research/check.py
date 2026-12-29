@@ -393,7 +393,7 @@ _OUTFLOW_ROW = re.compile(
 # Any other item is told by its size only where the table prints it as a minus in every period: a cost, money
 # paid for a business, a segment's unallocated items. A result, a balance, a change or a total may come out either way.
 _EITHER_WAY = re.compile(r"income|loss|earnings|profit|ebitda|margin|equity|surplus|deficit|\bcash (?:provided|flow)|\bnet cash\b|change|increase|decrease"
-                         r"|effect|results?\b|\breturn|adjust|payable|liabilit|receivable|inventor|assets?\b|\bloans?\b|deposits?\b|borrowing|\bdebt\b|\btotal\b|\bnet$", re.I)
+                         r"|effect|translation|currenc|hedg|unreali[sz]ed|fair value|results?\b|\breturn|adjust|payable|liabilit|receivable|inventor|assets?\b|\bloans?\b|deposits?\b|borrowing|\bdebt\b|\btotal\b|\bnet$", re.I)
 _COST_ROW = re.compile(r"\b(?:costs?|expenses?|charges?|eliminations?|provisions?|tax(?:es)?|reductions? of)\b", re.I)
 _RESULT_ROW = re.compile(r"\bproceeds\b|\bdeferred\b|\bgains?\b|\bbefore\b|\bincome\b(?! tax)|\bprofit\b|\bearnings\b|\bnet (?:change|decrease|increase)\b", re.I)
 
@@ -1835,30 +1835,6 @@ def repair_citations(refs: References, claims) -> list[dict]:
     return fixes
 
 
-def last_digit(refs: References, text: str, sources: list[str], calcs=None) -> str:
-    """The text with a percentage whose last digit is off put right: 43.66%
-    written as 43.6%, or 14.45% worked out of rounded amounts as 14.3%. Only
-    where the filings' own figures cited give the exact value, and nothing
-    cited prints the figure as it was written."""
-    facts = [s for s in sources if "#" not in s]
-    slipped = [n for n in text_numbers(text) if n["kind"] == "ratio" and n["precision"] < 0.0006 and not (_ABOVE.search(n["context"]) or _BELOW.search(n["context"]))]
-    if not facts or not slipped:
-        return text
-    exact = [abs(v) for v in worked_values(refs, facts, text) + year_on_year_sums(refs, facts) + [e["value"] for e in refs.aliases.values() if set(facts).issuperset(e["sources"])]]
-    known = exact + [abs(v) for v in refs.cited_values(sources) + worked_values(refs, sources, text) + year_on_year_sums(refs, sources)]
-    for number in sorted(slipped, key=lambda n: n["at"][0], reverse=True):
-        size = {**number, "value": abs(number["value"])}
-        if matches(size, known):
-            continue
-        start, end = number["at"]
-        written = re.search(r"\d+\.(\d+)", text[start:end])
-        shown = any(written and written[0] in str(calc) for calc in calcs or [])
-        near = {f"{v / number['scale']:.{len(written[1])}f}" for v in exact if abs(v - size["value"]) <= (4 if shown else 2.2) * number["precision"]} if written else set()
-        if len(near) == 1:
-            text = text[:start] + text[start:end].replace(written[0], near.pop()) + text[end:]
-    return text
-
-
 def check_and_repair(refs: References, section, claims) -> tuple[list[dict], list[dict], list]:
     """(issues, fixes, claims): the check of the claims after the program's own
     repairs: short IDs and placeholders first, then citations of the wrong period."""
@@ -1871,12 +1847,6 @@ def check_and_repair(refs: References, section, claims) -> tuple[list[dict], lis
     fixes = {f["claim"]: dict(f) for f in expansions}
     for fix in repairs:
         fixes[fix["claim"]] = {**fixes.get(fix["claim"], {}), **fix}
-    for index, claim in enumerate(claims):
-        field = next((f for f in ("text", "statement") if isinstance(claim, dict) and isinstance(claim.get(f), str)), None)
-        sources = [s for s in claim.get("sources") or [] if isinstance(s, str)] if field else []
-        if field and (right := last_digit(refs, claim[field], sources, claim.get("calc"))) != claim[field]:
-            claims = [*claims[:index], {**claim, field: right}, *claims[index + 1:]]
-            fixes[index] = {"claim": index, "sources": sources, **fixes.get(index, {}), field: right}
     issues = check_claims(refs, section, claims)
     for index, claim in enumerate(claims):
         for _field, text in _fields(claim) if isinstance(claim, dict) else ():
