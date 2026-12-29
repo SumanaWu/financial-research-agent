@@ -46,7 +46,7 @@ from .core import (
 from .briefs import build_briefs, needs_path, supplement
 from .check import run_check
 from .memo import MEMO_WORK
-from .evidence import build_evidence, evidence_ids, paragraph_lookup
+from .evidence import build_evidence, evidence_ids, evidence_sources, exhibit_needed, paragraph_lookup
 
 # A filing document larger than this is not read (its XBRL figures still are):
 # a bank's 10-K can pass 20 MB; one oversized document must not stop a research.
@@ -288,8 +288,19 @@ def collect(spec, root, identity, *, documents=True):
             return
         (raw / (source["id"] + ".html")).write_bytes(content)
         source["sha256"] = hashlib.sha256(content).hexdigest()
+        # Some annual reports say "see exhibit 15.1" where their text should be.
+        named = exhibit_needed(content, source.get("form") or "") if source["id"] in read else None
+        exhibit = named and next((name for kind, name in exhibits_of(source["url"].rsplit("/", 1)[0] + "/", source["id"], identity)
+                                  if re.match(rf"EX-{named.split('.')[0]}(?!\d)", kind.upper())), None)
+        if exhibit:
+            source["exhibit_url"] = source["url"].rsplit("/", 1)[0] + "/" + exhibit
+            attached = fetch(source["exhibit_url"], identity, limit=MAX_FILING_BYTES)
+            if len(attached) <= MAX_FILING_BYTES:
+                (raw / (source["id"] + ".exhibit.html")).write_bytes(attached)
+                source["exhibit_sha256"] = hashlib.sha256(attached).hexdigest()
 
     if documents:
+        read = {s["id"] for s in evidence_sources(sources)}
         sources.extend(press_releases(spec, filings, identity, periods))
         with ThreadPoolExecutor(max_workers=4) as pool:
             list(pool.map(download, sources))
@@ -372,6 +383,16 @@ FIELD_INPUTS = {
 MAX_PRESS_RELEASES = 4
 
 
+def exhibits_of(folder, accession, identity):
+    """(type, file name) of each web page in a filing; none when its list cannot be read."""
+    try:
+        headers = fetch(f"{folder}{accession}-index-headers.html", identity, limit=2_000_000).decode("utf-8", "replace")
+    except (OSError, ValueError):
+        return []
+    listed = re.findall(r"&lt;TYPE&gt;([^\s&<]+)[\s\S]*?&lt;FILENAME&gt;([^\s&<]+)", headers)
+    return [(kind, name) for kind, name in listed if name.lower().endswith((".htm", ".html"))]
+
+
 def press_releases(spec, filings, identity, periods):
     """Earnings releases (8-K Item 2.02, Exhibit 99.1) accepted in the research
     range before the cutoff, newest first. A release that cannot be found is
@@ -390,12 +411,7 @@ def press_releases(spec, filings, identity, periods):
             continue
         folder = f"https://www.sec.gov/Archives/edgar/data/{int(spec.cik)}/{filing['accessionNumber'].replace('-', '')}/"
         accession = filing["accessionNumber"]
-        try:
-            headers = fetch(f"{folder}{accession}-index-headers.html", identity, limit=2_000_000).decode("utf-8", "replace")
-        except (OSError, ValueError):
-            continue
-        exhibits = re.findall(r"&lt;TYPE&gt;([^\s&<]+)[\s\S]*?&lt;FILENAME&gt;([^\s&<]+)", headers)
-        exhibit = next((name for kind, name in exhibits if kind.upper() in ("EX-99.1", "EX-99") and name.lower().endswith((".htm", ".html"))), None)
+        exhibit = next((name for kind, name in exhibits_of(folder, accession, identity) if kind.upper() in ("EX-99.1", "EX-99")), None)
         if not exhibit:
             continue
         found.append({"id": filing["accessionNumber"], "url": folder + exhibit, **filing, "primaryDocument": exhibit})

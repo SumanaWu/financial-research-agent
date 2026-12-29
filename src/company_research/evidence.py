@@ -9,6 +9,7 @@ import html
 import json
 import re
 from html.parser import HTMLParser
+from collections import Counter
 from pathlib import Path
 
 from .adjustments import build as build_adjustments
@@ -23,8 +24,9 @@ SECTIONS_10K = {"1": "business", "1A": "risk", "7": "mdna", "8": "notes"}
 SECTIONS_10Q = {"2": "mdna", "1A": "risk", "1": "notes"}
 # A 20-F: Item 3 (key information, holding the risk factors), Item 4 (the
 # company), Item 5 (operating and financial review) and the statements, which
-# sit under Item 18 or, as F-pages, after Item 19: the longer of the two.
-SECTIONS_20F = {"3": "risk", "4": "business", "5": "mdna", "18": "notes", "19": "notes"}
+# sit under Item 18 or, as F-pages, after Item 19 (some head them "Item 8.
+# Financial Statements" again there): the longest of them.
+SECTIONS_20F = {"3": "risk", "4": "business", "5": "mdna", "8": "notes", "18": "notes", "19": "notes"}
 MIN_PARAGRAPH = 40
 MAX_PARAGRAPH = 2000
 MAX_PARAGRAPHS = 400
@@ -37,7 +39,7 @@ _BLOCK_TAGS = {
 }
 _SKIP_TAGS = {"script", "style", "head", "ix:header"}
 # "Items 1. and 2. Business and Properties" is read as its first item.
-_ITEM_RE = re.compile(r"^\s*(?:item[\s\u00a0]*|items[\s\u00a0]+)(\d{1,2}[a-c]?)\s*(?:[\.\:\-–—]|\s|$)", re.IGNORECASE)
+_ITEM_RE = re.compile(r"^\s*(?:item[\s\u00a0]*|items[\s\u00a0]+)(\d{1,2}[a-c]?)(?!\s+(?:of|in|on|to|for|above|below|under|is|was)\b)\s*(?:[\.\:\-–—]|\s|$)", re.IGNORECASE)
 
 
 _VOID_TAGS = {"br", "hr", "img", "meta", "link", "input", "col", "area", "base", "wbr"}
@@ -54,14 +56,17 @@ _NUMERIC_CELL = re.compile(r"^[\(\-−—$€]*\s*[\d,]+(\.\d+)?\s*[%\)]*$")
 
 
 # A page laid out as print gives every line its own block and its place on the page.
-_LINE_TOP = re.compile(r"(?:^|;)top:([\d.]+)pt")
-_LINE_HEIGHT = re.compile(r"(?:^|;)line-height:([\d.]+)pt")
+_LINE_TOP = re.compile(r"(?:^|;)top:([\d.]+)(pt|px)")
+_LINE_HEIGHT = re.compile(r"(?:^|;)line-height:([\d.]+)(pt|px)")
+_FONT_SIZE = re.compile(r"(?:^|;)font-size:([\d.]+)(pt|px)")
+_PAGE_BREAK = re.compile(r"(?:^|;)(?:page-)?break-(before|after):(?:always|page)")
 _NEW_PARAGRAPH = re.compile(r"[•●▪◦‣■–—]|\(?\d{1,2}[.)]\s")
 
 
 def _line_place(style: str) -> tuple[float, float] | None:
-    top, height = _LINE_TOP.search(style), _LINE_HEIGHT.search(style)
-    return (float(top[1]), float(height[1])) if top and height else None
+    top = _LINE_TOP.search(style)
+    height = _LINE_HEIGHT.search(style) or _FONT_SIZE.search(style)
+    return (float(top[1]), float(height[1])) if top and height and top[2] == height[2] else None
 
 
 class _TextBlocks(HTMLParser):
@@ -71,16 +76,18 @@ class _TextBlocks(HTMLParser):
     paragraph ID) stays exactly what it was before tables were kept.
     """
 
-    def __init__(self):
+    def __init__(self, page_text=False):
         super().__init__(convert_charrefs=True)
+        self._page_text = page_text
         self.blocks = []
         self.tables = []
         self._buffer = []
-        self._stack = []  # (tag, starts_skip)
+        self._stack = []  # (tag, starts_skip, ends_page)
         self._skip = 0
         self._tables = []  # open tables: {"at", "rows", "spans", "cell"}
         self._line = None  # place of the line being read: (top, line height)
         self._above = None  # place of the line that ended the last block
+        self.breaks = []  # the block each new page starts at
 
     def _table_start(self, tag, attrs=()):
         if tag == "table":
@@ -116,6 +123,10 @@ class _TextBlocks(HTMLParser):
                 self.tables.append({"at": table["at"], "rows": rows, "spans": spans})
 
     def _flush(self):
+        if self._page_text and len(raw := "".join(self._buffer)) > MAX_PARAGRAPH and raw.count("\n") > 10:
+            self.blocks.extend(_from_lines(raw))
+            self._buffer = []
+            return
         text = re.sub(r"\s+", " ", "".join(self._buffer)).strip()
         if text:
             if self._continues(text):
@@ -131,24 +142,31 @@ class _TextBlocks(HTMLParser):
         if not (self._line and self._above and self.blocks) or self._tables:
             return False
         (top, height), (above, _) = self._line, self._above
+        if top == above:  # words of another typeface in the same line; a table's figures stand apart
+            return not _NUMERIC_CELL.match(text) and not _NUMERIC_CELL.match(self.blocks[-1])
         if not 0 < top - above <= 1.35 * height or _NEW_PARAGRAPH.match(text):
             return False
         return not _ITEM_RE.match(text) and not _ITEM_RE.match(self.blocks[-1])
 
     def handle_starttag(self, tag, attrs):
         tag = tag.lower()
-        if tag in _BLOCK_TAGS:
+        style = (dict(attrs).get("style") or "").replace(" ", "").lower()
+        # The space between two words of a placed line may be a box of its own.
+        inline = tag == "div" and self._line is not None and "display:inline" in style
+        if tag in _BLOCK_TAGS and not inline:
             self._flush()
         if not self._skip:
             self._table_start(tag, attrs)
+        turn = _PAGE_BREAK.search(style)
+        if turn and (turn[1] == "before" or tag in _VOID_TAGS):
+            self._turn_page()
         if tag in _VOID_TAGS:
             return
-        style = (dict(attrs).get("style") or "").replace(" ", "").lower()
-        if tag in _BLOCK_TAGS:
+        if tag in _BLOCK_TAGS and not inline:
             self._line = _line_place(style)
         # iXBRL hidden header blocks hold machine data, not prose.
         skip = tag in _SKIP_TAGS or "display:none" in style
-        self._stack.append((tag, skip))
+        self._stack.append(("inline" if inline else tag, skip, bool(turn and turn[1] == "after")))
         if skip:
             self._skip += 1
 
@@ -158,18 +176,29 @@ class _TextBlocks(HTMLParser):
 
     def handle_endtag(self, tag):
         tag = tag.lower()
+        if tag == "div" and self._stack and self._stack[-1][0] == "inline":
+            self._stack.pop()
+            return
         if tag in _BLOCK_TAGS:
             self._flush()
         if not self._skip:
             self._table_end(tag)
-        if not any(open_tag == tag for open_tag, _ in self._stack):
+        if not any(open_tag == tag for open_tag, _, _ in self._stack):
             return
         while self._stack:
-            open_tag, skip = self._stack.pop()
+            open_tag, skip, turns = self._stack.pop()
             if skip:
                 self._skip -= 1
+            if turns:
+                self._turn_page()
             if open_tag == tag:
                 break
+
+    def _turn_page(self):
+        self._flush()
+        if self.breaks[-1:] != [len(self.blocks)]:
+            self.breaks.append(len(self.blocks))
+        self._above = None  # a line's place counts from the top of its page
 
     def handle_data(self, data):
         if not self._skip:
@@ -180,6 +209,30 @@ class _TextBlocks(HTMLParser):
     def close(self):
         super().close()
         self._flush()
+
+
+def _figures(line: str) -> bool:
+    return sum(c.isdigit() for c in line) > len(line) * 0.25
+
+
+def _from_lines(page: str) -> list[str]:
+    """The paragraphs of a page filed as a picture with its text beneath, one
+    printed line to a line: a line goes on with the one above it unless that
+    one was short, or either is a row of figures."""
+    lines = [line for raw in page.splitlines() if (line := re.sub(r"\s+", " ", raw).strip())]
+    if not lines:
+        return []
+    width = sorted(map(len, lines))[int(0.8 * (len(lines) - 1))]
+    blocks, above = [], ""
+    for line in lines:
+        # A full line that ends a sentence may stand over a title.
+        ended = above.endswith((".", "!", "?", ":")) and (len(above) < 0.9 * width or len(line) < 0.6 * width and line[:1].isupper())
+        if above and len(above) >= 0.6 * width and not ended and not _figures(above) and not _figures(line) and not _NEW_PARAGRAPH.match(line):
+            blocks[-1] += " " + line
+        else:
+            blocks.append(line)
+        above = line
+    return blocks
 
 
 def _clean_rows(rows):
@@ -225,13 +278,19 @@ def _is_data_table(rows) -> bool:
 
 def parse_document(document: bytes) -> tuple[list[str], list[dict]]:
     """Text blocks and data tables (each with the block index it starts at)."""
+    return parse_pages(document)[:2]
+
+
+def parse_pages(document: bytes, page_text: bool = False) -> tuple[list[str], list[dict], list[int]]:
+    """``parse_document`` with the block each printed page starts at.
+    ``page_text``: an exhibit may be pictures of pages with their text beneath."""
     raw = document.decode("utf-8", errors="replace")
     if "<" not in raw[:5000]:
-        return text_blocks(document), []
-    parser = _TextBlocks()
+        return text_blocks(document), [], []
+    parser = _TextBlocks(page_text)
     parser.feed(raw)
     parser.close()
-    return parser.blocks, parser.tables
+    return parser.blocks, parser.tables, parser.breaks
 
 
 def table_text(rows) -> str:
@@ -261,32 +320,57 @@ def _headings(blocks):
         if len(block) > 200:
             continue
         match = _ITEM_RE.match(block)
-        if match:
+        # "Item 17 ☐ Item 18 ☒" is a box to tick on the cover.
+        if match and not _TICK_BOX.search(" ".join(blocks[index:index + 2])[:210]):
             found.append((index, match.group(1).upper()))
     return found
+
+
+_TICK_BOX = re.compile(r"[☐☑☒□■¨þ]")
+
+
+def _contents_row(blocks: list[str], at: int) -> bool:
+    """Whether a title stands in a list of contents: short lines and page numbers follow it."""
+    after = blocks[at + 1:at + 7]
+    return all(len(b) < 160 for b in after) and sum(bool(re.fullmatch(r"[\d,\s–-]{1,12}", b)) for b in after) >= 2
 
 
 # Section titles of reports without 10-K items (a 40-F's annual information
 # form, MD&A and statements), English, as US and Canadian filers write them.
 _TITLES = (
-    ("business", re.compile(r"^(description of (the )?business|general development of (the )?business|our business|business overview)\b", re.I)),
+    ("business", re.compile(r"^(description of (the )?business|general development of (the )?business)\b|^(our business( structure)?|business overview)\W*$", re.I)),
     ("risk", re.compile(r"^(risk factors|business risks|risks and uncertainties)\b", re.I)),
-    ("mdna", re.compile(r"^management.s discussion and analysis\b", re.I)),
+    ("mdna", re.compile(r"^(management.s discussion and analysis\b|(operating and )?financial review( and prospects)?$)", re.I)),
     ("notes", re.compile(r"^notes to (the )?(audited )?consolidated financial statements\b", re.I)),
 )
 TITLED_SECTIONS = {name: name for name, _ in _TITLES}
 
 
+_CROSS_REFERENCE = re.compile(r"\bcross[\s-]?reference\b", re.I)
+
+
 def _titled_headings(blocks):
+    # A table that tells which pages answer which item names every section.
+    table = max((i for i, b in enumerate(blocks[:1500]) if len(b) <= 120 and _CROSS_REFERENCE.search(b)), default=-1)
+    # It ends where text begins: a row may be long, two close together are paragraphs.
+    long = [i for i in range(max(table, 0), len(blocks)) if len(blocks[i]) > 400]
+    first = next((i for i, after in zip(long, long[1:]) if after - i <= 6), len(blocks)) if table >= 0 else 0
     found = []
     for index, block in enumerate(blocks):
-        if len(block) > 120:
+        if index < first or len(block) > 120:
             continue
         for name, pattern in _TITLES:
-            if pattern.match(block.strip()):
+            if pattern.match(block.strip()) and not _contents_row(blocks, index):
                 found.append((index, name))
                 break
-    return found
+    # "Our business" over and over is the heading of each segment, not of the section.
+    segments = [i for i, _ in found if re.match(r"our business", blocks[i], re.I)]
+    if len(segments) > 2:
+        found = [f for f in found if f[0] not in segments]
+    # The title repeated at the top of every page does not start the section again.
+    repeated = Counter(blocks[i].lower() for i, _ in found)
+    return [f for before, f in zip([(None, None), *found], found)
+            if f[1] != before[1] or repeated[blocks[f[0]].lower()] < 3 or blocks[f[0]].lower() != blocks[before[0]].lower()]
 
 
 # An item may only say "see the pages that follow Item 15": its text stands
@@ -309,8 +393,8 @@ def _placed_after(name: str, blocks: list[str], items: list[int], tables: list[d
     # A list of the statements names them too, with no figures under them.
     statements = [i for i, b in short if _STATEMENT_TITLE.match(b) and any(at in figures for at in range(i + 1, i + 13))]
     if name == "mdna":
-        parts = {_plain(b) for b in stub if 10 < len(b) <= 160}
-        starts = [[i for i, b in short if _MDNA_TITLE.match(b)], [i for i, b in short if _plain(b) in parts]]
+        parts = {_plain(b) for b in stub if 10 < len(b) <= 160} - {""}
+        starts = [[i for i, b in short if _MDNA_TITLE.match(b) and not _contents_row(blocks, i)], [i for i, b in short if _plain(b) in parts]]
         stops = sorted({*items, *(i for i, b in short if _AUDITOR_TITLE.match(b)), *(i for i in statements if re.search("balance sheet", blocks[i], re.I))})
     else:
         starts, stops = [statements, [i for i, b in short if _NOTES_TITLE.match(b)]], items
@@ -328,6 +412,137 @@ def _placed_after(name: str, blocks: list[str], items: list[int], tables: list[d
 
 def _plain(title: str) -> str:
     return re.sub(r"\(.*?\)|\W", "", title).lower()
+
+
+# An item may also only say where its text stands: "“Financial Review” on pages
+# 50 to 64 of the Annual Report included as exhibit 15.1", "Risk factors (50-61)".
+_PAGE = r"((?:F-)?\d{1,3})(?:\s*(?:-|–|—|to|through)\s*((?:F-)?\d{1,3}))?"
+# A bare number in brackets names a page after words only: "(45)" in a table is a loss.
+_PAGE_REF = re.compile(rf"(?<=[a-z’”)\"] )\(\s*{_PAGE}\s*\)|\bpages?\s+{_PAGE}", re.I)
+_REFERRED = re.compile(r"\bincorporated\b[^.]{0,80}\bby reference\b", re.I)
+_SENTENCE = re.compile(r"(?<=[.;])\s+(?=[A-Z0-9“\"])")
+# "exhibit 15.1 to the Form 20-F dated ..." is another year's filing.
+_EXHIBIT = re.compile(r"\bexhibits?\s+\(?(13|15|99)(\.\d{1,2})?\b(?!\s+to (?:the|our|its)\b)", re.I)
+_EARLIER = re.compile(r"\bexhibits?\s+[\d.]+\s+to (?:the|our|its)\b", re.I)
+_FOOTER_NUMBER = re.compile(r"^(F-)?(\d{1,3})\b(?!\s*[%.,/]|\s+\w+ \d{4})|(?:^|\s|\|)(F-)?(\d{1,3})$")
+
+
+def _sentences(body: list[str]) -> list[str]:
+    return _SENTENCE.split(" ".join(body))
+
+
+def _own_size(body: list[str]) -> int:
+    """How much a stretch says itself, its pointers to other pages left out."""
+    text = " ".join(body)
+    if not (_REFERRED.search(text) or re.search(r"annual report", text, re.I)):
+        return len(text)
+    return sum(len(s) for s in _SENTENCE.split(text) if not (_PAGE_REF.search(s) or _REFERRED.search(s)))
+
+
+def numbered_pages(blocks: list[str], breaks: list[int]) -> list[dict[str, tuple[int, int]]]:
+    """What the pages of a document call themselves: {"50": (first block, last
+    block + 1)}, one map for each run of numbers (front matter and an annual
+    report bound with it both count from 1). A number belongs to a run when it
+    keeps step with the pages around it."""
+    edges = [0, *breaks, len(blocks)]
+    pages = [(a, b) for a, b in zip(edges, edges[1:]) if b > a]
+    steps: dict[tuple[str, int], dict[int, tuple[int, int]]] = {}
+    for at, (start, end) in enumerate(pages):
+        for block in {*blocks[start:min(start + 12, end)], *blocks[max(start, end - 12):end]}:
+            if len(block) > 200:
+                continue
+            for match in _FOOTER_NUMBER.finditer(block.strip("\u200b ")):
+                prefix, number = (match[1] or match[3] or "").upper(), int(match[2] or match[4])
+                steps.setdefault((prefix, at - number), {})[number] = (at, number)
+    runs = []
+    for (prefix, step), numbers in steps.items():
+        if len(numbers) < 5:
+            continue
+        # A page whose own number was not read keeps its place in the run.
+        runs.append({f"{prefix}{n}": pages[n + step] for n in range(min(numbers), max(numbers) + 1) if 0 <= n + step < len(pages)})
+    return sorted(runs, key=len, reverse=True)
+
+
+def _pointers(name: str, body: list[str]) -> list[tuple[list[str], str, str]]:
+    """(titles, first page, last page) of what an item refers to for ``name``."""
+    out = []
+    for sentence in _sentences(body):
+        if _EARLIER.search(sentence):
+            continue
+        done = 0
+        for match in _PAGE_REF.finditer(sentence):
+            before, done = sentence[done:match.start()], match.end()
+            first, last = match[1] or match[3], match[2] or match[4]
+            quoted = re.findall(r"[“\"]([^”\"]{4,200})[”\"]", before)
+            titles = [re.split(r"\s*[—–]\s*", q.strip(" ,—–"))[-1] for q in quoted] or [
+                part for part in re.split(r"[:;()]|,\s*(?=[A-Z])|\bReport\b", before) if len(_plain(part)) >= 6][-1:]
+            wide = " ".join(titles)
+            noted = bool(re.search(r"\bNotes?\s+\d", before))
+            if not titles or noted and name != "notes" or name == "risk" and "risk" not in wide.lower() or name == "mdna" and re.search("risk factors", wide, re.I):
+                continue
+            last = last or first
+            out.append((titles, first, last if last[:1] == first[:1] or last[0].isdigit() and first[0].isdigit() else first))
+    return out
+
+
+def _on_pages(name: str, body: list[str], blocks: list[str], breaks: list[int], but: list[tuple[int, int]] = ()) -> list[tuple[int, int]]:
+    """The stretches of ``blocks`` an item's page references lead to. A page is
+    taken only when a title the reference names stands on it, and never the
+    page the reference itself is on (``but``). Less than half of the pages
+    found is not the section."""
+    runs, spans, taken, named = numbered_pages(blocks, breaks), [], set(), set()
+    for titles, first, last in _pointers(name, body):
+        low, high = (int(re.sub(r"\D", "", n)) for n in (first, last))
+        pages = range(low, max(low, min(high, low + 150)) + 1)
+        named.update((first[:1] in "Ff", n) for n in pages)
+        for run in runs:
+            if first not in run:
+                continue
+            start, end = run[first]
+            if any(a < end and start < z for a, z in but):
+                continue
+            page = _plain(" ".join(blocks[start:end]).replace("(", " ").replace(")", " "))
+            if not any(len(_plain(title)) >= 6 and _plain(title) in page for title in titles):
+                continue
+            prefix = "F-" if first.upper().startswith("F-") else ""
+            for number in pages:
+                span = run.get(f"{prefix}{number}")
+                if span and span not in taken:
+                    taken.add(span)
+                    spans.append(span)
+            break
+    return spans if 2 * len(taken) >= len(named) else []
+
+
+def _statements_start(item: str, blocks: list[str], start: int, end: int, tables: list[dict]) -> int | None:
+    """Where the statements begin under a 20-F's Item 19, past its list of
+    exhibits, or under an "Item 8. Financial Statements" that repeats Item 18.
+    None: there are none under it."""
+    if item == "8":
+        return start if re.search(r"financial statements", blocks[start], re.I) else None
+    figures = {t["at"] for t in tables}
+    for at in range(start + 1, end):
+        if len(blocks[at]) <= 160 and (_STATEMENT_TITLE.match(blocks[at]) and any(n in figures for n in range(at + 1, at + 13)) or _AUDITOR_TITLE.match(blocks[at])):
+            return at
+    return None
+
+
+def _elsewhere(name: str, body: list[str], but: list[tuple[int, int]], own: tuple, exhibit: tuple | None) -> tuple | None:
+    """(stretches, blocks, tables, mark) an item's references lead to; the
+    mark says which document its paragraphs are from."""
+    if exhibit:
+        blocks, tables, breaks = exhibit
+        spans = _on_pages(name, body, blocks, breaks)
+        # Pictures of pages have no headings to go by: their numbers or nothing.
+        if not spans and name in ("mdna", "notes") and (tables or not breaks) and (after := _placed_after(name, blocks, [], tables, [])):
+            spans = [(after[2] + 1, after[3])]
+        if spans:
+            return spans, blocks, tables, {"from": "exhibit"}
+    if _EXHIBIT.search(" ".join(body)):
+        return None
+    blocks, tables, breaks = own
+    spans = _on_pages(name, body, blocks, breaks, but)
+    return (spans, blocks, tables, {"from": "pages"}) if spans else None
 
 
 _UNIT_NOTE = re.compile(r"\([^()]*\bin (?:thousands|millions|billions)\b[^()]*\)", re.I)
@@ -353,12 +568,16 @@ def _placed(table, blocks) -> dict:
     return {"spans": (table.get("spans") or [])[:80], "context": _context(blocks, table["at"])}
 
 
-def split_sections(blocks: list[str], form: str, tables: list[dict] | None = None) -> dict[str, list[dict]]:
+def split_sections(blocks: list[str], form: str, tables: list[dict] | None = None, breaks: list[int] | None = None,
+                   exhibit: tuple[list[str], list[dict], list[int]] | None = None) -> dict[str, list[dict]]:
     """Pick, for each wanted item, the occurrence followed by the most prose.
 
     A table of contents lists every item heading with nothing between them, so
     the longest span after a heading is the real section. Data tables inside a
     chosen section go to a "table" section, each noting the section it is in.
+    An item that only refers to pages (of this document, or of the annual
+    report filed as its ``exhibit``) is read there; one that cannot be found is
+    left out rather than given as the section.
     """
     if form.startswith("8-K"):
         sections = press_paragraphs(blocks)
@@ -382,16 +601,28 @@ def split_sections(blocks: list[str], form: str, tables: list[dict] | None = Non
         wanted = TITLED_SECTIONS
         headings = _titled_headings(blocks)
     best = {}
+    # What the short occurrences of an annual report's item say, and where.
+    said: dict[str, tuple[list[str], list[tuple[int, int]]]] = {}
+    annual = form.startswith(("10-K", "20-F")) and wanted is not TITLED_SECTIONS
     for position, (start, item) in enumerate(headings):
         if item not in wanted:
             continue
         end = headings[position + 1][0] if position + 1 < len(headings) else len(blocks)
+        if wanted is SECTIONS_20F and item in ("8", "19"):
+            start = _statements_start(item, blocks, start, end, tables or [])
+            if start is None:
+                continue
         body = blocks[start + 1 : end]
         size = sum(len(b) for b in body)
         if size > best.get(item, (0, []))[0]:
             best[item] = (size, body, start, end)
+        if annual and size < 4 * STUB_CHARS and _own_size(body) < size:
+            text, at = said.setdefault(wanted[item], ([], []))
+            text.extend(body)
+            at.append((start, end))
+    found = {name: place for name, (body, at) in said.items() if (place := _elsewhere(name, body, at, (blocks, tables or [], breaks or []), exhibit))}
     for item, name in wanted.items():
-        if wanted is not TITLED_SECTIONS and name in ("mdna", "notes") and best.get(item, (0,))[0] < STUB_CHARS:
+        if wanted is not TITLED_SECTIONS and name in ("mdna", "notes") and name not in found and best.get(item, (0,))[0] < STUB_CHARS:
             after = _placed_after(name, blocks, [i for i, _ in headings], tables or [], best.get(item, (0, []))[1])
             if after:
                 best[item] = after
@@ -402,30 +633,55 @@ def split_sections(blocks: list[str], form: str, tables: list[dict] | None = Non
         if name not in by_name or value[0] > best[by_name[name]][0]:
             by_name[name] = item
     best = {item: value for item, value in best.items() if by_name[wanted[item]] == item}
+    # Read where the item points when it says little itself; an item that only
+    # points, to where nothing was found, is not the section.
+    for name in list(by_name):
+        item = by_name[name]
+        spans, there = found[name][:2] if name in found else ([], [])
+        # A 20-F's last item runs on into whatever is bound after it: the pages
+        # Item 18 names are the statements.
+        if spans and item == "19" or sum(len(b) for start, end in spans for b in there[start:end]) > 2 * _own_size(best[item][1]):
+            del best[item]
+            continue
+        found.pop(name, None)
+        size = sum(len(b) for b in best[item][1])
+        if annual and _own_size(best[item][1]) < min(STUB_CHARS, size / 2):
+            del best[item]
     sections = {}
     kept_tables, note_tables = [], []
-    for item, (_size, _body, start, end) in sorted(best.items(), key=lambda kv: kv[1][2]):
-        notes = wanted[item] == "notes"
+    places = [(wanted[item], start, end, blocks, tables or [], {}) for item, (_size, _body, start, end) in sorted(best.items(), key=lambda kv: kv[1][2])]
+    # A page's own first table stands at its first block.
+    places += [(name, start - 1, end - 1, there, theirs, mark) for name, (spans, there, theirs, mark) in found.items() for start, end in spans]
+    for name, start, end, text, theirs, mark in places:
+        notes = name == "notes"
         into = note_tables if notes else kept_tables
-        for table in tables or []:
+        for table in theirs:
             if start < table["at"] <= end and len(into) < (MAX_NOTE_TABLES if notes else MAX_TABLES):
                 # The caption: the nearest short block before the table.
                 caption = next(
-                    (b for b in reversed(blocks[max(start + 1, table["at"] - 3) : table["at"]]) if len(b) < 200),
+                    (b for b in reversed(text[max(start + 1, table["at"] - 3) : table["at"]]) if len(b) < 200),
                     "",
                 )
                 into.append(
-                    {"heading": _with_unit(caption, blocks, table["at"]), "text": table_text(table["rows"]), "rows": table["rows"][:80], "within": wanted[item], **_placed(table, blocks)}
+                    {"heading": _with_unit(caption, text, table["at"]), "text": table_text(table["rows"]), "rows": table["rows"][:80], "within": name, **mark, **_placed(table, text)}
                 )
-    for item, (_size, body, _start, _end) in best.items():
-        name = wanted[item]
+    bodies = [(wanted[item], body, {}) for item, (_size, body, _start, _end) in best.items()]
+    bodies += [(name, [b for start, end in spans for b in there[start:end]], mark) for name, (spans, there, _theirs, mark) in found.items()]
+    for name, body, mark in bodies:
         paragraphs = []
         heading = ""
         for block in body:
             if len(block) < MIN_PARAGRAPH:
                 heading = block
                 continue
-            paragraphs.append({"heading": heading, "text": block[:MAX_PARAGRAPH]})
+            # Pages read by number hold tables laid out as text, their columns
+            # lost: rows of figures are left out, the names of rows are no prose.
+            if mark and sum(c.isdigit() for c in block) > len(block) * 0.25:
+                continue
+            if mark and len(block) < 120 and not re.search(r"[.:;!?”)]$", block):
+                heading = block
+                continue
+            paragraphs.append({"heading": heading, "text": block[:MAX_PARAGRAPH], **mark})
             if len(paragraphs) >= MAX_PARAGRAPHS:
                 break
         if paragraphs:
@@ -492,8 +748,25 @@ def unread_sections(form: str, sections: dict[str, list[dict]]) -> list[str]:
     stub: what the analysis can then not explain, and the reader is told."""
     if not form.startswith(("10-K", "10-Q", "20-F")):
         return []
-    wanted = ("mdna", "notes") if form.startswith("10-Q") else ("business", "mdna", "notes")
-    return [name for name in wanted if sum(len(p["text"]) for p in sections.get(name, [])) < STUB_CHARS]
+    # A smaller company may leave its risk factors out; a 20-F may not.
+    wanted = ("mdna", "notes") if form.startswith("10-Q") else ("risk", "business", "mdna", "notes") if form.startswith("20-F") else ("business", "mdna", "notes")
+    return [name for name in wanted if _own_size([p["text"] for p in sections.get(name, [])]) < STUB_CHARS]
+
+
+def exhibit_needed(document: bytes, form: str) -> str | None:
+    """The exhibit ("13", "15.1") an annual report says holds its own text, when
+    a section it should have is not to be found without it."""
+    if not form.startswith(("10-K", "20-F")) or not re.search(rb"annual(?:\s|&nbsp;|&#160;)+report", document, re.I):
+        return None
+    blocks, tables, breaks = parse_pages(document)
+    if not {"mdna", "notes"} & set(unread_sections(form, split_sections(blocks, form, tables, breaks))):
+        return None
+    referring = [b for b in blocks if _REFERRED.search(b) or _PAGE_REF.search(b)]
+    named = [m[1] + (m[2] or "") for b in referring for m in _EXHIBIT.finditer(b) if m[1] != "99"]
+    if named:
+        return max(named, key=named.count)
+    # "... in the Annual Report": a 10-K files the one sent to shareholders as its exhibit 13.
+    return "13" if form.startswith("10-K") and any(re.search(r"annual report", b, re.I) for b in referring) else None
 
 
 def build_evidence(root: Path) -> dict:
@@ -508,8 +781,12 @@ def build_evidence(root: Path) -> dict:
         if not path.is_file():
             continue
         form = source.get("form", "")
-        blocks, tables = parse_document(path.read_bytes())
-        sections = split_sections(blocks, form, tables)
+        blocks, tables, breaks = parse_pages(path.read_bytes())
+        attached = root / "raw" / (source["id"] + ".exhibit.html")
+        sections = split_sections(blocks, form, tables, breaks, parse_pages(attached.read_bytes(), page_text=True) if attached.is_file() else None)
+        for paragraph in (p for paragraphs in sections.values() for p in paragraphs):
+            if paragraph.pop("from", None) == "exhibit":
+                paragraph["url"] = source.get("exhibit_url")
         payload = {
             "accession": source["id"],
             "form": form,
@@ -648,7 +925,7 @@ def paragraph_lookup(root: Path) -> dict[str, dict]:
         data = json.loads(path.read_text())
         for paragraphs in data.get("sections", {}).values():
             for p in paragraphs:
-                found[p["id"]] = {"text": p["text"], "url": data.get("url")}
+                found[p["id"]] = {"text": p["text"], "url": p.get("url") or data.get("url")}
                 if p.get("rows"):
                     found[p["id"]]["rows"] = p["rows"]
                     found[p["id"]]["heading"] = p.get("heading") or ""
