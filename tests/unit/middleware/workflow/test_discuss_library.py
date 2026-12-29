@@ -65,3 +65,21 @@ async def test_with_nothing_argued_there_is_nothing_to_rule_on() -> None:
     failed = Immediate({"success": False, "error": "KeyError"})
     result, _ = await _run([failed] * 4)
     assert result["status"] == "blocked"
+
+
+@pytest.mark.asyncio
+async def test_what_the_program_doubts_is_told_to_the_other_side_and_the_judge() -> None:
+    global SCRIPT
+    plain, SCRIPT = SCRIPT, SCRIPT.replace(
+        "judge: 'verifier'", "judge: 'verifier', check: async (rows) => ({ issues: rows.flatMap((r, i) => r.text.includes('21%') ? [{ claim: i, problem: '数字「21%」不在所引用的内容里' }] : []) })")
+    try:
+        result, calls = await _run([
+            opening(("收入增长 21%", ["e1"])), opening(("毛利率在降", ["e2"])),
+            replies(("against1", "rebut", "增长 21% 足以抵消", ["e1"])), replies(("for1", "qualify", "增速会放缓", ["e1"])),
+            ok({"decision": "不动", "reason": "利润率在降", "sources": ["e2"], "strongest_objection": "收入增长 21%"}),
+        ])
+    finally:
+        SCRIPT = plain
+    doubt = "程序核对：数字「21%」不在所引用的内容里"
+    assert doubt in calls[3]["prompt"] and calls[4]["prompt"].count(doubt) == 2 and doubt not in calls[2]["prompt"]
+    assert result["ruling"]["doubts"] == {"strongest_objection": "数字「21%」不在所引用的内容里"}

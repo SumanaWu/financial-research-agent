@@ -19,7 +19,7 @@
     },
     required: ['status', 'summary', 'findings'],
   }
-  const FINDINGS_NOTE = `findings 的每一条是 {"text", "sources", "topic", "as_of", "entity", "metric", "period", "value", "unit", "scope", "rejects"}，前两项必填；files 的每一条是 {"path", "what"}。text 是一句可以单独核对的事实或结论，数字写全单位和期间；sources 写真实来源：你写出的数据文件路径、网页完整网址、或协作板编号（如 b12）。同一个指标请同时填 entity、metric、period、value、unit，便于程序发现来源之间的冲突；数字只属于公司的一部分（某个分部、地区或产品）时，在 scope 写明是哪一部分，text 里也写。取到的数据先存成文件再引用。缺少的东西写进 needs，每一条是 {"what": "缺什么，写全对象、期间和口径", "by": "谁更可能拿到，如 data-prep 或 research", "blocks": true 或 false}：没有它这一步的目标就达不到，而且应当查得到，才写 true，程序会马上派人去补；你换个办法自己就能拿到的先自己拿。查过原始来源、对方没有披露的，写成一条 finding（写明查过哪里），不要写进 needs。来源互相矛盾、你又判断不了用哪个的，写进 conflicts；只是口径或重述不同、你已经说明白的，不算矛盾。查清了协作板上哪一条是错的，就在给出正确数字的那条 finding 里写 "rejects": ["b63"]，被否定的条目不能再被引用。`
+  const FINDINGS_NOTE = `findings 的每一条是 {"text", "sources", "topic", "as_of", "entity", "metric", "period", "value", "unit", "scope", "calc", "rejects"}，前两项必填；files 的每一条是 {"path", "what"}。text 是一句可以单独核对的事实或结论，数字写全单位和期间；sources 写真实来源：你写出的数据文件路径、网页完整网址、或协作板编号（如 b12）。同一个指标请同时填 entity、metric、period、value、unit，便于程序发现来源之间的冲突；数字只属于公司的一部分（某个分部、地区或产品）时，在 scope 写明是哪一部分，text 里也写。取到的数据先存成文件再引用。文件里没有、由你算出来的数，在 calc 里写出算式，用文件里的原数，如 ["(9804 - 7210) / 7210 = 36.0%"]：程序会重算，没有算式的会标成“没在文件里找到”。缺少的东西写进 needs，每一条是 {"what": "缺什么，写全对象、期间和口径", "by": "谁更可能拿到，如 data-prep 或 research", "blocks": true 或 false}：没有它这一步的目标就达不到，而且应当查得到，才写 true，程序会马上派人去补；你换个办法自己就能拿到的先自己拿。查过原始来源、对方没有披露的，写成一条 finding（写明查过哪里），不要写进 needs。来源互相矛盾、你又判断不了用哪个的，写进 conflicts；只是口径或重述不同、你已经说明白的，不算矛盾。查清了协作板上哪一条是错的，就在给出正确数字的那条 finding 里写 "rejects": ["b63"]，被否定的条目不能再被引用。`
 
   // A table is written cell by cell, each a claim of its own: one wrong figure
   // then costs one cell and not the row, and every cell keeps its sources.

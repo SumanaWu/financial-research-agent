@@ -412,7 +412,7 @@ def create_board_tool(desk: TeammateDesk) -> BaseTool:
             action: "read", "post", or "answer" a question put to you.
             query: For read: words to look for. Omit for everything, newest work included.
             ids: For read: entries by id, such as ["b12"]. For answer: the one question.
-            findings: For post: [{"text", "sources", "entity", "metric", "period", "value", "unit", "scope", "as_of"}]; scope names the segment, region or product when the figure is not the whole company's. One checkable sentence each; sources are file paths, full URLs or board ids. The program compares its figures with the files you name and flags different figures for the same entity, metric and period. When a finding settles a dispute, add "rejects": ["b63"] naming the entry it found wrong.
+            findings: For post: [{"text", "sources", "entity", "metric", "period", "value", "unit", "scope", "as_of", "calc"}]; scope names the segment, region or product when the figure is not the whole company's. One checkable sentence each; sources are file paths, full URLs or board ids. The program compares its figures with the files you name (a figure you worked out needs "calc": ["(9804 - 7210) / 7210 = 36.0%"] from the numbers in the file) and flags different figures for the same entity, metric and period. When a finding settles a dispute, add "rejects": ["b63"] naming the entry it found wrong.
             files: For post: [{"path", "what"}].
             needs: For post: what is missing.
             answer: For answer: the reply, with the source, unit and period of each figure.

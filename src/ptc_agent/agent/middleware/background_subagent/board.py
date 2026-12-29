@@ -119,8 +119,12 @@ _NOTHING = re.compile(
 )
 
 
+#: Punctuation, but not what makes 1.1284 another figure than 1128.4, or -5% than 5%.
+_FILLER = re.compile(r"(?!(?<=\d)\.\d)(?![-−]\d)[\W_]")
+
+
 def _key(value: Any) -> str:
-    return re.sub(r"[\W_]+", "", str(value or "").casefold())
+    return _FILLER.sub("", str(value or "").casefold())
 
 
 def _is_file(source: str) -> bool:
@@ -233,6 +237,7 @@ class Board:
                 **{k: _clean(f[k], 120) for k in ("topic", "as_of", "entity", "metric", "period", "unit", "scope") if f.get(k)},
                 **({"value": f["value"]} if isinstance(f.get("value"), (int, float, str)) and not isinstance(f.get("value"), bool) else {}),
                 "rejects": [str(r) for r in f.get("rejects") or [] if _ID.match(str(r))][:6],
+                **({"calc": [_clean(c, 300) for c in (f["calc"] if isinstance(f["calc"], list) else [f["calc"]])][:8]} if f.get("calc") else {}),
             })
         for f in files:
             path = f.get("path") if isinstance(f, dict) else f
@@ -368,8 +373,16 @@ class Board:
             values += plain_numbers(text) + [f["value"] for f in figures(text[:200_000])]
         if draft["kind"] == "artifact":
             return ("checked" if found_file else "unsourced"), extra
-        if found_file and all(_in_file(n, values) for n in wanted):
-            return "checked", extra
+        if found_file:
+            # A figure may also come from a cited entry, or be worked out from
+            # either: the program does the written calculation again.
+            cited = [known[s] for s in sources if s in known]
+            told = [v for e in cited for v in (*evidence_figures(e)[0], *evidence_figures(e)[1])]
+            told += calculations(draft.get("calc"), cited, values)[0]
+            missing = [n["text"] for n in wanted if not _in_file(n, values) and not _near(n, told)]
+            if not missing:
+                return "checked", extra
+            extra["unmatched"] = list(dict.fromkeys(missing))[:8]
         if any(s in known for s in sources) or found_file or any("://" in s for s in sources) or any(
             s for s in sources if not _is_file(s) and not _ID.match(s)
         ):
@@ -490,6 +503,19 @@ class Board:
         """Which of the cited findings one publisher alone stands behind."""
         graded = grades(await self.entries())
         return [i for i in ids if graded.get(i) == "single"]
+
+    async def unmatched(self, claims: list[Any]) -> list[str]:
+        """The delivered sentences that repeat a figure the program did not
+        find in the file its entry cites, with that figure."""
+        known = {e["id"]: e for e in await self.entries()}
+        out: list[str] = []
+        for claim in claims:
+            text = str(claim.get("text") or "")
+            open_figures = [f for s in claim.get("sources") or [] if s in known for t in known[s].get("unmatched") or [] for f in figures(t)]
+            said = [n["text"] for n in figures(text) if any(n["kind"] == f["kind"] and _near(n, [f["value"]]) for f in open_figures)]
+            if said:
+                out.append(f"{'、'.join(dict.fromkeys(said))}：{text.strip()}")
+        return out
 
     async def disputes(self, ids: Iterable[str]) -> list[str]:
         """Both versions of every open dispute the cited entries are part of.
@@ -626,13 +652,13 @@ def worked(calc: str) -> tuple[float, dict[str, Any], list[float]] | None:
     return value, {"text": shown, "kind": "amount", "value": plain[0], "precision": 0.5 * 10 ** -decimals, "points": False}, operands
 
 
-def calculations(calcs: Any, cited: list[dict[str, Any]]) -> tuple[list[float], list[str]]:
+def calculations(calcs: Any, cited: list[dict[str, Any]], in_files: Iterable[float] = ()) -> tuple[list[float], list[str]]:
     """What a claim's written calculations come to, and what is wrong with
     them: the program does the sum again, and each number it starts from has to
-    be in a cited entry or be the result of a line before it."""
+    be in a cited entry or file, or be the result of a line before it."""
     values: list[float] = []
     wrong: list[str] = []
-    known: list[float] = []
+    known: list[float] = list(in_files) if calcs else []
     for entry in cited:
         amounts, ratios, _ = evidence_figures(entry)
         known += [*amounts, *ratios, *(abs(n) for n in plain_numbers(entry["text"])), *plain_numbers(str(entry.get("value") or ""))]
@@ -854,7 +880,8 @@ def line(entry: dict[str, Any], graded: dict[str, str] | None = None) -> str:
         status += f"：与 {'、'.join(entry['against'])} 不同"
     elif entry.get("status") == "rejected":
         status += f"：见 {entry.get('settled_by')}"
-    tags = [status, (part := _part(entry)) and f"范围只是 {part}", _GRADE_ZH.get((graded or {}).get(entry["id"], "")), entry.get("as_of") and f"时点 {entry['as_of']}", entry.get("author")]
+    tags = [status, (part := _part(entry)) and f"范围只是 {part}", _GRADE_ZH.get((graded or {}).get(entry["id"], "")),
+            entry.get("unmatched") and f"程序没在文件里找到 {'、'.join(entry['unmatched'])}", entry.get("as_of") and f"时点 {entry['as_of']}", entry.get("author")]
     out = f"{head}（{'，'.join(t for t in tags if t)}）{entry['text']}"
     if entry.get("answer"):
         out += f" ⇒ 答复（{entry.get('answered_by')}）：{entry['answer']}"

@@ -275,3 +275,52 @@ async def test_saying_that_nothing_is_missing_asks_nobody_for_anything() -> None
     empty = ["", "None", "none.", "N/A", "无", "暂无。", "Nothing outstanding: all FY2026 figures sourced from SEC 10-K text."]
     await _post(b, needs=[*empty, *real])
     assert [e["text"] for e in await b.entries() if e["kind"] == "request"] == real
+
+
+@pytest.mark.asyncio
+async def test_a_worked_out_figure_is_checked_by_doing_the_sum_again() -> None:
+    b = board()
+    text = "微软资本开支 444.77 亿美元，是苹果的 3.94 倍"
+    await _post(
+        b,
+        {"text": text, "sources": ["work/a.csv"], "calc": ["44477000000 / 11284000000 = 3.94"]},
+        {"text": "按同一文件，" + text, "sources": ["work/a.csv"]},
+        {"text": "微软资本开支是苹果的 3.49 倍", "sources": ["work/a.csv"], "calc": ["44477000000 / 11284000000 = 3.49"]},
+        {"text": "微软资本开支是苹果的 4.94 倍", "sources": ["work/a.csv"], "calc": ["55777000000 / 11284000000 = 4.94"]},
+    )
+    entries = await b.entries()
+    assert [e["status"] for e in entries] == ["checked", "sourced", "sourced", "sourced"]
+    assert [e.get("unmatched") for e in entries] == [None, ["3.94 倍"], ["3.49 倍"], ["4.94 倍"]]
+    assert "程序没在文件里找到 3.94 倍" in (await b.read(query="微软"))["text"]
+    # The reader is told, for the figure itself and not for the others beside it.
+    said = [{"text": "微软是苹果的 3.94 倍", "sources": ["b2"]}, {"text": "微软资本开支 444.77 亿美元", "sources": ["b2"]}, {"text": "3.94 倍", "sources": ["b1"]}]
+    assert await b.unmatched(said) == ["3.94 倍：微软是苹果的 3.94 倍"]
+
+
+@pytest.mark.asyncio
+async def test_figures_of_a_cited_entry_count_as_found() -> None:
+    b = board()
+    await _post(b, {"text": "微软自由现金流 700 亿美元", "sources": ["https://sec"]})
+    await _post(b, {"text": "微软自由现金流 700 亿美元，资本开支 444.77 亿美元", "sources": ["work/a.csv", "b1"]})
+    assert (await b.entries())[1]["status"] == "checked"
+
+
+@pytest.mark.asyncio
+async def test_planted_errors_never_pass_as_checked() -> None:
+    b = board()
+    copied = [f"苹果资本开支 {v} 亿美元" for v in ("112.48", "121.84", "11.28", "1128.4", "112.94", "113.84", "212.84", "1.1284", "4447.7", "128.4")]
+    worked = [f"微软是苹果的 {v} 倍" for v in ("3.49", "4.93", "2.94", "3.84", "3.99", "0.39", "39.4", "3.04", "3.95", "4.39")]
+    faked = [f"苹果资本开支 {v} 亿美元" for v in range(201, 211)]
+    await _post(b, *({"text": t, "sources": ["work/a.csv"]} for t in copied),
+                *({"text": t, "sources": ["work/a.csv"], "calc": [f"44477000000 / 11284000000 = {t.split()[1]}"]} for t in worked),
+                *({"text": t, "sources": ["work/none.csv"]} for t in faked))
+    entries = await b.entries()
+    assert len(entries) == 30 and not [e["text"] for e in entries if e["status"] == "checked"]
+    assert all(e.get("unmatched") for e in entries[:20])
+
+
+@pytest.mark.asyncio
+async def test_a_decimal_point_or_a_minus_makes_another_finding() -> None:
+    b = board()
+    await _post(b, *({"text": t, "sources": ["https://a"]} for t in ("增长 1.25%", "增长 12.5%", "增长 -12.5%", "增长：12.5% 。")))
+    assert [e["text"] for e in await b.entries()] == ["增长 1.25%", "增长 12.5%", "增长 -12.5%"]

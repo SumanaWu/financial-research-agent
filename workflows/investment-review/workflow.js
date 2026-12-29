@@ -45,6 +45,7 @@ phase('Discuss')
 const board = await act('board_read', { steps: steps.map((s) => s.id), limit: 40000 })
 const asked = {
   question: `${context}\n现在应当怎么做？和把这笔钱放在 SPY 里相比，值不值得？`, evidence: board.text, ids: board.ids, choices,
+  check: (claims) => act('check_claims', { claims }),
   rules: `“${held ? '不动' : '不买'}”是正常的结论：证据没有明显偏向一方，或关键事实只有单一来源时，就选它。`,
 }
 // Side by side they judge the same evidence, and neither sees the other.
@@ -72,7 +73,7 @@ const lost = mode === 'both' && views.length === 1 ? [`${views[0].by === '独立
 // any answer: the program on its figures, a verifier on its sentences.
 phase('Conclude')
 const FINAL = 'conclusion'
-const argued = points.map((p) => `- ${p.text}（依据 ${p.sources.join('、')}）${p.answer ? `；对方${{ concede: '承认', rebut: '反驳', qualify: '部分承认' }[p.answer.stance]}：${p.answer.text}` : ''}`).join('\n')
+const argued = points.map((p) => `- ${p.text}（依据 ${p.sources.join('、')}）${p.doubt ? `（程序核对：${p.doubt}）` : ''}${p.answer ? `；对方${{ concede: '承认', rebut: '反驳', qualify: '部分承认' }[p.answer.stance]}：${p.answer.text}` : ''}`).join('\n')
 const end = await plan.run({
   fill: false,
   steps: [
@@ -92,15 +93,17 @@ const end = await plan.run({
 
 // What the simulated account could still put into it, by its limits. The
 // order itself is checked again, against every limit, when it is placed.
+// Of the ruling itself, only what the program found no fault with.
+const told = (v) => ({ ...((v.doubts || {}).reason ? {} : { reason: v.reason }), ...((v.doubts || {}).strongest_objection ? {} : { objection: v.strongest_objection }), wrong_if: v.wrong_if || [] })
 const account = brief.account
 const room = account ? Math.max(0, Math.floor(Math.min(
   account.equity * account.limits.max_position - (brief.held ? brief.held.value : 0), account.cash - account.equity * account.limits.min_cash))) : null
 return {
-  ...(end.how_to_report ? { how_to_report: end.how_to_report } : {}),
+  ...(end.how_to_report ? { how_to_report: `This holds for "answer" alone: reason, objection and wrong_if are the ruling in its own words, which no verifier read. ${end.how_to_report}` } : {}),
   status: end.status,
   symbol, mode, decision: split ? null : ruling.decision,
-  ...(split ? {} : { reason: ruling.reason, objection: ruling.strongest_objection, wrong_if: ruling.wrong_if || [] }),
-  ...(both ? { views: views.map((v) => ({ by: v.by, decision: v.decision, reason: v.reason, objection: v.strongest_objection, wrong_if: v.wrong_if || [] })) } : {}),
+  ...(split ? {} : told(ruling)),
+  ...(both ? { views: views.map((v) => ({ by: v.by, decision: v.decision, ...told(v) })) } : {}),
   review_on: brief.review_on,
   answer: end.summary || null,
   ...(room === null ? {} : { account_room_usd: room }),

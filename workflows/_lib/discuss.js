@@ -32,7 +32,15 @@
   }
 
   const cited = (item, ids) => Array.isArray(item.sources) && item.sources.length && (!ids || item.sources.every((s) => ids.has(s)))
-  const show = (points) => points.map((p) => `- [${p.id}] ${p.text}（依据：${p.sources.join('、')}）${p.answer ? `\n  对方${STANCE[p.answer.stance] || '回应'}：${p.answer.text}` : '\n  对方没有回应'}`).join('\n') || '（没有站得住的论点）'
+  // What the program found wrong with a sentence's figures, told to whoever
+  // reads it next: the point stands or falls by its evidence, not by our edit.
+  const noted = (x) => x.doubt ? `（程序核对：${x.doubt}）` : ''
+  const mark = async (items, check) => {
+    if (!check || !items.length) return
+    const { issues } = await check(items.map((x) => ({ text: x.text, sources: x.sources || [] })))
+    for (const x of issues || []) if (items[x.claim]) items[x.claim].doubt = [items[x.claim].doubt, x.problem].filter(Boolean).join('；')
+  }
+  const show = (points) => points.map((p) => `- [${p.id}] ${p.text}（依据：${p.sources.join('、')}）${noted(p)}${p.answer ? `\n  对方${STANCE[p.answer.stance] || '回应'}：${p.answer.text}${noted(p.answer)}` : '\n  对方没有回应'}`).join('\n') || '（没有站得住的论点）'
   const STANCE = { concede: '承认', rebut: '反驳', qualify: '部分承认' }
 
   const COMMON = 'Write in the language of the question. Use only the material above; put the IDs that support a point in "sources", never in the text. A point without a source does not count. Return JSON only.'
@@ -49,18 +57,27 @@
     (v) => (choices.length && !choices.includes(v.decision)) || !cited(v, allowed) ? null : v,
   )
 
+  // The ruling's own sentences, by the same check: {reason?, strongest_objection?}.
+  const doubted = async (ruling, check) => {
+    const rows = ['reason', 'strongest_objection'].map((field) => ({ field, text: ruling[field], sources: ruling.sources }))
+    await mark(rows, check)
+    const doubts = Object.fromEntries(rows.filter((r) => r.doubt).map((r) => [r.field, r.doubt]))
+    return Object.keys(doubts).length ? { ...ruling, doubts } : ruling
+  }
+
   // The same question to one judge who hears no arguments.
-  const decide = async ({ question, evidence, ids = null, by = 'research-editor', label = '独立判断', choices = [], phase: at = 'Discuss', timeout = 180, rules = '' }) => {
+  const decide = async ({ question, evidence, ids = null, by = 'research-editor', label = '独立判断', choices = [], phase: at = 'Discuss', timeout = 180, rules = '', check = null }) => {
     const reply = await rule(ask(evidence, question, rules), {
       goal: `独自根据证据作出判断：${question}`, acceptance: '先想清楚正反两面，再下结论', by, label, at, timeout, choices, allowed: ids ? new Set(ids) : null,
     })
-    return reply.ok ? { status: 'done', ruling: reply.value } : { status: 'partial', ruling: null, reason: reply.reason }
+    return reply.ok ? { status: 'done', ruling: await doubted(reply.value, check) } : { status: 'partial', ruling: null, reason: reply.reason }
   }
 
   // question: what is to be decided. sides: two of {key, stance, by}. evidence:
   // the shared text; ids: the citations it allows. judge: who rules. choices:
   // the decisions open to the judge, "do nothing" among them where that exists.
-  const run = async ({ question, evidence, ids = null, sides, judge = 'research-editor', choices = [], phase: at = 'Discuss', timeout = 180, rules = '' }) => {
+  // check: the program check of sentences, ({text, sources}[]) => {issues}.
+  const run = async ({ question, evidence, ids = null, sides, judge = 'research-editor', choices = [], phase: at = 'Discuss', timeout = 180, rules = '', check = null }) => {
     if (!Array.isArray(sides) || sides.length !== 2) throw new TypeError('discuss takes two sides')
     const { OPENING, REPLY } = shapes()
     const allowed = ids ? new Set(ids) : null
@@ -79,6 +96,8 @@
       return points.filter((p) => cited(p, allowed)).map((p, k) => ({ id: `${side.key}${k + 1}`, text: p.text, sources: p.sources, answer: null }))
     })
     const dropped = sides.reduce((n, side, i) => n + (openings[i] && openings[i].ok ? (openings[i].value.points || []).length - kept[i].length : 0), 0)
+
+    await mark(kept.flat(), check)
 
     // Each side answers the other's points: concede, or rebut with evidence.
     const replies = await parallel(sides.map((side, i) => async () => {
@@ -104,6 +123,7 @@
     })
 
     const points = kept.flat()
+    await mark(points.filter((p) => p.answer && p.answer.sources.length).map((p) => p.answer), check)
     const agreed = points.filter((p) => p.answer && p.answer.stance === 'concede')
     const open = points.filter((p) => !agreed.includes(p))
     const needs = [...new Set([...openings, ...replies].flatMap((r) => (r && r.ok && r.value.needs) || []))].slice(0, 8)
@@ -113,7 +133,7 @@
       goal: `你没有参与讨论。根据证据裁定：${question}`, acceptance: '看证据，不看哪边论点多', by: judge, label: '裁定', at, timeout, choices, allowed,
       heard: `## ${sides[0].stance}\n${show(kept[0])}\n\n## ${sides[1].stance}\n${show(kept[1])}\n${needs.length ? `\n## 双方都说缺少\n${needs.map((n) => `- ${n}`).join('\n')}\n` : ''}`,
     })
-    return { status: ruling.ok ? 'done' : 'partial', points, agreed, open, needs, dropped, ruling: ruling.ok ? ruling.value : null, ...(ruling.ok ? {} : { reason: ruling.reason }) }
+    return { status: ruling.ok ? 'done' : 'partial', points, agreed, open, needs, dropped, ruling: ruling.ok ? await doubted(ruling.value, check) : null, ...(ruling.ok ? {} : { reason: ruling.reason }) }
   }
 
   Object.defineProperty(globalThis, 'discuss', { value: Object.freeze({ run, decide }), writable: false, configurable: false })
