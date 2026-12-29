@@ -52,6 +52,10 @@ _EN_RANGE = re.compile(
     r"(?P<first>\$?\d[\d,]*(?:\.\d+)?)(?P<to>\s*(?:-|–|—|to|and)\s*)(?P<second>\$?\d[\d,]*(?:\.\d+)?)\s*(?P<unit>trillion|billion|million|%)", re.IGNORECASE)
 # "a decrease in accounts payable and other liabilities of $691 million"
 _EN_FALL_OF = re.compile(r"\b(?:decrease|decline|reduction)s? in [^.;,$]{1,90} of\s*$", re.IGNORECASE)
+# "decreases of $536 million in gains and losses and $339 million in underwriting
+# profit": each of the list fell, up to the word that turns it.
+_EN_FALL_LIST = re.compile(r"\b(?:decrease|decline|reduction)s? of (?:(?!increas|offset|higher|improv|\brose\b|\bgrew\b)[^;]){1,160}\band\s*$", re.IGNORECASE)
+_EN_LESS = re.compile(r"^\s*(?:less|lower|fewer) than\b", re.IGNORECASE)
 _CN_SCALE = {"万亿": 1e12, "十亿": 1e9, "亿": 1e8, "百万": 1e6, "万": 1e4, "千": 1e3, None: 1.0}
 _EN_SCALE = {"trillion": 1e12, "billion": 1e9, "million": 1e6}
 
@@ -124,7 +128,8 @@ def paragraph_numbers(text: str, told: bool = False, bare: float = 0) -> list[fl
 
     def add(value: float, start: int, end: int) -> None:
         around = re.split(r"[.;]\s", text[max(0, start - 40): start])[-1] + " " + re.split(r"[.;,]", text[end: end + 16])[0]
-        fell = value > 0 and (_EN_FALL.search(around) or _EN_FALL_OF.search(text[max(0, start - 120): start]))
+        fell = value > 0 and (_EN_FALL.search(around) or _EN_FALL_OF.search(text[max(0, start - 120): start])
+                              or _EN_FALL_LIST.search(re.split(r"[.;]\s", text[max(0, start - 200): start])[-1]) or _EN_LESS.match(text[end:]))
         if not (told and fell and not _EN_RISE.search(text[max(0, start - 120): end + 60])):
             values.append(value)
         if fell:
@@ -291,8 +296,8 @@ _OUTFLOW_ROW = re.compile(
     r"\b(?:re)?payments?\b|\bretirements?\b|\b(?:re)?purchases?\b|\bexpenditures?\b|\bused (?:in|for|by)\b|\bdividends?\b"
     r"|\bdistributions? to\b|\bacquisitions?\b|\binvestments? (?:in|of)\b|\badditions? to\b|\bless\b|\bcapital spending\b", re.I)
 # A cost is a minus only where the table writes its costs so: in every period.
-_COST_ROW = re.compile(r"\b(?:costs?|expenses?|charges?|eliminations?)\b", re.I)
-_RESULT_ROW = re.compile(r"\bproceeds\b|\bgains?\b|\bincome\b|\bprofit\b|\bearnings\b|\bnet (?:change|decrease|increase)\b", re.I)
+_COST_ROW = re.compile(r"\b(?:costs?|expenses?|charges?|eliminations?|provisions?|tax(?:es)?|reductions? of)\b", re.I)
+_RESULT_ROW = re.compile(r"\bproceeds\b|\bdeferred\b|\bgains?\b|\bbefore\b|\bincome\b(?! tax)|\bprofit\b|\bearnings\b|\bnet (?:change|decrease|increase)\b", re.I)
 
 
 def with_magnitude(row: list[str], values: list[float]) -> list[float]:
@@ -913,6 +918,13 @@ def worked_values(refs: "References", known: list[str], text: str) -> list[float
         single = list(dict.fromkeys(value for ref in known for _m, _p, value, first in refs.facts.get(ref, [])[:1] if first))
         if len(single) <= 8:
             out += [sum(group) for size in (3, 4) for group in combinations(single, size)]
+        years = {}  # "2023 至 2025 年分红合计": one measure over all the years cited of it
+        for measure, point, value, own in facts:
+            if own and re.fullmatch(r"\d{4}-\d\d-\d\d", point):
+                years.setdefault(measure, {})[point] = value
+        # As the brief shows them, too: a writer adds the rounded figures.
+        out += [sum(shown) for by_year in years.values() if len(by_year) > 2
+                for shown in (by_year.values(), [round(v / 1e6) * 1e6 for v in by_year.values()])]
     amounts = [n for n in text_numbers(text) if n["kind"] == "amount"]
     for ref in known:
         if ref in refs.tables:

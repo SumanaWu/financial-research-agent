@@ -189,3 +189,30 @@ def test_a_filing_that_states_one_unit_for_all_amounts_is_read_in_it(tmp_path) -
     assert _wrong(stated, "PPA 净销售额 208.34 亿美元", "a#business-p2") == []
     assert _wrong(stated, "PPA 净销售额 218.34 亿美元", "a#business-p2")
     assert _wrong(folder("The company makes equipment."), "PPA 净销售额 208.34 亿美元", "a#business-p2")
+
+
+def test_every_item_of_a_list_of_decreases_fell() -> None:
+    told = paragraph_numbers("including decreases of $536 million in after-tax investment gains and $339 million in underwriting profit, "
+                             "partially offset by a $28 million increase in investment income.")
+    assert {-536e6, -339e6} <= set(told) and -28e6 not in told
+    assert -79e6 in paragraph_numbers("Our underwriting profit of $501 million was $79 million less than in 2024.")
+    assert -24e6 not in paragraph_numbers("decreases of $657 million from gains, partially offset by an increase of $20 million from fees and $24 million from income")
+
+
+def test_a_tax_charge_in_brackets_is_told_by_its_size_and_a_loss_is_not(tmp_path) -> None:
+    refs = _folder(tmp_path, rows=[["(in millions)", "2026", "2025"], ["Income tax provision", "(117.6)", "(37.4)"], ["Loss before income taxes", "(50.2)", "(61.0)"],
+                                  ["Deferred income taxes", "(17.1)", "(26.8)"]])
+    assert _wrong(refs, "所得税费用从 0.374 亿美元升至 1.176 亿美元", "a#table-p1:r2c3", "a#table-p1:r2c2") == []
+    assert _wrong(refs, "所得税费用为 1.276 亿美元", "a#table-p1:r2c2")
+    assert _wrong(refs, "利润为 0.502 亿美元", "a#table-p1:r3c2")
+    assert _wrong(refs, "递延所得税变动为 0.171 亿美元", "a#table-p1:r4c2")
+
+
+def test_one_measure_is_added_up_over_the_years_cited(tmp_path) -> None:
+    facts = [("dividends", f"{y}-12-31", v) for y, v in ((2023, 30.91e8), (2024, 13.02e8), (2025, 15.32e8))]
+    facts += [("net_income", f"{y}-12-31", v) for y, v in ((2023, 9.33e8), (2024, 10.77e8), (2025, 16.45e8))]
+    facts += [("assets", "2025-12-31", 1645.72e8), ("equity", "2025-12-31", 159.45e8), ("debt", "2025-12-31", 371.02e8)]
+    refs = _folder(tmp_path, facts)
+    ids = [f"a:{m}:{end}" for m, end, _ in facts]
+    assert _wrong(refs, "2023 至 2025 年分红合计 59.25 亿美元，高于同期净利润 36.55 亿美元", *ids) == []
+    assert _wrong(refs, "2023 至 2025 年分红合计 58.25 亿美元", *ids)
