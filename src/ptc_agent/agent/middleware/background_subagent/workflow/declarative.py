@@ -29,12 +29,13 @@ STEP_ACTIONS = ("data", "evidence", "lookup", "check_claims", "render_claims", "
 DELIVERABLES = ("claims", "findings", "text")
 _STEP_KEYS = {
     "id", "by", "goal", "needs", "inputs", "deliverable", "acceptance", "gate", "closed",
-    "with", "optional", "when", "timeout", "max", "title",
+    "with", "optional", "when", "timeout", "size", "max", "title",
 }
+SIZES = ("small", "standard", "large")
 _CARD_KEYS = (
     "purpose", "use_when", "avoid_when", "returns", "side_effects", "params", "permissions", "takes_messages",
 )
-_PLAN_KEYS = {"name", "description", "steps", "output", "evidence", "protected", "where", *_CARD_KEYS}
+_PLAN_KEYS = {"name", "description", "steps", "output", "evidence", "fill", "protected", "where", *_CARD_KEYS}
 
 
 class PlanError(ValueError):
@@ -67,6 +68,8 @@ def plan_problems(
         problems.append(f"unknown plan fields: {', '.join(unknown)}")
     if plan.get("evidence") not in (None, "research", "board"):
         problems.append("evidence must be 'research' (a delivered company research) or 'board' (what the team found)")
+    if not isinstance(plan.get("fill", True), bool):
+        problems.append("fill must be true or false")
     steps = plan.get("steps")
     if not isinstance(steps, list) or not steps:
         return [*problems, "steps must be a non-empty list"]
@@ -137,6 +140,8 @@ def _step_problems(step: dict[str, Any], roles: Any, workflows: Any) -> list[str
     deliverable = step.get("deliverable")
     if deliverable is not None and deliverable not in DELIVERABLES and not isinstance(deliverable, dict):
         out.append(f"deliverable must be {', '.join(DELIVERABLES)} or a JSON Schema")
+    if step.get("size") not in (None, *SIZES):
+        out.append(f"size must be {', '.join(SIZES)}")
     if step.get("gate") not in (None, "none", "verified"):
         out.append("gate must be 'verified' or 'none'")
     if step.get("gate") == "verified" and (deliverable or "claims") != "claims":
@@ -185,7 +190,7 @@ def compile_plan(plan: dict[str, Any]) -> str:
         raise PlanError(problems)
     meta = {"name": name, "description": description.strip()[:500]}
     meta.update({key: plan[key] for key in _CARD_KEYS if plan.get(key) not in (None, "")})
-    body = {key: plan[key] for key in ("steps", "output", "evidence") if plan.get(key) is not None}
+    body = {key: plan[key] for key in ("steps", "output", "evidence", "fill") if plan.get(key) is not None}
     return (
         f"export const meta = {_js(meta)}\n"
         "// Declared steps, run by the shared library (workflows/_lib/plan.js).\n"

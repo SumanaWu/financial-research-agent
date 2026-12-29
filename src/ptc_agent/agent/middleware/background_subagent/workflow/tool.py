@@ -247,6 +247,9 @@ def create_run_workflow_tool(
 
     def _unknown_workflow_error(name: str) -> str:
         names = prebuilt_workflows.names() if prebuilt_workflows is not None else []
+        broken = prebuilt_workflows.problems.get(name) if prebuilt_workflows is not None else None
+        if broken:
+            return f"Workflow '{name}' exists but cannot run: {broken}. Tell the user what to correct in its file; do not do its work another way."
         available = (
             f" Available pre-built workflows: {', '.join(names)}." if names else ""
         )

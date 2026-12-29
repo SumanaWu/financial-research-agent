@@ -62,9 +62,17 @@ def test_a_plan_becomes_a_script_with_its_card() -> None:
     ({"steps": [{"id": "a", "by": "data-prep", "goal": "x", "deliverable": "text", "gate": "verified"}]}, "checks claims"),
     ({"steps": [{"id": "a", "by": "data-prep", "goal": "x", "tols": []}]}, "tols"),
     ({"output": "nope"}, "not a step"),
+    ({"steps": [{"id": "a", "by": "data-prep", "goal": "x", "size": "huge"}]}, "size must be"),
+    ({"fill": "no"}, "fill must be"),
 ])
 def test_a_plan_that_cannot_run_says_everything_wrong_with_it(change, said) -> None:
     assert any(said in p for p in plan_problems({**PLAN, **change}, roles=set(ROLES)))
+
+
+def test_a_plan_may_size_its_steps_and_turn_gap_filling_off() -> None:
+    steps = [{**PLAN["steps"][0], "size": "small"}, *PLAN["steps"][1:]]
+    ran = plan_of_script(compile_plan({**PLAN, "steps": steps, "fill": False}))
+    assert ran["fill"] is False and ran["steps"][0]["size"] == "small"
 
 
 def test_a_bad_plan_does_not_compile() -> None:

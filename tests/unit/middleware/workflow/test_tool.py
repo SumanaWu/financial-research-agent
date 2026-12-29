@@ -96,6 +96,8 @@ class FakeStore:
 
 
 class FakePrebuilt:
+    problems: dict[str, str] = {}
+
     def __init__(self, workflows: dict[str, str]) -> None:
         self.workflows = workflows
 
@@ -437,6 +439,11 @@ async def test_prebuilt_fallback_and_unknown_workflow_message() -> None:
 
     assert "Workflow: alpha" in found
     assert "Unknown workflow 'missing'." in missing
+
+    # One that was left out as invalid is not "unknown": the reason is told.
+    prebuilt.problems = {"broken": "unknown plan fields: foo"}
+    told = await workflow_tool.coroutine(workflow="broken")
+    assert "exists but cannot run" in told and "unknown plan fields: foo" in told
     assert "Available pre-built workflows: alpha" in missing
     assert ".agents/workflows/<name>.js" in missing
     # This wording alone used to read as prose, leaving the launch card it

@@ -36,7 +36,7 @@ class PrebuiltWorkflowRegistry:
         self._scripts: dict[str, str] = {}
         self._metadata: dict[str, WorkflowMeta] = {}
         self._cards: dict[str, CapabilityCard] = {}
-        #: Folders that were left out, and why (shown by ``make`` checks and logs).
+        #: Folders that were left out, and why (told to whoever asks for one, and logged).
         self.problems: dict[str, str] = {}
         workflows_dir = (root or Path.cwd()) / "workflows"
         if not workflows_dir.is_dir():
