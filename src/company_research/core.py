@@ -208,7 +208,9 @@ DEBT_WITHOUT_CURRENT = ("LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseOb
 # The same line items in the IFRS taxonomy (foreign private issuers filing
 # 20-F). Tags a company does not use are simply not found.
 IFRS_TAGS = {
-    "revenue": ["Revenue", "RevenueFromContractsWithCustomers", "RevenueFromSaleOfGoods"],
+    # The last one is a bank's total income line; it may count other income, so
+    # it is only read where the filing tags none of the others.
+    "revenue": ["Revenue", "RevenueFromContractsWithCustomers", "RevenueFromSaleOfGoods", "RevenueAndOperatingIncome"],
     "net_income": ["ProfitLossAttributableToOwnersOfParent", "ProfitLoss"],
     "assets": ["Assets"],
     "liabilities": ["Liabilities"],

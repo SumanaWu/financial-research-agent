@@ -165,6 +165,24 @@ def test_an_item_between_liabilities_and_equity_without_a_tag_is_a_gap_not_a_fai
     assert not errors and found["noncontrolling_interest"]["value"] == 120 * m and "mezzanine_equity" not in found
 
 
+def test_a_bank_under_ifrs_has_its_total_income_as_revenue() -> None:
+    from src.company_research.core import ResearchRequest, cutoff, select_facts
+
+    def year(value):
+        return {"units": {"USD": [{"start": "2024-01-01", "end": "2024-12-31", "val": value, "accn": "0000000001-25-000001", "fy": 2024, "fp": "FY", "form": "20-F", "filed": "2025-02-14"}]}}
+
+    filings = [{"accessionNumber": "0000000001-25-000001", "form": "20-F", "acceptanceDateTime": "2025-02-14T16:00:00.000Z", "reportDate": "2024-12-31"}]
+    limit = cutoff(ResearchRequest(cik="1", as_of="2025-06-30"))
+
+    def revenue(**tags):
+        rows = select_facts({"facts": {"ifrs-full": {t: year(v) for t, v in tags.items()}}}, filings, limit)
+        return [r["value"] for r in rows if r["metric"] == "revenue"]
+
+    assert revenue(RevenueAndOperatingIncome=49e9, ProfitLoss=7e9) == [49e9]
+    # Revenue itself comes first: the other line may count other income.
+    assert revenue(RevenueAndOperatingIncome=49e9, Revenue=45e9) == [45e9]
+
+
 def test_a_redemption_value_told_in_a_note_is_no_line_of_the_balance_sheet() -> None:
     m = 1e6
     sheet = {"Assets": 2_920.7 * m, "Liabilities": 1_290.9 * m, "MinorityInterest": 2.1 * m, "LiabilitiesAndStockholdersEquity": 2_920.7 * m,
