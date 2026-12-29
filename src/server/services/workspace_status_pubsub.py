@@ -170,9 +170,6 @@ ChannelWaitFn = Callable[
     [Optional[float]], Awaitable[Tuple[str, Optional[dict]]]
 ]
 
-# Historical alias — subscribe_to_status yields the same tri-state wait fn.
-WaitFn = ChannelWaitFn
-
 
 async def _publish(channel: str, payload: dict, extra: Optional[dict]) -> None:
     """Best-effort publish. Never raises. See ``publish_status_change``."""

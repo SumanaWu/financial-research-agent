@@ -373,11 +373,6 @@ class BackgroundTaskRegistry:
 
             return task
 
-    async def get_pending_tasks(self) -> list[BackgroundTask]:
-        """Return all tasks that haven't completed yet."""
-        async with self._lock:
-            return [task for task in self._tasks.values() if task.is_pending]
-
     async def get_all_tasks(self) -> list[BackgroundTask]:
         """Return all registered tasks — infrastructure view (teardown,
         liveness, workflow child cancellation). What the agent is shown in

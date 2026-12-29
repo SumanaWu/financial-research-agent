@@ -337,9 +337,6 @@ def annual_table(metrics, observations, kind: str = "general") -> tuple[list[str
     return lines, ids
 
 
-QUARTER_METRICS = BASE_METRICS[:4]
-
-
 def quarter_table(series, kind: str = "general") -> tuple[list[str], set[str]]:
     from .core import INDUSTRY_NOT_APPLICABLE
 
@@ -642,6 +639,8 @@ def non_gaap_tables(filings) -> list[dict]:
                 if NON_GAAP.search((p.get("heading") or "") + " " + p["text"][:400]):
                     found.append(p)
     return found[:8]
+
+
 # Rows of one table a brief shows (the rest stay citable in the evidence file).
 MAX_BRIEF_ROWS = 40
 # Speaker turns of an earnings call a section reads.

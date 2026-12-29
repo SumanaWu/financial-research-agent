@@ -3,7 +3,6 @@
 from typing import Dict, Any, List, Optional
 from dataclasses import dataclass, field
 from datetime import datetime
-import json
 import logging
 
 from .pricing_utils import calculate_total_cost
@@ -360,74 +359,6 @@ class TokenUsageTracker:
             
         return summary
     
-    def print_summary(self) -> None:
-        """Print a formatted summary of token usage."""
-        summary = self.get_summary()
-        
-        print("\n" + "="*60)
-        print("TOKEN USAGE SUMMARY")
-        print("="*60)
-        
-        print(f"\nSession Duration: {summary['session_duration_seconds']:.1f} seconds")
-        print(f"Total API Calls: {summary['total_calls']}")
-        
-        # Show totals and averages
-        if summary['total_calls'] > 0:
-            avg_input = summary['total_input_tokens'] / summary['total_calls']
-            avg_output = summary['total_output_tokens'] / summary['total_calls']
-            avg_total = summary['total_tokens'] / summary['total_calls']
-            
-            print("\nTotal Token Usage:")
-            print(f"  Total Input:      {summary['total_input_tokens']:,}")
-            if summary.get('total_cached_tokens', 0) > 0:
-                print(f"    - Cached:       {summary['total_cached_tokens']:,}")
-                print(f"    - Regular:      {summary['total_input_tokens'] - summary['total_cached_tokens']:,}")
-            else:
-                # Always show cached status even if 0
-                print("    - Cached:       0")
-            print(f"  Total Output:     {summary['total_output_tokens']:,}")
-            print(f"  Total Combined:   {summary['total_tokens']:,}")
-            if summary.get('total_reasoning_tokens', 0) > 0:
-                print(f"  Total Reasoning:  {summary['total_reasoning_tokens']:,}")
-            
-            print("\nAverage per Call:")
-            print(f"  Avg Input:        {avg_input:.0f}")
-            print(f"  Avg Output:       {avg_output:.0f}")
-            print(f"  Avg Total:        {avg_total:.0f}")
-            if summary['total_reasoning_tokens'] > 0:
-                avg_reasoning = summary['total_reasoning_tokens'] / summary['total_calls']
-                print(f"  Avg Reasoning:    {avg_reasoning:.0f}")
-        
-        print("\n" + "="*60)
-    
-    def export_to_json(self, filepath: str) -> None:
-        """Export token usage data to JSON file.
-        
-        Args:
-            filepath: Path to save the JSON file
-        """
-        data = {
-            'summary': self.get_summary(),
-            'records': [
-                {
-                    'timestamp': r.timestamp.isoformat(),
-                    'model': r.model,
-                    'operation': r.operation,
-                    'input_tokens': r.input_tokens,
-                    'output_tokens': r.output_tokens,
-                    'total_tokens': r.total_tokens,
-                    'reasoning_tokens': r.reasoning_tokens,
-                    'metadata': r.metadata
-                }
-                for r in self.records
-            ]
-        }
-        
-        with open(filepath, 'w') as f:
-            json.dump(data, f, indent=2)
-        
-        logger.info(f"Token usage data exported to {filepath}")
-    
     def estimate_cost(self, pricing: Optional[Dict[str, Dict[str, float]]] = None, use_config: bool = True) -> Dict[str, float]:
         """Estimate cost based on token usage with support for tiered pricing.
 
@@ -544,50 +475,8 @@ class TokenUsageTracker:
             result['cache_1h_cost'] = total_cache_1h_cost
 
         return result
+
     
-    def print_cost_estimate(self, pricing: Optional[Dict[str, Dict[str, float]]] = None) -> None:
-        """Print estimated costs with support for multiple cache types.
-
-        Args:
-            pricing: Optional pricing dictionary
-        """
-        costs = self.estimate_cost(pricing)
-
-        if costs and costs['total_cost'] > 0:
-            print("\n" + "="*60)
-            print("ESTIMATED COST")
-            print("="*60)
-
-            # Calculate average cost per call
-            total_calls = len(self.records)
-            avg_cost = costs['total_cost'] / total_calls if total_calls > 0 else 0
-
-            print(f"\nTotal Cost:     ${costs['total_cost']:.4f}")
-            print(f"Average/Call:   ${avg_cost:.4f}")
-
-            # Build breakdown with all cost types
-            breakdown_parts = []
-            breakdown_parts.append(f"${costs['input_cost']:.4f} (input)")
-
-            if costs.get('cached_cost', 0) > 0:
-                breakdown_parts.append(f"${costs['cached_cost']:.4f} (cache hit)")
-
-            if costs.get('cache_storage_cost', 0) > 0:
-                breakdown_parts.append(f"${costs['cache_storage_cost']:.4f} (cache storage)")
-
-            if costs.get('cache_5m_cost', 0) > 0:
-                breakdown_parts.append(f"${costs['cache_5m_cost']:.4f} (cache 5m)")
-
-            if costs.get('cache_1h_cost', 0) > 0:
-                breakdown_parts.append(f"${costs['cache_1h_cost']:.4f} (cache 1h)")
-
-            breakdown_parts.append(f"${costs['output_cost']:.4f} (output)")
-
-            print(f"\nBreakdown:      {' + '.join(breakdown_parts)}")
-
-            print("="*60)
-
-
 # Global token tracker instance (optional, for convenience)
 _global_tracker: Optional[TokenUsageTracker] = None
 

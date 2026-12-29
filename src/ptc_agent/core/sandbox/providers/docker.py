@@ -1094,11 +1094,6 @@ def _upload_tar(entries: Sequence[tuple[bytes, str]], uid: int, gid: int) -> byt
     return buf.getvalue()
 
 
-def _shell_escape(value: str) -> str:
-    """Shell-escape a value for use in an export command."""
-    return "'" + value.replace("'", "'\\''") + "'"
-
-
 def _is_container_gone(exc: Exception) -> bool:
     """Check if an exception indicates the container no longer exists."""
     msg = str(exc).lower()

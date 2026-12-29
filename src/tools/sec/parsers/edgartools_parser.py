@@ -15,18 +15,6 @@ from ..types import SECSection, FilingType
 logger = logging.getLogger(__name__)
 
 
-# Patterns for detecting row types (case-insensitive)
-TOTAL_PATTERNS = [
-    r"^total\s",  # "Total assets", "Total liabilities"
-    r"\stotal$",  # "Net income total"
-    r"^net\s(?:income|loss|sales|revenue|cash)",  # "Net income", "Net sales"
-]
-SUBTOTAL_PATTERNS = [
-    r"^total\s(?:current|non-current|operating)",  # "Total current assets"
-    r"(?:current|non-current)\s.*total$",
-]
-
-
 class EdgarToolsParser(BaseSECParser):
     """
     Parser using edgartools for direct SEC EDGAR access.
@@ -394,14 +382,4 @@ class EdgarToolsParser(BaseSECParser):
                 return filing.text()
             except Exception as e:
                 logger.warning(f"Failed to get filing text: {e}")
-        return None
-
-    def get_filing_markdown(self, symbol: str, filing_type: FilingType) -> Optional[str]:
-        """Get full filing as markdown."""
-        filing = self.get_latest_filing(symbol, filing_type)
-        if filing:
-            try:
-                return filing.markdown()
-            except Exception as e:
-                logger.warning(f"Failed to get filing markdown: {e}")
         return None

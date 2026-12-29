@@ -66,7 +66,6 @@ from .provenance import (
 # Compaction middleware
 from .compaction import (
     CompactionMiddleware,
-    DEFAULT_SUMMARY_PROMPT,
     count_tokens_tiktoken,
     resolve_compaction_client,
 )
@@ -161,7 +160,6 @@ __all__ = [
     "ProvenanceMiddleware",
     # Compaction
     "CompactionMiddleware",
-    "DEFAULT_SUMMARY_PROMPT",
     "count_tokens_tiktoken",
     "resolve_compaction_client",
     # Skills

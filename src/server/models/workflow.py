@@ -6,7 +6,6 @@ historical workflow states from LangGraph checkpoints.
 """
 
 from typing import Optional, List, Dict, Any
-from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.llms.reasoning import ReasoningLevel
@@ -182,107 +181,6 @@ def serialize_state_snapshot(state: Optional[Dict[str, Any]]) -> Optional[Dict[s
     return serialized_state
 
 
-class PlanStepResponse(BaseModel):
-    """Represents a single step in the research plan."""
-    title: str = Field(..., description="Step title")
-    description: str = Field(..., description="Step description")
-    step_type: str = Field(..., description="Step type (RESEARCH, TECHNICAL, DATA)")
-    execution_res: Optional[str] = Field(None, description="Execution result if completed")
-    agent: Optional[str] = Field(None, description="Agent assigned to this step")
-
-
-class PlanResponse(BaseModel):
-    """Represents the research plan."""
-    title: str = Field(..., description="Plan title")
-    market_type: Optional[str] = Field(None, description="Market type (e.g. US stocks, China A-shares)")
-    locale: Optional[str] = Field(None, description="Locale (zh-CN, en-US, etc.)")
-    steps: List[PlanStepResponse] = Field(default_factory=list, description="Plan steps")
-
-
-class ObservationResponse(BaseModel):
-    """Represents an agent observation."""
-    step_type: str = Field(..., description="Type of step (RESEARCH, TECHNICAL, DATA)")
-    content: List[str] = Field(default_factory=list, description="Observation content")
-
-
-class WorkflowStateResponse(BaseModel):
-    """
-    Complete workflow state response including all execution data.
-
-    This represents the full state of a workflow thread retrieved from
-    LangGraph checkpoints, suitable for displaying historical execution
-    in the frontend.
-    """
-    thread_id: str = Field(..., description="Thread/conversation ID")
-    checkpoint_id: Optional[str] = Field(None, description="Current checkpoint ID")
-
-    # Core workflow data
-    messages: List[Dict[str, Any]] = Field(default_factory=list, description="All conversation messages")
-    plan: Optional[PlanResponse] = Field(None, description="Research plan with steps")
-    observations: List[ObservationResponse] = Field(default_factory=list, description="Agent observations")
-    final_report: Optional[str] = Field(None, description="Final generated report")
-
-    # State metadata
-    research_topic: Optional[str] = Field(None, description="Research topic/query")
-    market_type: Optional[str] = Field(None, description="Market type identified")
-    locale: Optional[str] = Field(None, description="Locale/language")
-    deepthinking: bool = Field(False, description="Deep thinking mode enabled")
-    auto_accepted_plan: bool = Field(True, description="Plan auto-accepted")
-
-    # Execution metadata
-    plan_iterations: int = Field(0, description="Number of plan iterations")
-    completed: bool = Field(False, description="Workflow completed")
-    next_nodes: List[str] = Field(default_factory=list, description="Next nodes to execute")
-
-    # Timestamps
-    created_at: Optional[datetime] = Field(None, description="Checkpoint creation timestamp")
-    updated_at: Optional[datetime] = Field(None, description="Last update timestamp")
-
-    model_config = ConfigDict(json_schema_extra={
-        "example": {
-            "thread_id": "3d4e5f6g-7h8i-9j0k-1l2m-3n4o5p6q7r8s",
-            "checkpoint_id": "1ef1234-...",
-            "messages": [
-                {"role": "human", "content": "Analyze AAPL stock price"},
-                {"role": "ai", "content": "I will analyze AAPL stock price for you..."}
-            ],
-            "plan": {
-                "title": "AAPL Stock Analysis Plan",
-                "market_type": "US",
-                "steps": [
-                    {
-                        "title": "Get AAPL basic info",
-                        "description": "Fetch company fundamentals",
-                        "step_type": "DATA",
-                        "execution_res": "completed"
-                    }
-                ]
-            },
-            "final_report": "AAPL stock analysis report...",
-            "research_topic": "AAPL Stock Analysis",
-            "completed": True
-        }
-    })
-
-
-class ThreadListItem(BaseModel):
-    """Represents a single thread in the thread list."""
-    thread_id: str = Field(..., description="Thread ID")
-    query: Optional[str] = Field(None, description="Initial query/topic")
-    checkpoint_count: int = Field(0, description="Number of checkpoints")
-    last_updated: Optional[datetime] = Field(None, description="Last update timestamp")
-    created_at: Optional[datetime] = Field(None, description="Creation timestamp")
-    status: str = Field("unknown", description="Workflow status (completed, interrupted, failed)")
-
-
-class ThreadListResponse(BaseModel):
-    """Response for listing all workflow threads."""
-    threads: List[ThreadListItem] = Field(default_factory=list, description="List of threads")
-    total: int = Field(0, description="Total number of threads")
-    limit: Optional[int] = Field(None, description="Limit applied")
-    offset: Optional[int] = Field(None, description="Offset applied")
-
-
 class CheckpointMetadata(BaseModel):
     """
     Checkpoint metadata from LangGraph v1 StateSnapshot.
@@ -329,81 +227,6 @@ class TaskInfo(BaseModel):
             "error_message": None,
             "has_interrupts": False,
             "interrupt_count": 0
-        }
-    })
-
-
-class CheckpointResponse(BaseModel):
-    """
-    Single checkpoint snapshot from LangGraph v1.
-
-    Represents the state of the workflow at a specific point in time.
-    """
-    checkpoint_id: str = Field(..., description="Unique checkpoint identifier")
-    parent_checkpoint_id: Optional[str] = Field(None, description="Parent checkpoint for lineage tracking")
-    created_at: Optional[datetime] = Field(None, description="Checkpoint creation timestamp")
-    metadata: CheckpointMetadata = Field(..., description="Checkpoint metadata")
-    next_nodes: List[str] = Field(default_factory=list, description="Next nodes to execute")
-    pending_tasks: int = Field(0, description="Number of pending tasks")
-    tasks: List[TaskInfo] = Field(default_factory=list, description="Detailed task information including errors and interrupts")
-    completed: bool = Field(False, description="Whether workflow is completed at this checkpoint")
-    state_preview: Dict[str, Any] = Field(
-        default_factory=dict,
-        description="Preview of important state fields"
-    )
-
-    model_config = ConfigDict(json_schema_extra={
-        "example": {
-            "checkpoint_id": "1ef663ba-28fe-6528-8002-5a559208592c",
-            "parent_checkpoint_id": "1ef663ba-28f9-6ec4-8001-31981c2c39f8",
-            "created_at": "2024-08-29T19:19:38.821749+00:00",
-            "metadata": {
-                "source": "loop",
-                "step": 2,
-                "writes": {"planner": {"current_plan": {}}}
-            },
-            "next_nodes": [],
-            "pending_tasks": 0,
-            "completed": True,
-            "state_preview": {
-                "research_topic": "AAPL Stock Analysis",
-                "plan_iterations": 1,
-                "has_final_report": True,
-                "message_count": 5
-            }
-        }
-    })
-
-
-class CheckpointHistoryResponse(BaseModel):
-    """
-    Response for checkpoint history endpoint.
-
-    Contains a list of checkpoint snapshots ordered chronologically (newest first).
-    """
-    thread_id: str = Field(..., description="Thread ID")
-    total_checkpoints: int = Field(..., description="Total number of checkpoints returned")
-    checkpoints: List[CheckpointResponse] = Field(
-        default_factory=list,
-        description="List of checkpoint snapshots (newest first)"
-    )
-
-    model_config = ConfigDict(json_schema_extra={
-        "example": {
-            "thread_id": "3d4e5f6g-7h8i-9j0k-1l2m-3n4o5p6q7r8s",
-            "total_checkpoints": 4,
-            "checkpoints": [
-                {
-                    "checkpoint_id": "1ef663ba-28fe-6528-8002-5a559208592c",
-                    "parent_checkpoint_id": "1ef663ba-28f9-6ec4-8001-31981c2c39f8",
-                    "created_at": "2024-08-29T19:19:38.821749+00:00",
-                    "metadata": {"source": "loop", "step": 2, "writes": {}},
-                    "next_nodes": [],
-                    "pending_tasks": 0,
-                    "completed": True,
-                    "state_preview": {"research_topic": "AAPL Stock Analysis"}
-                }
-            ]
         }
     })
 

@@ -185,12 +185,6 @@ def get_fetch_service() -> FetchService:
     return _fetch_service
 
 
-def reset_fetch_service() -> None:
-    """Drop the singleton (tests / config reload)."""
-    global _fetch_service
-    _fetch_service = None
-
-
 def _get_extraction_model() -> str:
     """Get the configured extraction model.
     Priority: context override (user pref) > agent_config.yaml llm.fetch > llm.background > llm.name.

@@ -151,7 +151,6 @@ class ChatAuthResult:
     burst_slot_id: Optional[str] = None  # ZSET member held for this request
 
 
-
 # ---------------------------------------------------------------------------
 # Burst guard (the shared ZSET slot primitive, keyed per user — stays in
 # finworkbench)
@@ -714,17 +713,6 @@ async def _lacks_scope(user_id: str, scope: str, *, plan_changed: bool = False) 
     return scopes is not None and scope not in scopes
 
 
-def require_scope(scope: str):
-    """FastAPI dependency factory — checks user has scope. No-op in OSS mode."""
-    async def check(user_id: str = Depends(get_current_user_id)):
-        if not platform_gating_active():
-            return user_id  # OSS mode: everything allowed
-        if await _lacks_scope(user_id, scope):
-            raise HTTPException(403, detail=f"Requires scope: {scope}")
-        return user_id
-    return Depends(check)
-
-
 # ---------------------------------------------------------------------------
 # Workspace entitlement enforcement (hybrid scope + count quota; OSS no-op)
 # ---------------------------------------------------------------------------
@@ -916,7 +904,6 @@ DISPLAYED_ENTITLEMENTS: dict[str, tuple[str, str]] = {
     **_SPEC_ENTITLEMENTS,
     "always_on": (ALWAYS_ON_SCOPE, ALWAYS_ON_QUOTA),
 }
-
 
 
 async def _assert_hybrid_gate(

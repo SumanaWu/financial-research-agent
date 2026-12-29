@@ -33,7 +33,6 @@ from __future__ import annotations
 import ast
 import contextlib
 import hashlib
-import json
 import re
 import time
 from collections.abc import Awaitable, Callable, Iterable
@@ -888,7 +887,3 @@ def line(entry: dict[str, Any], graded: dict[str, str] | None = None) -> str:
     if entry.get("sources"):
         out += f" 〔来源：{'；'.join(entry['sources'])}〕"
     return out
-
-
-def board_json(entries: list[dict[str, Any]]) -> str:
-    return json.dumps(entries, ensure_ascii=False)

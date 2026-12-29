@@ -57,29 +57,6 @@ class TodoItem(BaseModel):
         return v
 
 
-def validate_single_in_progress(todos: List[TodoItem]) -> tuple[bool, List[str]]:
-    """Validate that only one todo is in_progress.
-
-    Args:
-        todos: List of TodoItem objects to validate
-
-    Returns:
-        Tuple of (is_valid, list_of_errors)
-    """
-    in_progress_count = sum(1 for todo in todos if todo.status == TodoStatus.IN_PROGRESS)
-
-    if in_progress_count == 0:
-        return False, ["No todo is marked as in_progress. Exactly one todo should be in_progress."]
-    elif in_progress_count > 1:
-        in_progress_todos = [todo.content for todo in todos if todo.status == TodoStatus.IN_PROGRESS]
-        return False, [
-            f"Multiple todos marked as in_progress: {', '.join(in_progress_todos)}. "
-            "Only ONE todo should be in_progress at a time."
-        ]
-
-    return True, []
-
-
 def validate_todo_list_dict(todos: List[Dict[str, Any]]) -> tuple[bool, List[str]]:
     """Validate a list of todos in dictionary format.
 

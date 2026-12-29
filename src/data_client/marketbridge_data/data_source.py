@@ -60,6 +60,7 @@ def normalize_series(rows: list[dict], *, ref: InstrumentRef, schema: str) -> Se
         ts_of=lambda row: int(row["time"]) if row.get("time") else 0,
     )
 
+
 # FMP-style interval → marketbridge-data (timespan, multiplier). Second bars are
 # WS-only (forming-bar stream) — deliberately absent here.
 INTERVAL_MAP: dict[str, tuple[str, int]] = {
@@ -295,7 +296,3 @@ class MarketBridgeDataSource:
 
     async def close(self) -> None:
         await self.client.close()
-
-
-# Backward-compatible alias
-MarketBridgeDataPriceProvider = MarketBridgeDataSource

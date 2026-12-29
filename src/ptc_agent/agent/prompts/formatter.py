@@ -19,13 +19,6 @@ from ptc_agent.core.paths import LEGACY_ROOT_TOOLS_DIR, SandboxLayout, Workspace
 
 logger = structlog.get_logger(__name__)
 
-TOOL_SUMMARY_TEMPLATE = """
-{server_name}:
-{tools}
-"""
-
-TOOL_ITEM_TEMPLATE = "  - {tool_name}({parameters}) -> {return_type}: {description}"
-
 # Hard caps for untrusted (source 'user') server-level text
 # rendered into the prompt. Match the API write-time caps so a user can't
 # balloon the prompt.

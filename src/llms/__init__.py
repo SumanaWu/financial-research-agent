@@ -23,7 +23,7 @@ _patch_langchain_openai_reasoning_status()
 # parallel tool calls' arguments.
 _install_responses_stream_bridge()
 
-from .llm import LLM, ModelConfig, create_llm, get_llm_by_type, get_configured_llm_models, get_input_modalities, should_enable_caching
+from .llm import LLM, ModelConfig, create_llm, get_llm_by_type, get_configured_llm_models, get_input_modalities
 from .api_call import (
     make_api_call,
     parse_structured_output,
@@ -33,7 +33,6 @@ from .api_call import (
 from .content_utils import (
     get_message_content,
     format_llm_content,
-    repair_json_output,
     extract_json_from_content
 )
 from .token_counter import (
@@ -43,17 +42,12 @@ from .token_counter import (
     reset_global_tracker,
     extract_token_usage
 )
-from .result_logger import (
-    ResultLogger,
-    get_result_logger
-)
 
 
-__all__ = ['LLM', 'ModelConfig', 'create_llm', 'get_llm_by_type', 'get_configured_llm_models', 'get_input_modalities', 'should_enable_caching',
+__all__ = ['LLM', 'ModelConfig', 'create_llm', 'get_llm_by_type', 'get_configured_llm_models', 'get_input_modalities',
            'make_api_call', 'parse_structured_output', 'maybe_disable_streaming',
-           'create_messages', 'get_message_content', 'format_llm_content', 'repair_json_output', 'extract_json_from_content',
+           'create_messages', 'get_message_content', 'format_llm_content', 'extract_json_from_content',
            'extract_token_usage',
            'TokenUsageTracker', 'TokenUsageRecord',
            'get_global_tracker', 'reset_global_tracker',
-           'ResultLogger', 'get_result_logger',
            ]

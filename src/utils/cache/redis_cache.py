@@ -722,17 +722,6 @@ class RedisCacheClient:
             "enabled": self.enabled,
         }
 
-    def reset_stats(self) -> None:
-        """Reset cache statistics."""
-        self.stats = {
-            "hits": 0,
-            "misses": 0,
-            "sets": 0,
-            "deletes": 0,
-            "errors": 0,
-        }
-        logger.info("Cache statistics reset")
-
 
 # Global cache client instance
 _cache_client: Optional[RedisCacheClient] = None

@@ -333,7 +333,6 @@ ComputerRemovePrincipal = Annotated[
 ReadUserId = Annotated[str, Depends(_user_of(_READ))]
 RunUserId = Annotated[str, Depends(_user_of(_RUN))]
 WorkspaceWriteUserId = Annotated[str, Depends(_user_of(_WORKSPACE_WRITE))]
-WorkspaceSendUserId = Annotated[str, Depends(_user_of(_WORKSPACE_SEND))]
 ComputerWriteUserId = Annotated[str, Depends(_user_of(_COMPUTER_WRITE))]
 DataReadUserId = Annotated[str, Depends(_user_of(require_scopes("data:read")))]
 ComputerEndUserId = Annotated[str, Depends(_user_of(_COMPUTER_END))]

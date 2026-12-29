@@ -48,7 +48,6 @@ _LAZY_IMPORTS = {
     "DaytonaBackend": ".backends",
     "SandboxBackend": ".backends",
     "SessionProvider": ".graph",
-    "build_ptc_graph": ".graph",
     "build_ptc_graph_with_session": ".graph",
     "SubagentCompiler": ".subagents",
     "SubagentDefinition": ".subagents",
@@ -77,7 +76,6 @@ __all__ = [
     "PTCAgent",
     # Graph factory
     "SessionProvider",
-    "build_ptc_graph",
     "build_ptc_graph_with_session",
     # Utilities
     "configure_logging",

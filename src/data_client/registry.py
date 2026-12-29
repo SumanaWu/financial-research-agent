@@ -143,6 +143,7 @@ _SOURCE_REGISTRY: dict[str, tuple[Any, Any]] = {
     "yfinance": (_yfinance_available, _build_yfinance_source),
 }
 
+
 @dataclass(frozen=True)
 class NewsGate:
     """Who may target a news source by name: a feature flag plus a locale prefix."""
@@ -321,9 +322,6 @@ async def get_market_data_provider() -> MarketDataSource:
 
         return _market_data_provider
 
-
-# Backward-compatible alias
-get_price_provider = get_market_data_provider
 
 # ---------------------------------------------------------------------------
 # News data provider factory

@@ -675,17 +675,6 @@ class PTCSandbox:
         if not self._work_dir:
             self._work_dir = self.runtime.working_dir
 
-    async def refresh_tools(self, **kwargs: Any) -> dict[str, Any]:
-        """Force-rebuild all sandbox tool modules and packages.
-
-        Delegates to :meth:`sync_sandbox_assets` with ``force_refresh=True``.
-        Accepts the same keyword arguments as ``sync_sandbox_assets``.
-        """
-        kwargs.setdefault("force_refresh", True)
-        kwargs.setdefault("reusing_sandbox", True)
-        result = await self.sync_sandbox_assets(**kwargs)
-        return {"success": True, "refreshed_modules": result.refreshed_modules}
-
     async def setup(self) -> None:
         """Set up the sandbox environment.
 
@@ -942,12 +931,9 @@ class PTCSandbox:
 
     # ── Unified manifest helpers ────────────────────────────────────────
 
-
     # ── Unified manifest I/O ─────────────────────────────────────────
 
-
     # ── Unified sync entry point ─────────────────────────────────────
-
 
     async def _ensure_sandbox_connected(self) -> None:
         await _reconnect.ensure_connected(self)
@@ -1020,7 +1006,6 @@ class PTCSandbox:
 
         return rebind
 
-
     # Bound concurrent discovery so a burst of servers can't exhaust the
     # sandbox; one hung server still can't starve others (each runs isolated).
     _DISCOVERY_CONCURRENCY = 4
@@ -1029,7 +1014,6 @@ class PTCSandbox:
     # tools/list and the JSON write.
     _DISCOVERY_EXEC_TIMEOUT_S = 90
 
-
     @property
     def proxy_domain(self) -> str | None:
         """Hostname of the sandbox proxy, or None if unavailable."""
@@ -1037,12 +1021,10 @@ class PTCSandbox:
             return None
         return self.runtime.proxy_domain
 
-
     @staticmethod
     def _extract_sandbox_id(sandbox: object) -> str:
         """Extract a stable ID string from a sandbox object."""
         return sandbox.id if hasattr(sandbox, "id") else str(id(sandbox))
-
 
     def release_for_removal(self) -> None:
         """Let cleanup delete the sandbox though no reconnect completed on it.
@@ -1225,7 +1207,6 @@ class PTCSandbox:
     ) -> tuple[dict[str, Any] | None, set[str]]:
         return await _assets._upload_skills(self, local_skills_dirs, manifest=manifest, existing_lock=existing_lock, disabled=disabled)
 
-
     # -- mcp_setup --
 
     async def _install_dependencies(self) -> None:
@@ -1272,7 +1253,6 @@ class PTCSandbox:
 
     async def _install_package(self, package: str) -> bool:
         return await _mcp_setup._install_package(self, package)
-
 
     # -- execution --
 
@@ -1370,7 +1350,6 @@ class PTCSandbox:
 
     async def stop_preview_server(self, port: int) -> bool:
         return await _sessions.stop_preview_server(self, port)
-
 
     # -- files --
 

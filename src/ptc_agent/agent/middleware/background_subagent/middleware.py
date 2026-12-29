@@ -655,15 +655,6 @@ class BackgroundSubagentMiddleware(AgentMiddleware):
             return await handler(request)
         return await task_actions.handle_task_action(self, request, handler)
 
-    def clear_registry(self) -> None:
-        """Clear the task registry; called by the orchestrator after all tasks are handled."""
-        self.registry.clear()
-        logger.debug("Cleared background task registry")
-
-    async def cancel_all_tasks(self, *, force: bool = False) -> int:
-        """Cancel all pending background tasks; returns the number cancelled."""
-        return await self.registry.cancel_all(force=force)
-
     @property
     def pending_task_count(self) -> int:
         """Get the number of pending background tasks."""

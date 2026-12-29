@@ -245,14 +245,6 @@ class UserBase(BaseModel):
     )
 
 
-class UserCreate(UserBase):
-    """Request model for creating a new user."""
-
-    user_id: str = Field(
-        ..., max_length=255, description="External auth ID (e.g., Clerk, Auth0)"
-    )
-
-
 # Where a user chose to work, asked once by the desktop app's first run and
 # read only while they have no computer Home can live on: ``own_machine``
 # keeps a cloud computer from being built for them. None is a user never
@@ -345,12 +337,6 @@ class UserPreferencesBase(BaseModel):
     model_preference: Optional[ModelPreference] = Field(
         default_factory=ModelPreference, description="Model catalog, routing and tuning settings"
     )
-
-
-class UserPreferencesCreate(UserPreferencesBase):
-    """Request model for creating user preferences."""
-
-    pass
 
 
 class UserPreferencesUpdate(UserPreferencesBase):

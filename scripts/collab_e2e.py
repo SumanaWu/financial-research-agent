@@ -54,8 +54,6 @@ SCENARIOS: list[dict] = [
     {"id": "no-data", "kind": "异常", "ask": "给我 SpaceX 2023 年各业务线经审计的毛利率，做成表。", "modes": ["self", "task"]},
 ]
 
-APPROVE = {"decisions": [{"type": "approve"}]}
-
 
 def events(raw: str) -> list[tuple[str, dict]]:
     out, name = [], ""

@@ -14,9 +14,6 @@ from ptc_agent.agent.middleware.compaction.types import (
     CompactionState,
     OffloadSettings,
 )
-from ptc_agent.agent.middleware.compaction.summary_request import (
-    DEFAULT_SUMMARY_PROMPT,
-)
 from ptc_agent.agent.middleware.compaction.utils import (
     build_compaction_event,
     build_summary_message,
@@ -69,7 +66,6 @@ __all__ = [
     "CompactionState",
     "OffloadSettings",
     "Summarizer",
-    "DEFAULT_SUMMARY_PROMPT",
     "aoffload_base64_content",
     "build_compaction_event",
     "build_summary_message",

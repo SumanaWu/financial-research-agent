@@ -385,38 +385,6 @@ class BackgroundSubagentOrchestrator:
             f"marked stopped produced no result; do not re-dispatch it unless asked."
         )
 
-    def get_pending_tasks_status(self) -> dict[str, Any]:
-        """Get status of pending background tasks for CLI display.
-
-        Returns:
-            Dict with task counts and details for display
-        """
-        tasks = list(self.middleware.registry._tasks.values())
-        pending = [t for t in tasks if not t.completed]
-        settled = [t for t in tasks if t.completed]
-
-        return {
-            "total": len(tasks),
-            "pending": len(pending),
-            "completed": len(settled),
-            "pending_tasks": [
-                {
-                    "id": t.display_id,
-                    "type": t.subagent_type,
-                    "description": t.description[:50],
-                }
-                for t in pending
-            ],
-            "completed_tasks": [
-                {
-                    "id": t.display_id,
-                    "type": t.subagent_type,
-                    "status": t.terminal_status,
-                }
-                for t in settled
-            ],
-        }
-
     def has_pending_tasks(self) -> bool:
         """Check if there are any pending background tasks."""
         return self.middleware.registry.has_pending_tasks()

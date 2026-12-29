@@ -7,7 +7,7 @@ Contexts are fetched, formatted, and appended to user messages before processing
 
 from datetime import datetime
 from uuid import UUID
-from typing import Annotated, Any, Literal, Optional, List, Union
+from typing import Annotated, Any, Literal, Optional, Union
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -202,11 +202,3 @@ AdditionalContext = Annotated[
     ],
     Discriminator(lambda v: v.get("type") if isinstance(v, dict) else getattr(v, "type", None)),
 ]
-
-
-def format_additional_contexts(contexts: List[AdditionalContextBase]) -> str:
-    """Join multiple context strings into a single markdown section with a separator."""
-    if not contexts:
-        return ""
-
-    return "\n\n---\n\n" + "\n\n".join(contexts)

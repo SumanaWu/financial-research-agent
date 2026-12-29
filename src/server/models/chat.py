@@ -61,6 +61,7 @@ class ShownSend(BaseModel):
     reading: Literal["chat", "file"]
     comments: List[ShownComment]
 
+
 # Roles the chat path can VALIDLY persist into the ``messages`` channel. The
 # chat path writes ``{"role", "content"}`` dicts straight in; under DeltaChannel
 # that raw write is stored BEFORE the reducer runs, so a role must clear TWO bars:
@@ -848,10 +849,6 @@ class TTSRequest(BaseModel):
     frontend_type: Optional[str] = Field("unitTson", description="Frontend type")
 
 
-class GeneratePodcastRequest(BaseModel):
-    content: str = Field(..., description="The content of the podcast")
-
-
 class TeamAnswerRequest(BaseModel):
     """The user's answer to a question one of their subagents asked."""
 
@@ -872,5 +869,3 @@ class SubagentMessageRequest(BaseModel):
             "client names the instruction up front. Generated when omitted."
         ),
     )
-
-

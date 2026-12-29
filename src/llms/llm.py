@@ -538,6 +538,7 @@ def _merged_default_headers(params: dict, *bases: dict | None) -> dict:
     merged.update(params.get("default_headers") or {})
     return merged
 
+
 # Constructor keys a model's ``parameters`` can use to move its endpoint: the
 # OpenAI family's ``base_url``/``openai_api_base``/``api_base``, Anthropic's
 # ``anthropic_api_url``, Gemini's ``client_options``, OpenRouter's
@@ -1525,6 +1526,7 @@ def get_configured_llm_models() -> dict[str, list[str]]:
         print(f"Warning: Failed to load LLM configuration: {e}")
         return {}
 
+
 def get_input_modalities(
     model_name: str,
     custom_modalities: list[str] | None = None,
@@ -1723,29 +1725,6 @@ def _side_rule(vendor: str, image_count: int) -> int:
         if image_count >= from_count:
             side = tighter
     return side
-
-
-def should_enable_caching(model_name: str) -> bool:
-    """
-    Check if a model should enable Anthropic prompt caching.
-
-    Args:
-        model_name: The model name from llm_config.json
-
-    Returns:
-        True if the model has enable_caching=True in its parameters
-    """
-    try:
-        config = LLM.get_model_config()
-        model_info = config.get_model_config(model_name)
-        if not model_info:
-            return False
-
-        # Check if model has enable_caching in parameters
-        parameters = model_info.get("parameters", {})
-        return parameters.get("enable_caching", False)
-    except Exception:
-        return False
 
 
 def ensure_model_in_manifest(model_name: str) -> None:

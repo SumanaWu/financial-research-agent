@@ -93,6 +93,7 @@ Then organize naturally using markdown headers.
 Write as if briefing a colleague who needs to continue your work without repeating what's done.
 </output_format>"""
 
+
 def keeps_turns(preserved: Sequence[AnyMessage]) -> bool:
     """Whether a summary leaves a turn word for word after it: an answer or a
     tool result, not only the user's newest message, which a summary that
@@ -306,9 +307,6 @@ def summary_prompt(kind: SummaryKind, keeps: bool, notes: bool = False, *, carri
     if prompt is None:
         raise ValueError(f"a {kind} summary is never followed by a carried step")
     return prompt
-
-
-DEFAULT_SUMMARY_PROMPT = summary_prompt("transcript", True)
 
 
 def finished_summary(text: str) -> str | None:

@@ -67,9 +67,3 @@ class ParsingFailedError(ParserError):
     """Raised when parsing fails completely."""
 
     pass
-
-
-class SectionNotFoundError(ParserError):
-    """Raised when a requested section cannot be found."""
-
-    pass

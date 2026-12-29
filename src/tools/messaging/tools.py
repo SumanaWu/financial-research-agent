@@ -177,11 +177,6 @@ def _refusal(
     return _result(status, code, message), artifact
 
 
-def send_result(data: dict[str, Any]) -> tuple[str, dict[str, Any]]:
-    """The gateway's delivery answer: what the model reads, and the artifact."""
-    return format_send_result(data), send_artifact(data)
-
-
 def format_send_result(data: dict[str, Any]) -> str:
     """The gateway's delivery answer, as the model reads it."""
     status = data.get("status") or "failed"

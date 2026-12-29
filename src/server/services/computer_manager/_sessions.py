@@ -84,15 +84,6 @@ class SessionCacheMixin:
             raise WorkspaceNotOnComputer(workspace_id)
         return self._binding_from_computer(workspace_id, computer)
 
-    async def binding_for_computer(self, computer_id: str) -> ComputerBinding:
-        """A machine operation names no project, so the binding carries none."""
-        from src.server.database.computer import get_computer
-
-        computer = await get_computer(computer_id)
-        if computer is None:
-            raise ValueError(f"Computer {computer_id} not found")
-        return self._binding_from_computer("", computer)
-
     async def workspace_row(self, workspace_id: str) -> Optional[Dict[str, Any]]:
         """The project row, for callers that need its columns and not the machine's."""
         return await db_get_workspace(workspace_id)

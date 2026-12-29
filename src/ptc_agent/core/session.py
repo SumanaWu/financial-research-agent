@@ -341,17 +341,6 @@ class Session:
             f"borrowed_global={not self._owns_mcp_registry}",
         )
 
-    async def get_sandbox(self) -> PTCSandbox | None:
-        """Get the sandbox for this session (initializes if needed).
-
-        Returns:
-            PTCSandbox instance
-        """
-        if not self._initialized:
-            await self.initialize()
-
-        return self.sandbox
-
     def refresh_builtin_registry(self) -> MCPRegistry | None:
         """Follow the global snapshot a background reconnect has replaced.
 

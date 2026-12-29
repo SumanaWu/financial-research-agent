@@ -967,7 +967,6 @@ async def write_watchlist_diff(cur: Any, diff: WatchlistDiff, user_id: str) -> N
 # =============================================================================
 
 
-_PREFERENCE_KEYS = ("risk_preference", "investment_preference", "agent_preference", "other_preference")
 # Keys exposed to the agent in preference.json. `other_preference` and
 # `model_preference` are server-managed JSONB columns (onboarding state,
 # platform flags, model routing) — keeping them out of the agent's view means

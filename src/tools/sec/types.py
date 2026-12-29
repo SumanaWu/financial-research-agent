@@ -160,43 +160,6 @@ class SECSection(BaseModel):
         return cls(title=title, content=content, length=len(content))
 
 
-class SECFiling(BaseModel):
-    """Parsed SEC filing with metadata and sections."""
-
-    symbol: str
-    filing_type: FilingType
-    filing_date: str
-    period_end: Optional[str] = None
-    cik: Optional[str] = None
-    source_url: Optional[str] = None
-    sections: Dict[str, SECSection]
-
-    @property
-    def total_content_length(self) -> int:
-        """Total length of all section content."""
-        return sum(section.length for section in self.sections.values())
-
-
-class SECFilingMetadata(BaseModel):
-    """Metadata about an SEC filing from FMP API."""
-
-    symbol: str
-    filing_date: str
-    accepted_date: str
-    cik: str
-    filing_type: str
-    index_url: str  # Link to filing index page
-    document_url: str  # Link to actual document (finalLink)
-
-
-class FinancialStatements(BaseModel):
-    """Financial statements from SEC filing."""
-
-    balance_sheet: Optional[str] = None
-    income_statement: Optional[str] = None
-    cash_flow_statement: Optional[str] = None
-
-
 class FinancialMetrics(BaseModel):
     """Key financial metrics extracted from SEC filing."""
 

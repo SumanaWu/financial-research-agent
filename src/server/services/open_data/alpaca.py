@@ -20,8 +20,6 @@ SOURCE = Source("Alpaca", interval_s=0.05, hosts=frozenset({"data.alpaca.markets
 _DATA = "https://data.alpaca.markets"
 _MARKET = "https://paper-api.alpaca.markets/v2"
 MAX_SYMBOLS = 100
-#: How far behind the free plan's consolidated tape is.
-TAPE_DELAY_S = 15 * 60
 
 
 def configured() -> bool:

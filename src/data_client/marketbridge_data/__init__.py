@@ -10,7 +10,7 @@ import asyncio
 from typing import Optional
 
 from .client import MarketBridgeDataClient
-from .mcp_client import DAILY_INTERVALS, MarketBridgeMCPClient, split_date_time
+from .mcp_client import DAILY_INTERVALS, MarketBridgeMCPClient
 
 __all__ = [
     "DAILY_INTERVALS",
@@ -20,7 +20,6 @@ __all__ = [
     "close_marketbridge_mcp_client",
     "get_marketbridge_data_client",
     "get_marketbridge_mcp_client",
-    "split_date_time",
 ]
 
 # -- Host-side singleton (service-token auth) --------------------------------

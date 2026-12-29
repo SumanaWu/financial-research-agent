@@ -52,7 +52,3 @@ def is_pdf(mime_type: str) -> bool:
 def is_text(mime_type: str) -> bool:
     """True for formats whose raw bytes are stored as content directly (not PDFs)."""
     return mime_type in ACCEPTED_MIME_TYPES and not is_pdf(mime_type)
-
-
-def is_accepted(mime_type: str) -> bool:
-    return mime_type in ACCEPTED_MIME_TYPES

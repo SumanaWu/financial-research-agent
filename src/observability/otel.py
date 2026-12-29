@@ -38,7 +38,7 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import Any, Optional
+from typing import Any
 
 from .private_query import drop_span_query
 
@@ -301,20 +301,3 @@ def shutdown_otel_runtime() -> None:
         _runtime_installed = False
         _tracer_provider = None
         _meter_provider = None
-
-
-def reset_for_tests(tracer_provider: Optional[object] = None, meter_provider: Optional[object] = None) -> None:
-    """Test-only helper. The ``otel_capture`` conftest fixture uses this to
-    swap providers per-test for span/metric capture. Not used in prod."""
-    global _classpatches_installed, _runtime_installed, _tracer_provider, _meter_provider
-    from opentelemetry import trace
-    from opentelemetry.metrics import set_meter_provider
-
-    if tracer_provider is not None:
-        trace.set_tracer_provider(tracer_provider)
-    if meter_provider is not None:
-        set_meter_provider(meter_provider)
-    _classpatches_installed = False
-    _runtime_installed = False
-    _tracer_provider = None
-    _meter_provider = None

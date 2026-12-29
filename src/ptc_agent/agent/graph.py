@@ -219,62 +219,6 @@ async def _read_workspace_naming(
     )
 
 
-async def build_ptc_graph(
-    conversation_id: str,
-    config: AgentConfig,
-    session_provider: SessionProvider,
-    sandbox_id: str | None = None,
-    operation_callback: Any | None = None,
-    checkpointer: Any | None = None,
-    background_registry: Any | None = None,
-    store: Any | None = None,
-    on_signed_url: Any | None = None,
-    user_id: str | None = None,
-) -> Any:
-    """Build a BackgroundSubagentOrchestrator for ``conversation_id``, acquiring a session via ``session_provider``."""
-    logger.debug(f"Building PTC graph for conversation: {conversation_id}")
-
-    # Get session from provider
-    session = await session_provider.get_or_create_session(
-        conversation_id=conversation_id,
-        sandbox_id=sandbox_id,
-    )
-
-    if not session.sandbox or not session.mcp_registry:
-        raise RuntimeError(
-            f"Failed to initialize session for conversation {conversation_id}"
-        )
-
-    ptc_agent, user_data_counts, workspace = await asyncio.gather(
-        asyncio.to_thread(PTCAgent, config),
-        fetch_user_data_counts(user_id),
-        _read_workspace_naming(conversation_id),
-    )
-
-    inner_agent = ptc_agent.create_agent(
-        sandbox=session.sandbox,
-        mcp_registry=session.mcp_registry,
-        operation_callback=operation_callback,
-        checkpointer=checkpointer,
-        background_registry=background_registry,
-        # session gives workspace-tier memory a real namespace.
-        session=session,
-        workspace=workspace,
-        store=store,
-        on_signed_url=on_signed_url,
-        user_id=user_id,
-        user_data_counts=user_data_counts,
-        tool_summary=getattr(session, "mcp_tool_summary", None),
-    )
-
-    logger.debug(
-        f"Created PTC agent for {conversation_id} "
-        f"(checkpointer={'enabled' if checkpointer else 'disabled'})"
-    )
-
-    return inner_agent
-
-
 async def build_ptc_graph_with_session(
     session: Session,
     config: AgentConfig,

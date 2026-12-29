@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Literal, TypedDict
 
 from pydantic import BaseModel, Field
 
@@ -48,45 +47,6 @@ METADATA_PLACEHOLDER_SUMMARY: str = ""
 
 
 # --- Store value shape -----------------------------------------------------
-
-MetadataStatus = Literal["pending", "ready", "failed"]
-SourceKind = Literal["upload", "sandbox"]
-
-
-class BinaryRef(TypedDict):
-    """Reference to an original binary stashed in object storage."""
-
-    storage: str           # e.g. "r2", "s3", "cos"
-    key: str               # provider-internal object key
-    content_type: str      # original MIME type
-
-
-class MemoValue(TypedDict, total=False):
-    """The jsonb value stored under (user_id, "memos", key)."""
-
-    content: str                       # extracted/plain text
-    encoding: str                      # always "utf-8" for MVP
-    mime_type: str
-    original_filename: str             # display name (user's upload)
-    key: str                           # slug used as the store key
-    size_bytes: int                    # size of stored content (not original)
-    sha256: str                        # hash of content (for dedup short-circuit)
-    description: str
-    summary: str
-    metadata_status: MetadataStatus
-    metadata_error: str | None
-    binary_ref: BinaryRef | None       # set when object storage configured
-    original_bytes_b64: str | None     # fallback when object storage not configured
-    created_at: str
-    modified_at: str
-    metadata_generated_at: str | None
-    # Source provenance — set when memo was created from a tracked location
-    # (e.g. a sandbox file). Used to detect duplicate adds and replace in
-    # place rather than allocating a new slug.
-    source_kind: SourceKind
-    source_workspace_id: str | None
-    source_path: str | None
-
 
 # --- LLM response schema --------------------------------------------------
 

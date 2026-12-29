@@ -49,24 +49,6 @@ DAILY_INTERVALS: set[str] = {"daily", "1day"}
 # ---------------------------------------------------------------------------
 
 
-def split_date_time(value: str | None) -> tuple[str | None, str | None]:
-    """Split ``'YYYY-MM-DD HH:MM'`` into ``(date, time)``.
-
-    Returns ``(date_part, time_part)``.  *time_part* is ``None`` for
-    date-only values or midnight (``00:00``).
-    """
-    if not value:
-        return None, None
-    normalized = value.replace("T", " ")
-    if " " in normalized:
-        parts = normalized.split(" ", 1)
-        time_part = parts[1].strip()
-        if time_part.replace(":", "").replace("0", "") == "":
-            return parts[0], None
-        return parts[0], time_part
-    return value, None
-
-
 _BAR_LABEL = "%Y-%m-%d %H:%M:%S"
 
 

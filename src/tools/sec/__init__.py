@@ -24,10 +24,7 @@ Example usage:
 from .tool import get_sec_filing
 from .types import (
     FilingType,
-    SECFiling,
     SECSection,
-    SECFilingMetadata,
-    FinancialStatements,
     FinancialMetrics,
     FORM_10K_SECTIONS,
     FORM_10Q_SECTIONS,
@@ -42,10 +39,7 @@ __all__ = [
     "get_sec_filing",
     # Types
     "FilingType",
-    "SECFiling",
     "SECSection",
-    "SECFilingMetadata",
-    "FinancialStatements",
     "FinancialMetrics",
     # Section mappings
     "FORM_10K_SECTIONS",

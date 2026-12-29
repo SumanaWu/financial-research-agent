@@ -398,18 +398,6 @@ class UsagePersistenceService:
             }
         }
 
-    def get_token_usage(self) -> Dict[str, Any]:
-        """
-        Get token usage in original format for backward compatibility.
-
-        This method returns the token_usage structure that is stored in
-        conversation_usage.token_usage.
-
-        Returns:
-            Token usage dict or empty dict if not tracked
-        """
-        return self._token_usage or {}
-
     def get_total_credits(self) -> float:
         """
         Get total calculated credits (token + infrastructure) without persisting.
@@ -485,48 +473,3 @@ async def persist_between_turns(
 
 # Singleton pattern for easy access (optional, can also use direct instantiation)
 _service_instances: Dict[str, UsagePersistenceService] = {}
-
-
-def get_usage_service(
-    thread_id: str,
-    workspace_id: str,
-    user_id: str,
-    create_if_missing: bool = True
-) -> Optional[UsagePersistenceService]:
-    """
-    Get or create UsagePersistenceService instance for a thread.
-
-    Args:
-        thread_id: Thread identifier
-        workspace_id: Workspace identifier
-        user_id: User identifier
-        create_if_missing: Create new instance if not found (default: True)
-
-    Returns:
-        UsagePersistenceService instance or None
-    """
-    if thread_id in _service_instances:
-        return _service_instances[thread_id]
-
-    if create_if_missing:
-        service = UsagePersistenceService(
-            thread_id=thread_id,
-            workspace_id=workspace_id,
-            user_id=user_id
-        )
-        _service_instances[thread_id] = service
-        return service
-
-    return None
-
-
-def cleanup_usage_service(thread_id: str) -> None:
-    """
-    Clean up UsagePersistenceService instance for a thread.
-
-    Args:
-        thread_id: Thread identifier
-    """
-    if thread_id in _service_instances:
-        del _service_instances[thread_id]
-        logger.debug(f"[UsagePersistence] Cleaned up service for thread_id={thread_id}")

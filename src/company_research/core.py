@@ -204,8 +204,6 @@ EXTRA_TAGS = {
     "claims": ["PolicyholderBenefitsAndClaimsIncurredNet", "IncurredClaimsPropertyCasualtyAndLiability"],
 }
 EXTRA_INSTANT = ("cash", "debt", "deposits", "loans", "debt_current", "short_borrowings", "other_short_borrowings", "short_investments")
-# Long-term debt tags that include the current portion, and those that do not.
-DEBT_WITH_CURRENT = ("LongTermDebt", "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities")
 DEBT_WITHOUT_CURRENT = ("LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations", "NoncurrentPortionOfNoncurrentBorrowings")
 
 # The same line items in the IFRS taxonomy (foreign private issuers filing
@@ -258,6 +256,8 @@ def tag_table(taxonomy):
     if taxonomy == "ifrs-full":
         return {**IFRS_TAGS, "noncontrolling_interest": ["NoncontrollingInterests"]}
     return _SELECT_TAGS
+
+
 # Measures that mean nothing for a bank or insurer, shown as "not applicable".
 NOT_FOR_FINANCIALS = ("gross_profit", "gross_margin", "operating_margin", "ebitda", "cost_of_revenue")
 _SELECT_TAGS = {**TAGS, **EXTRA_TAGS, "_lse": [LSE_TAG], "_all_equity": [ALL_EQUITY_TAG],
