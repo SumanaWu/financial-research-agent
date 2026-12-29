@@ -6,12 +6,13 @@
 
 FinWorkbench：在本机运行的 AI 投研工作台。核心是**公司研究流水线**：程序取数、计算、核对、封存，多个子 Agent 闭卷写作并互相核验。它建立在一个通用 Agent 平台上（FastAPI + LangGraph + React）。
 
-| 需要什么 | 读哪里 |
-| --- | --- |
-| 能力、启动、限制 | [README.md](README.md) |
+
+| 需要什么                                 | 读哪里                                       |
+| ---------------------------------------- | -------------------------------------------- |
+| 能力、启动、限制                         | [README.md](README.md)                       |
 | 运转方式、**已经定下来的决定**、代码地图 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
-| 写工作流 | [docs/WORKFLOWS.md](docs/WORKFLOWS.md) |
-| 改界面 | [DESIGN.md](DESIGN.md) |
+| 写工作流                                 | [docs/WORKFLOWS.md](docs/WORKFLOWS.md)       |
+| 改界面                                   | [DESIGN.md](DESIGN.md)                       |
 
 **进入这些目录前，先读它自己的说明**（规则更细）：
 
@@ -25,19 +26,20 @@ FinWorkbench：在本机运行的 AI 投研工作台。核心是**公司研究�
 
 ## 目录
 
-| 目录 | 内容 |
-| --- | --- |
-| `workflows/` | 工作流；`_lib/` 是共享的质量关口和步骤执行 |
-| `src/company_research/` | 研究程序（取数、计算、证据、核对、渲染），在沙箱里运行 |
-| `src/ptc_agent/` | Agent 装配、中间件、子 Agent、工作流引擎、沙箱 |
-| `src/server/` | API、运行管理、业务服务、数据库访问 |
-| `src/tools/`、`src/data_client/`、`src/llms/` | 直连工具、数据源、模型清单和适配 |
-| `plugins/`、`mcp_servers/` | 自带的技能和 MCP 数据工具；MCP 公共代码 |
-| `web/`、`cli/`、`desktop/`、`helper/` | 前端、命令行、Electron 壳、macOS 连接助手（Rust） |
-| `libs/` | `market-protocol`（行情数据协议）、`chartkit`（图表） |
-| `migrations/` | 数据库迁移（Alembic） |
-| `tests/` | `research/` 研究流水线；`unit/`；`integration/` 需要真实服务 |
-| `config.yaml`、`agent_config.yaml`、`.env` | 服务行为；模型、沙箱、角色；密钥 |
+
+| 目录                                          | 内容                                                         |
+| --------------------------------------------- | ------------------------------------------------------------ |
+| `workflows/`                                  | 工作流；`_lib/` 是共享的质量关口和步骤执行                   |
+| `src/company_research/`                       | 研究程序（取数、计算、证据、核对、渲染），在沙箱里运行       |
+| `src/ptc_agent/`                              | Agent 装配、中间件、子 Agent、工作流引擎、沙箱               |
+| `src/server/`                                 | API、运行管理、业务服务、数据库访问                          |
+| `src/tools/`、`src/data_client/`、`src/llms/` | 直连工具、数据源、模型清单和适配                             |
+| `plugins/`、`mcp_servers/`                    | 自带的技能和 MCP 数据工具；MCP 公共代码                      |
+| `web/`、`cli/`、`desktop/`、`helper/`         | 前端、命令行、Electron 壳、macOS 连接助手（Rust）            |
+| `libs/`                                       | `market-protocol`（行情数据协议）、`chartkit`（图表）        |
+| `migrations/`                                 | 数据库迁移（Alembic）                                        |
+| `tests/`                                      | `research/` 研究流水线；`unit/`；`integration/` 需要真实服务 |
+| `config.yaml`、`agent_config.yaml`、`.env`    | 服务行为；模型、沙箱、角色；密钥                             |
 
 ## 常用命令
 
@@ -72,14 +74,15 @@ make research-bench THREADS="<线程ID>:aapl"                                  #
 
 **其他脚本**（`scripts/`，用到才跑）
 
-| 做什么 | 命令 |
-| --- | --- |
-| 多进程故障演练（改生命周期、事件流、outbox 后） | `scripts/multiworker_gate/gate.py`，见同目录 README，会产生模型费用 |
-| 积累核心判断的历次复核 | `scripts/judgment_backtest.py`，会产生模型费用 |
-| 看提示词最终长什么样 | `scripts/utils/render_prompt.py` |
-| 探测数据商权限，生成取数顺序 | `make data-probe` |
-| 清理沙箱里的 SEC 缓存 | `make research-cache-clean` |
-| 压缩旧对话快照、查无主文件、修复坏线程 | `scripts/ops/`，先看文件开头的说明；改数据的大多要加 `--apply` 才真的写 |
+
+| 做什么                                          | 命令                                                                    |
+| ----------------------------------------------- | ----------------------------------------------------------------------- |
+| 多进程故障演练（改生命周期、事件流、outbox 后） | `scripts/multiworker_gate/gate.py`，见同目录 README，会产生模型费用     |
+| 积累核心判断的历次复核                          | `scripts/judgment_backtest.py`，会产生模型费用                          |
+| 看提示词最终长什么样                            | `scripts/utils/render_prompt.py`                                        |
+| 探测数据商权限，生成取数顺序                    | `make data-probe`                                                       |
+| 清理沙箱里的 SEC 缓存                           | `make research-cache-clean`                                             |
+| 压缩旧对话快照、查无主文件、修复坏线程          | `scripts/ops/`，先看文件开头的说明；改数据的大多要加 `--apply` 才真的写 |
 
 ## 不能破坏的底线
 
@@ -92,16 +95,17 @@ make research-bench THREADS="<线程ID>:aapl"                                  #
 
 ## 改这里，也要改那里
 
-| 改了什么 | 同步什么 |
-| --- | --- |
-| 研究段落、备忘录大纲、工作流参数、角色 | 程序、`workflow.js`、`capability.json`、技能说明；`tests/research/test_consistency.py` 会报出遗漏 |
-| 主 Agent 的工具或系统提示、模型清单 | `.venv/bin/python -m tests.unit.llms.test_request_lock`，并检查 `request_lock.json` 的差异是否符合预期 |
-| MCP 工具的说明或签名 | `.venv/bin/python scripts/utils/update_agent_docstring_lock.py` |
-| 沙箱目录布局 `src/ptc_agent/core/paths.py` | `.venv/bin/python scripts/gen_agent_paths.py` |
-| 前端文案 | `zh-CN.json` 和 `en-US.json` 一起改 |
-| 数据库结构 | 新增一个迁移，不改旧的 |
-| 流程步骤、角色、协作方式 | `docs/images/` 里对应的图（SVG，直接改文字；颜色固定表示由谁做：深蓝程序、浅蓝 Agent、绿色核验、沙色用户）；报告版式变了，换 `report.png` |
-| 新的聊天事件类型 | 先登记回放来源，见 `src/server/AGENTS.md` |
+
+| 改了什么                                  | 同步什么                                                                                                                                  |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| 研究段落、备忘录大纲、工作流参数、角色    | 程序、`workflow.js`、`capability.json`、技能说明；`tests/research/test_consistency.py` 会报出遗漏                                         |
+| 主 Agent 的工具或系统提示、模型清单       | `.venv/bin/python -m tests.unit.llms.test_request_lock`，并检查 `request_lock.json` 的差异是否符合预期                                    |
+| MCP 工具的说明或签名                      | `.venv/bin/python scripts/utils/update_agent_docstring_lock.py`                                                                           |
+| 沙箱目录布局`src/ptc_agent/core/paths.py` | `.venv/bin/python scripts/gen_agent_paths.py`                                                                                             |
+| 前端文案                                  | `zh-CN.json` 和 `en-US.json` 一起改                                                                                                       |
+| 数据库结构                                | 新增一个迁移，不改旧的                                                                                                                    |
+| 流程步骤、角色、协作方式                  | `docs/images/` 里对应的图（SVG，直接改文字；颜色固定表示由谁做：深蓝程序、浅蓝 Agent、绿色核验、沙色用户）；报告版式变了，换 `report.png` |
+| 新的聊天事件类型                          | 先登记回放来源，见`src/server/AGENTS.md`                                                                                                  |
 
 ## 容易踩的坑
 
