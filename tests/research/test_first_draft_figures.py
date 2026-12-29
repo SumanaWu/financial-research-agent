@@ -7,16 +7,17 @@ import json
 
 import pytest
 
-from src.company_research.briefs import evidence_entry
+from src.company_research.briefs import _own_years, annual_table, evidence_entry
 from src.company_research.check import (
     References,
     check_and_repair,
     check_claims,
     coverage_items,
+    fact_aliases,
     paragraph_numbers,
     wrong_way,
 )
-from src.company_research.core import industry_from
+from src.company_research.core import calculate, company_fiscal_years, industry_from
 
 
 def _folder(tmp_path, facts=(), rows=None, heading="(in millions)"):
@@ -118,3 +119,73 @@ def test_a_mortgage_trust_is_read_as_a_lender() -> None:
     assert industry_from(6798, {"net_interest_income", "net_income"}) == "lender"
     # A trust that owns buildings reports revenue, whatever else it reports.
     assert industry_from(6798, {"net_interest_income", "revenue"}) != "lender"
+
+
+def _years(*rows):
+    """Annual observations: (metric, year, value), calendar years."""
+    instant = {"assets", "equity", "deposits", "loans"}
+    return [{"source_id": f"a{y}:{m}:{y}-12-31", "metric": m, "end": f"{y}-12-31", "value": v, "unit": "USD", "tag": m,
+             "accession": f"a{y}", **({} if m in instant else {"start": f"{y}-01-01"})} for m, y, v in rows]
+
+
+BANK = [("net_interest_income", 2023, 60e8), ("noninterest_income", 2023, 40e8), ("noninterest_expense", 2023, 58e8),
+        ("net_interest_income", 2024, 66e8), ("noninterest_income", 2024, 44e8), ("noninterest_expense", 2024, 55e8),
+        ("net_income", 2023, 20e8), ("net_income", 2024, 25e8)]
+
+
+def test_the_annual_table_sets_the_years_side_by_side() -> None:
+    observations = _years(*BANK)
+    lines, ids = annual_table(calculate(observations), observations, "bank")
+    row = next(line for line in lines if line.startswith("| 净利润 "))
+    assert row == "| 净利润 | 20.00 亿美元 | 25.00 亿美元 | fact:net_income:<财年> |"
+    assert {"fact:net_income:FY2023", "fact:net_income:FY2024", "a2024:net_income:2024-12-31"} <= ids
+    assert any(line.startswith("| 指标 | FY2023 | FY2024 |") for line in lines)
+
+
+def test_a_bank_that_states_no_total_gets_one_and_its_efficiency_ratio(tmp_path) -> None:
+    observations = _years(*BANK)
+    rows = calculate(observations)
+    assert [r["net_revenue"] for r in rows] == [100e8, 110e8]
+    assert [r["efficiency_ratio"] for r in rows] == [0.58, 0.5]
+    # One that states its revenue is measured over that, and gets no second total.
+    stated = calculate(observations + _years(("revenue", 2023, 101e8), ("revenue", 2024, 111e8)))
+    assert [r["net_revenue"] for r in stated] == [None, None]
+    aliases = fact_aliases(observations, rows, [])
+    assert aliases["calc:efficiency_ratio:FY2024"]["sources"] == [
+        f"a2024:{m}:2024-12-31" for m in ("noninterest_expense", "net_interest_income", "noninterest_income")]
+
+
+def test_the_year_a_company_names_differently_is_told(tmp_path) -> None:
+    facts = {"facts": {"us-gaap": {"Assets": {"units": {"USD": [
+        {"end": "2024-02-03", "fy": 2023, "fp": "FY", "form": "10-K", "accn": "a1"},
+        {"end": "2024-02-03", "fy": 2024, "fp": "FY", "form": "10-K", "accn": "a2"},  # last year's column of the next report
+        {"end": "2025-02-01", "fy": 2024, "fp": "FY", "form": "10-K", "accn": "a2"},
+        {"end": "2026-01-31", "fy": 2025, "fp": "FY", "form": "10-K", "accn": "later"},
+    ]}}}}}
+    own = company_fiscal_years(facts, {"a1", "a2"})
+    assert own == {"2024-02-03": 2023, "2025-02-01": 2024}
+    observations = [{"metric": "revenue", "start": s, "end": e, "value": 1, "source_id": e} for s, e in
+                    (("2023-01-29", "2024-02-03"), ("2024-02-04", "2025-02-01"))]
+    metrics = [{"period": "2024-02-03"}, {"period": "2025-02-01"}]
+    (tmp_path / "snapshot.json").write_text(json.dumps({"fiscal_years": own}), "utf-8")
+    note = _own_years(tmp_path, metrics, observations)
+    assert "称 2024 财年，本简报记为 FY2025" in note
+    (tmp_path / "snapshot.json").write_text(json.dumps({"fiscal_years": {"2024-02-03": 2024, "2025-02-01": 2025}}), "utf-8")
+    assert _own_years(tmp_path, metrics, observations) == ""
+
+
+def test_a_filing_that_states_one_unit_for_all_amounts_is_read_in_it(tmp_path) -> None:
+    (tmp_path / "observations.json").write_text("[]", "utf-8")
+    (tmp_path / "evidence").mkdir()
+
+    def folder(statement):
+        (tmp_path / "evidence" / "a.json").write_text(json.dumps({"report_date": "2024-10-27", "sections": {"business": [
+            {"id": "a#business-p1", "text": statement},
+            {"id": "a#business-p2", "text": "PPA generated $20,834 net sales, and dividends of $5.88 per share."},
+        ]}}), "utf-8")
+        return References(tmp_path)
+
+    stated = folder("All amounts are presented in millions of dollars, unless otherwise specified.")
+    assert _wrong(stated, "PPA 净销售额 208.34 亿美元", "a#business-p2") == []
+    assert _wrong(stated, "PPA 净销售额 218.34 亿美元", "a#business-p2")
+    assert _wrong(folder("The company makes equipment."), "PPA 净销售额 208.34 亿美元", "a#business-p2")

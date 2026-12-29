@@ -621,12 +621,36 @@ def _extra_measures(row, values, tags=None):
     # Bank, lender and insurer measures. Year-end balances, not averages: the
     # filings' own averaged ratios (net interest margin, capital ratios) are
     # cited from their text, never rebuilt from period-end figures.
-    row["efficiency_ratio"] = _ratio(values.get("noninterest_expense"), revenue) if values.get("noninterest_expense") is not None else None
+    # Many banks state no total: what they earn is the two lines they do state.
+    parts = [values.get("net_interest_income"), values.get("noninterest_income")]
+    row["net_revenue"] = sum(parts) if revenue is None and None not in parts else None
+    earned = revenue if revenue is not None else row["net_revenue"]
+    row["efficiency_ratio"] = _ratio(values.get("noninterest_expense"), earned) if values.get("noninterest_expense") is not None else None
     row["loan_to_deposit"] = _ratio(values.get("loans"), values.get("deposits"))
     row["provision_ratio"] = _ratio(values.get("provision"), values.get("loans"))
     assets = values.get("assets")
     row["roa"] = _ratio(values.get("net_income"), assets) if assets and assets > 0 else None
     row["loss_ratio"] = _ratio(values.get("claims"), values.get("premiums"))
+
+
+def measure_inputs(key, row, inputs):
+    """The line items a calculated measure of this row was made of."""
+    if key == "efficiency_ratio" and row.get("net_revenue") is not None:
+        return ("noninterest_expense", "net_interest_income", "noninterest_income")
+    return inputs
+
+
+def company_fiscal_years(companyfacts, accessions):
+    """Period end -> the year the company itself names that fiscal year by, from
+    its annual reports: a retailer's year to 2025-02-01 is its fiscal 2024."""
+    last = {}
+    for tags in (companyfacts.get("facts") or {}).values():
+        for tag in ("Assets", "NetIncomeLoss", "ProfitLoss"):
+            for rows in ((tags.get(tag) or {}).get("units") or {}).values():
+                for row in rows:
+                    if row.get("fp") == "FY" and row.get("fy") and row.get("accn") in accessions and str(row.get("form", "")).startswith(("10-K", "20-F", "40-F")):
+                        last[row["accn"]] = max(last.get(row["accn"], ("", 0)), (row["end"], int(row["fy"])))
+    return dict(sorted(last.values()))
 
 
 # Year-over-year swings the analysis has to explain.
@@ -926,9 +950,9 @@ INDUSTRY_METRICS = {
     "general": (),
 }
 INDUSTRY_MEASURES = {
-    "bank": ("efficiency_ratio", "loan_to_deposit", "provision_ratio", "roe", "roa"),
-    "lender": ("efficiency_ratio", "provision_ratio", "roe", "roa"),
-    "broker": ("efficiency_ratio", "roe", "roa"),
+    "bank": ("net_revenue", "efficiency_ratio", "loan_to_deposit", "provision_ratio", "roe", "roa"),
+    "lender": ("net_revenue", "efficiency_ratio", "provision_ratio", "roe", "roa"),
+    "broker": ("net_revenue", "efficiency_ratio", "roe", "roa"),
     "insurance": ("loss_ratio", "roe", "roa"),
     "general": (),
 }

@@ -27,7 +27,7 @@ def test_prepare_writes_briefs_and_returns_the_section_list(tmp_path):
     files = sorted(p.name for p in (tmp_path / "briefs").glob("*.md"))
     assert files == ["business.md", "common.md", "judgments.md", "risks.md", "trends.md"]
     common = (tmp_path / "briefs" / "common.md").read_text()
-    assert REV in common and "1.00" not in common.split(REV)[0][-5:]
+    assert "fact:revenue:<财年>" in common
     assert "收入" in common and ACC in common
     risks = (tmp_path / "briefs" / "risks.md").read_text()
     assert f"[{ACC}#risk-p1]" in risks and "intense competition" in risks

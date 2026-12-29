@@ -22,7 +22,7 @@ import re
 from itertools import combinations, permutations
 from pathlib import Path
 
-from .core import _INSTANT, ANALYSIS_SECTIONS, CURRENCY_NAMES, OPTIONAL_SECTIONS, money_unit
+from .core import _INSTANT, ANALYSIS_SECTIONS, CURRENCY_NAMES, OPTIONAL_SECTIONS, measure_inputs, money_unit
 
 # How far a percentage or multiple may sit from what it is checked against
 # beyond its own rounding: the inputs were rounded too.
@@ -107,11 +107,12 @@ def text_numbers(text: str) -> list[dict]:
     return found
 
 
-def paragraph_numbers(text: str, told: bool = False) -> list[float]:
+def paragraph_numbers(text: str, told: bool = False, bare: float = 0) -> list[float]:
     """Values an English evidence paragraph states, scaled to USD or fractions.
     A figure beside a word of decline ("decreased 8%", "decreasing $275
     million") is also a change of minus that much, and with ``told`` only that,
-    unless a word of increase stands there too."""
+    unless a word of increase stands there too. ``bare``: the unit of a dollar
+    figure with none beside it, where the filing states one for all."""
     # "USD 1 394 million": thousands parted with a space, as some foreign issuers write.
     text = re.sub(r"(?<![\d.,])\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?=[ \u00a0](?:million|billion|thousand)\b)",
                   lambda m: re.sub(r"\D", "", m[0]), text or "")
@@ -140,7 +141,10 @@ def paragraph_numbers(text: str, told: bool = False) -> list[float]:
         unit = (match.group("unit") or "").lower()
         if not unit:
             if "$" in match[0]:  # "annual premiums of $19,000"
-                add(float(match.group("num").replace(",", "").rstrip(".")), match.start(), match.end())
+                amount = float(match.group("num").replace(",", "").rstrip("."))
+                add(amount, match.start(), match.end())
+                if bare and not re.match(r"\s*(?:per\b|a share\b)", text[match.end():]):
+                    add(amount * bare, match.start(), match.end())
             continue
         try:
             value = float(match.group("num").replace(",", ""))
@@ -160,6 +164,8 @@ def paragraph_numbers(text: str, told: bool = False) -> list[float]:
     return values
 
 
+# "All amounts are presented in millions of dollars, unless otherwise specified."
+_ALL_AMOUNTS = re.compile(r"\ball (?:dollar )?amounts (?:are |is )?(?:\w+ )?in (millions?|thousands?) of (?:U\.?S\.? )?dollars", re.I)
 _EN_MULTIPLE = re.compile(r"(?<![\w.,$])(\d{1,3}(?:\.\d+)?)\s?(?:[x×](?!\w)|(?:times|turns)\b|(?:\s?to\s|\s?:\s?)1(?:\.0+)?(?![\d.,:]*\d|\w))")
 _SLIDE_UNIT = re.compile(r"\(\s*(?:US)?\$\s*(?:in\s+)?(MM?|B|K|millions?|billions?|thousands?)\s*(?:,\s*except[^()]{0,60})?\)", re.I)
 _SLIDE_FIGURE = re.compile(r"(?<![\w.,/-])(\()?\$?\s?(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)(?![\w,%/-]|\.\d| (?:million|billion|bps|basis))")
@@ -414,7 +420,7 @@ DERIVED_KEYS = (
     "revenue_growth", "net_margin", "free_cashflow", "cash_conversion", "debt_ratio",
     "gross_profit", "gross_margin", "operating_margin", "ebitda", "net_debt", "roe",
     "shareholder_return", "payout_of_fcf", "sbc_ratio",
-    "efficiency_ratio", "loan_to_deposit", "provision_ratio", "roa", "loss_ratio",
+    "net_revenue", "efficiency_ratio", "loan_to_deposit", "provision_ratio", "roa", "loss_ratio",
 )
 
 
@@ -458,6 +464,7 @@ DERIVED_INPUTS = {
     "shareholder_return": ("buybacks", "dividends"),
     "payout_of_fcf": ("buybacks", "dividends", "operating_cashflow", "capex"),
     "sbc_ratio": ("sbc", "revenue"),
+    "net_revenue": ("net_interest_income", "noninterest_income"),
     "efficiency_ratio": ("noninterest_expense", "revenue"),
     "loan_to_deposit": ("loans", "deposits"),
     "provision_ratio": ("provision", "loans"),
@@ -509,7 +516,7 @@ def fact_aliases(observations, metrics, quarters) -> dict[str, dict]:
                 continue
             # A calculated measure cites the line items it is made of, not
             # every figure of its year.
-            sources = [r for m in DERIVED_INPUTS.get(key, (key,)) for r in by_metric.get((row["period"], m), [])]
+            sources = [r for m in measure_inputs(key, row, DERIVED_INPUTS.get(key, (key,))) for r in by_metric.get((row["period"], m), [])]
             if key == "revenue_growth":
                 earlier = periods[index - 1] if index > 0 else max(
                     (e for (e, m) in by_metric if m == "revenue" and e < row["period"]), default=None)
@@ -644,6 +651,7 @@ class References:
         self.paragraphs: dict[str, str] = {}
         self.paragraph_dates: dict[str, str] = {}
         self.table_scale: dict[str, tuple[float, float]] = {}  # amounts, share counts
+        self.prose_unit: dict[str, float] = {}  # of dollar figures told without one
         self.tables: dict[str, list] = {}
         self.aliases = fact_aliases(self.observations, self.metrics, self.quarters)
 
@@ -709,6 +717,10 @@ class References:
                 data = json.loads(path.read_text(encoding="utf-8"))
                 sections = data.get("sections") or {}
                 usual = printed_scale([p.get("rows") or [] for name in ("table", "notetable", "presstable") for p in sections.get(name, [])], known)
+                prose = [p for name, items in sections.items() if name not in ("table", "notetable", "presstable") for p in items]
+                stated = {m[1].lower() for p in prose if (m := _ALL_AMOUNTS.search(p["text"]))}
+                if len(stated) == 1:
+                    self.prose_unit.update(dict.fromkeys((p["id"] for p in prose), {"m": 1e6, "t": 1e3}[stated.pop()[0]]))
                 for section, paragraphs in sections.items():
                     for p in paragraphs:
                         self.paragraphs[p["id"]] = p["text"]
@@ -799,7 +811,7 @@ class References:
                 if self.kind_of.get(ref) in ("paragraph:table", "paragraph:notetable", "paragraph:presstable"):
                     rest.extend(table_values(self.paragraphs[ref], *self.table_scale.get(ref, (1e6, 1e6))))
                 else:
-                    rest.extend(paragraph_numbers(self.paragraphs[ref], told))
+                    rest.extend(paragraph_numbers(self.paragraphs[ref], told, self.prose_unit.get(ref, 0)))
         seen, values = set(), []
         for value in primary + rest:
             if isinstance(value, (int, float)) and value not in seen:

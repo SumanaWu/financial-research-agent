@@ -75,6 +75,7 @@ INDUSTRY_LINE_ITEMS = {
     "claims": "赔付及给付",
 }
 INDUSTRY_DERIVED = {
+    "net_revenue": ("净收入", ("net_interest_income", "noninterest_income"), "净利息收入 + 非利息收入"),
     "efficiency_ratio": ("效率比", ("noninterest_expense", "revenue"), "非利息支出 / 净收入"),
     "loan_to_deposit": ("贷存比", ("loans", "deposits"), "期末贷款 / 期末存款"),
     "provision_ratio": ("拨备占贷款", ("provision", "loans"), "信贷损失拨备 / 期末贷款"),
@@ -219,8 +220,20 @@ def fiscal_years(metrics, observations) -> dict[str, tuple[str, str | None]]:
     return out
 
 
+def _own_years(root, metrics, observations) -> str:
+    """Where the company names its fiscal years by another number than the brief
+    does, the two names side by side: its filings speak in its own."""
+    own = _load(root, "snapshot.json", {}).get("fiscal_years") or {}
+    pairs = [(end, int(fy[2:]), int(own[end])) for end, (fy, _start) in fiscal_years(metrics, observations).items() if end in own]
+    if not pairs or len({ours - theirs for _end, ours, theirs in pairs}) != 1 or pairs[-1][1] == pairs[-1][2]:
+        return ""
+    end, ours, theirs = pairs[-1]
+    return (f"这家公司自己的叫法不同：截至 {end} 的财年，申报原文称 {theirs} 财年，本简报记为 FY{ours}，其余各年同样差 {abs(ours - theirs)} 年。"
+            "读原文时按这个对应，写进句子的年份一律用本简报的叫法。")
+
+
 def annual_table(metrics, observations, kind: str = "general") -> tuple[list[str], set[str]]:
-    from .core import INDUSTRY_MEASURES, INDUSTRY_METRICS, INDUSTRY_NOT_APPLICABLE
+    from .core import INDUSTRY_MEASURES, INDUSTRY_METRICS, INDUSTRY_NOT_APPLICABLE, measure_inputs
 
     lines, ids = [], set()
     if not metrics:
@@ -233,49 +246,61 @@ def annual_table(metrics, observations, kind: str = "general") -> tuple[list[str
 
     aliases = fact_aliases(observations, metrics, [])
 
-    def cite(alias, refs):
-        # The short ID when it stands for exactly these filing IDs; else the IDs.
-        if alias in aliases and set(aliases[alias]["sources"]) == set(refs):
-            ids.add(alias)
-            return alias
-        return ", ".join(refs) or "—"
-
-    lines.append("| 财年 | 期间 | 指标 | 数值 | 引用 ID |")
-    lines.append("| --- | --- | --- | --- | --- |")
+    # One line per measure, the years side by side: figures of two years are
+    # compared far more often than two measures of one year.
     periods = [row["period"] for row in metrics]
-    for index, row in enumerate(metrics):
-        period = row["period"]
-        label_fy, start = years.get(period, (period[:4], None))
-        span = f"{start or '?'}~{period}"
-        for key, label in [*BASE_METRICS, *extra_items]:
-            if key in skip:
+    named = [years.get(p, (p[:4], None)) for p in periods]
+    lines.append("各财年：" + "；".join(f"{fy} = {start or '?'}~{end}" for (fy, start), end in zip(named, periods, strict=True)))
+    lines.append("")
+    lines.append("| 指标 | " + " | ".join(fy for fy, _ in named) + " | 引用 ID（<财年> 换成列名） |")
+    lines.append("| --- |" + " --- |" * (len(named) + 1))
+
+    def line(kind_of_id, key, label, shown):
+        """``shown``: one (text, alias or None, filing IDs) per year, None where nothing is known."""
+        if not any(shown):
+            return
+        cells = []
+        for item in shown:
+            if item is None:
+                cells.append("—")
                 continue
-            refs = _source_ids(observations, key, period)
-            if row.get(key) is None and not refs:
-                continue
+            text, alias, refs = item
             ids.update(refs)
-            lines.append(f"| {label_fy} | {span} | {label} | {number(key, row.get(key))} | {cite(f'fact:{key}:{label_fy}', refs)} |")
-        for key, label, inputs, formula in [*DERIVED, *extra_derived]:
-            value = row.get(key)
-            if value is None or key in skip:
+            if alias:
+                ids.add(alias)
+            cells.append(text if alias or not refs else f"{text}〔{', '.join(refs)}〕")
+        short = f"{kind_of_id}:{key}:<财年>" if any(item and item[1] for item in shown) else "见各格"
+        lines.append(f"| {label} | " + " | ".join(cells) + f" | {short} |")
+
+    for key, label in [*BASE_METRICS, *extra_items]:
+        if key in skip:
+            continue
+        shown = []
+        for row, (fy, _start) in zip(metrics, named, strict=True):
+            refs = _source_ids(observations, key, row["period"])
+            alias = f"fact:{key}:{fy}"
+            clean = alias in aliases and set(aliases[alias]["sources"]) == set(refs)
+            shown.append((number(key, row.get(key)), alias if clean else None, refs) if row.get(key) is not None or refs else None)
+        line("fact", key, label, shown)
+    for key, label, inputs, formula in [*DERIVED, *extra_derived]:
+        if key in skip:
+            continue
+        shown, bases = [], [row.get("net_debt_basis") if key == "net_debt" else None for row in metrics if row.get(key) is not None]
+        for index, (row, (fy, _start)) in enumerate(zip(metrics, named, strict=True)):
+            if row.get(key) is None:
+                shown.append(None)
                 continue
-            refs = [r for m in inputs for r in _source_ids(observations, m, period)]
-            if key == "revenue_growth" and index > 0:
-                refs += _source_ids(observations, "revenue", periods[index - 1])
-            elif key == "revenue_growth":
-                earlier = sorted({o["end"] for o in observations if o["metric"] == "revenue" and o["end"] < period})
-                if earlier:
-                    refs += _source_ids(observations, "revenue", earlier[-1])
-            ids.update(refs)
-            if key == "net_debt" and row.get("net_debt_basis"):
-                formula = row["net_debt_basis"]
-            short = f"calc:{key}:{label_fy}"
-            if short in aliases:
-                ids.add(short)
-                shown = f"{short}（或 {', '.join(refs)}）" if refs else short
-            else:
-                shown = ", ".join(refs) or "—"
-            lines.append(f"| {label_fy} | {span} | {label}（{formula}） | {number(key, value)} | {shown} |")
+            refs = [r for m in measure_inputs(key, row, inputs) for r in _source_ids(observations, m, row["period"])]
+            if key == "revenue_growth":
+                earlier = periods[index - 1] if index > 0 else max(
+                    (o["end"] for o in observations if o["metric"] == "revenue" and o["end"] < row["period"]), default=None)
+                refs += _source_ids(observations, "revenue", earlier) if earlier else []
+            text = number(key, row[key])
+            if len(set(bases)) > 1 and row.get("net_debt_basis"):
+                text += f"（{row['net_debt_basis']}）"
+            alias = f"calc:{key}:{fy}"
+            shown.append((text, alias if alias in aliases else None, refs))
+        line("calc", key, f"{label}（{bases[0] if len(set(bases)) == 1 and bases[0] else formula}）", shown)
     return lines, ids
 
 
@@ -421,7 +446,7 @@ def common_brief(root: Path, spec: dict, company: str | None) -> tuple[str, set[
     out += lines
     ids |= found
     out.append("")
-    out.append("财年按“开始日加 364 天所在的年份”命名，与季度表一致；“期间”列是该财年的起止日。")
+    out.append("财年按“开始日加 364 天所在的年份”命名，与季度表一致。" + _own_years(root, metrics, observations))
     if kind in ("bank", "lender", "broker"):
         out.append("")
         out.append(

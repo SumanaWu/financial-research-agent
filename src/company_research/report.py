@@ -47,6 +47,7 @@ METRIC_NAMES = {
     "provision": "信贷损失拨备",
     "deposits": "存款（期末）",
     "loans": "贷款（期末，扣除拨备前）",
+    "net_revenue": "净收入（净利息收入 + 非利息收入）",
     "efficiency_ratio": "效率比（非利息支出 / 净收入）",
     "loan_to_deposit": "贷存比（期末）",
     "provision_ratio": "拨备占期末贷款",
@@ -72,7 +73,7 @@ RATIOS = {"net_margin", "revenue_growth", "debt_ratio", "cash_conversion", "gros
           "efficiency_ratio", "loan_to_deposit", "provision_ratio", "roa", "loss_ratio"}
 # Rows only one kind of company shows (core.INDUSTRY_METRICS / INDUSTRY_MEASURES).
 INDUSTRY_ROWS = {"net_interest_income", "noninterest_income", "noninterest_expense", "provision", "deposits", "loans",
-                 "efficiency_ratio", "loan_to_deposit", "provision_ratio", "roa", "premiums", "claims", "loss_ratio"}
+                 "net_revenue", "efficiency_ratio", "loan_to_deposit", "provision_ratio", "roa", "premiums", "claims", "loss_ratio"}
 ANNUAL_FIELDS = list(METRIC_NAMES)
 # Inputs of each calculated row, for its source dots.
 DERIVED_INPUTS = {
@@ -90,6 +91,7 @@ DERIVED_INPUTS = {
     "shareholder_return": ("buybacks", "dividends"),
     "payout_of_fcf": ("buybacks", "dividends", "operating_cashflow", "capex"),
     "sbc_ratio": ("sbc", "revenue"),
+    "net_revenue": ("net_interest_income", "noninterest_income"),
     "efficiency_ratio": ("noninterest_expense", "revenue"),
     "loan_to_deposit": ("loans", "deposits"),
     "provision_ratio": ("provision", "loans"),
@@ -456,7 +458,7 @@ def render_judgments(judgments, sources):
 def render_annual(rows, observations, sources, *, financial=False, anomalies=(), kind=None):
     if not rows:
         return _section("年度财务数据", "annual", '<p class="note">截止日前没有可核实的年度数据。</p>')
-    from .core import INDUSTRY_MEASURES, INDUSTRY_METRICS, INDUSTRY_NOT_APPLICABLE, NOT_FOR_FINANCIALS
+    from .core import INDUSTRY_MEASURES, INDUSTRY_METRICS, INDUSTRY_NOT_APPLICABLE, NOT_FOR_FINANCIALS, measure_inputs
 
     kind = kind or ("bank" if financial else "general")
     financial = kind != "general"
@@ -478,7 +480,7 @@ def render_annual(rows, observations, sources, *, financial=False, anomalies=(),
             if not_applicable:
                 out += "<td>不适用</td>"
                 continue
-            ids = [i for m in DERIVED_INPUTS.get(key, (key,)) for i in refs.get((r["period"], m), [])]
+            ids = [i for m in measure_inputs(key, r, DERIVED_INPUTS.get(key, (key,))) for i in refs.get((r["period"], m), [])]
             out += f"<td>{value_text(key, r.get(key))}{sources.dot(ids) if r.get(key) is not None else ''}</td>"
         out += "</tr>"
     out += "</tbody></table></div>"

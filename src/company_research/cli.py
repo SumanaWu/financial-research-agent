@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 
 from .compare import compare
 from .core import (
+    company_fiscal_years,
     ANALYSIS_SECTIONS,
     OPTIONAL_SECTIONS,
     ResearchRequest,
@@ -304,6 +305,7 @@ def collect(spec, root, identity, *, documents=True):
             "sic": submissions.get("sic"),
             "sic_description": submissions.get("sicDescription"),
             "filer": filer_kind(submissions),
+            "fiscal_years": company_fiscal_years(facts, {f["accessionNumber"] for f in filings}),
             "skipped_documents": sorted(skipped),
             "facts_sha256": digest(facts),
         },
@@ -686,6 +688,10 @@ def industry_sheet(wb, root, rows, observations):
     for i, row in enumerate(rows, 2):
         values = [row.get("revenue"), row.get("net_income"), row.get("assets"), *(row.get(k) for k in wanted)]
         formulas = [f'=IF(OR({column[a]}{i}="",{column[b]}{i}="",{column[b]}{i}=0),"",{column[a]}{i}/{column[b]}{i})' for _, a, b in shown]
+        if row.get("net_revenue") is not None:  # no total stated: over the two lines that make it
+            formulas = [f'={column[a]}{i}/({column["net_interest_income"]}{i}+{column["noninterest_income"]}{i})'
+                        if r == "Efficiency ratio" and row.get(a) is not None and row["net_revenue"] else formula
+                        for (r, a, _), formula in zip(shown, formulas, strict=True)]
         ws.append([row["period"], *values, *formulas])
         for j, key in enumerate(["revenue", "net_income", "assets", *wanted], 2):
             refs = [o["source_id"] for o in observations if o["end"] == row["period"] and o["metric"] == key]
