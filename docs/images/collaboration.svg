@@ -1,82 +1,75 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 560" width="1080" height="560" role="img" aria-labelledby="t d" font-family="'Helvetica Neue',Arial,'PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 544" role="img" aria-labelledby="t d">
 <title id="t">成员之间怎么交流</title>
 <desc id="d">左：一个成员可以向五种对象提问，程序负责送达。右：数字被否定后，程序通知所有引用过它的成员，并在已交付的结果上标注。</desc>
-<defs><marker id="a" viewBox="0 0 10 10" refX="8.6" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 .8 9 5 0 9.2z" fill="#7C8B9A"/></marker><marker id="b" viewBox="0 0 10 10" refX="8.6" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 .8 9 5 0 9.2z" fill="#7C8B9A"/></marker></defs>
-<rect x=".7" y=".7" width="1078.6" height="558.6" rx="14" fill="#fff" stroke="#D5DCE4" stroke-width="1.4"/>
-<rect x="24" y="24" width="560" height="452" rx="12" fill="#FAFBFC" stroke="#D5DCE4" stroke-width="1.3"/>
-<text x="40" y="49" font-size="16" font-weight="600" fill="#1E2A38" text-anchor="start">(a) 有问题，问谁</text>
-<rect x="44" y="207" width="150" height="96" rx="8" fill="#E3F2FB" stroke="#56ACDD" stroke-width="1.5"/>
-<g transform="translate(56 227)" fill="none" stroke="#2B7DAE" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="14" height="10.5" rx="3"/><path d="M10 6V2.5"/><circle cx="10" cy="2.2" r="1" fill="#2B7DAE"/><path d="M7.4 10.2v1.8M12.6 10.2v1.8"/></g>
-<text x="82" y="240.9" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">提问的成员</text>
-<text x="56" y="261.4" font-size="13" fill="#5A6878" text-anchor="start">边等边做</text>
-<text x="56" y="280.9" font-size="13" fill="#5A6878" text-anchor="start">别的事</text>
-<rect x="316" y="62" width="248" height="62" rx="8" fill="#E3F2FB" stroke="#56ACDD" stroke-width="1.5"/>
-<g transform="translate(328 74.75)" fill="none" stroke="#2B7DAE" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="14" height="10.5" rx="3"/><path d="M10 6V2.5"/><circle cx="10" cy="2.2" r="1" fill="#2B7DAE"/><path d="M7.4 10.2v1.8M12.6 10.2v1.8"/></g>
-<text x="354" y="88.65" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">正在干活的队友</text>
-<text x="328" y="109.15" font-size="13" fill="#5A6878" text-anchor="start">放进信箱，下一步思考前读到</text>
-<path d="M194 255 L256 255 L256 93 L316 93" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)" marker-start="url(#b)"/>
-<rect x="316" y="143" width="248" height="62" rx="8" fill="#E3F2FB" stroke="#56ACDD" stroke-width="1.5"/>
-<g transform="translate(328 155.75)" fill="none" stroke="#2B7DAE" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="14" height="10.5" rx="3"/><path d="M10 6V2.5"/><circle cx="10" cy="2.2" r="1" fill="#2B7DAE"/><path d="M7.4 10.2v1.8M12.6 10.2v1.8"/></g>
-<text x="354" y="169.65" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">已完成的队友</text>
-<text x="328" y="190.15" font-size="13" fill="#5A6878" text-anchor="start">带着原来的记忆续答，不换新人</text>
-<path d="M194 255 L256 255 L256 174 L316 174" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)" marker-start="url(#b)"/>
-<rect x="316" y="224" width="248" height="62" rx="8" fill="#E3F2FB" stroke="#56ACDD" stroke-width="1.5"/>
-<g transform="translate(328 236.75)" fill="none" stroke="#2B7DAE" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="14" height="10.5" rx="3"/><path d="M10 6V2.5"/><circle cx="10" cy="2.2" r="1" fill="#2B7DAE"/><path d="M7.4 10.2v1.8M12.6 10.2v1.8"/></g>
-<text x="354" y="250.65" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">一个角色</text>
-<text x="328" y="271.15" font-size="13" fill="#5A6878" text-anchor="start">新派一位帮手</text>
-<path d="M194 255 L316 255" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)" marker-start="url(#b)"/>
-<rect x="316" y="305" width="248" height="62" rx="8" fill="#E3F2FB" stroke="#56ACDD" stroke-width="1.5"/>
-<g transform="translate(328 317.75)" fill="none" stroke="#2B7DAE" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="14" height="10.5" rx="3"/><path d="M10 6V2.5"/><circle cx="10" cy="2.2" r="1" fill="#2B7DAE"/><path d="M7.4 10.2v1.8M12.6 10.2v1.8"/></g>
-<text x="354" y="331.65" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">主 Agent</text>
-<text x="328" y="352.15" font-size="13" fill="#5A6878" text-anchor="start">在忙就送信箱，否则转给用户</text>
-<path d="M194 255 L256 255 L256 336 L316 336" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)" marker-start="url(#b)"/>
-<rect x="316" y="386" width="248" height="62" rx="8" fill="#FBF1DC" stroke="#C4994C" stroke-width="1.5"/>
-<g transform="translate(328 398.75)" fill="none" stroke="#94702C" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="6" r="3.4"/><path d="M3.2 17.6c.6-4 3.3-6 6.8-6s6.2 2 6.8 6"/></g>
-<text x="354" y="412.65" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">用户</text>
-<text x="328" y="433.15" font-size="13" fill="#5A6878" text-anchor="start">出问题卡，写明默认假设</text>
-<path d="M194 255 L256 255 L256 417 L316 417" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)" marker-start="url(#b)"/>
-<rect x="604" y="24" width="452" height="452" rx="12" fill="#FAFBFC" stroke="#D5DCE4" stroke-width="1.3"/>
-<text x="620" y="49" font-size="16" font-weight="600" fill="#1E2A38" text-anchor="start">(b) 数字错了，谁会知道</text>
-<rect x="624" y="62" width="412" height="58" rx="8" fill="#E3F2FB" stroke="#56ACDD" stroke-width="1.5"/>
-<g transform="translate(636 72.75)" fill="none" stroke="#2B7DAE" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="14" height="10.5" rx="3"/><path d="M10 6V2.5"/><circle cx="10" cy="2.2" r="1" fill="#2B7DAE"/><path d="M7.4 10.2v1.8M12.6 10.2v1.8"/></g>
-<text x="662" y="86.65" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">成员甲写下一个数字</text>
-<text x="636" y="107.15" font-size="13" fill="#5A6878" text-anchor="start">记在协作板上，带来源；乙和丙引用了它</text>
-<rect x="624" y="156" width="412" height="58" rx="8" fill="#E3F2FB" stroke="#56ACDD" stroke-width="1.5"/>
-<g transform="translate(636 166.75)" fill="none" stroke="#2B7DAE" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="14" height="10.5" rx="3"/><path d="M10 6V2.5"/><circle cx="10" cy="2.2" r="1" fill="#2B7DAE"/><path d="M7.4 10.2v1.8M12.6 10.2v1.8"/></g>
-<text x="662" y="180.65" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">成员丁查原始申报，发现不对</text>
-<text x="636" y="201.15" font-size="13" fill="#5A6878" text-anchor="start">写上正确的数字，并指明否定哪一条</text>
-<rect x="624" y="250" width="412" height="58" rx="8" fill="#DDE7F4" stroke="#2A5290" stroke-width="1.5"/>
-<g transform="translate(636 260.75)" fill="none" stroke="#2A5290" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5 2 10l4 5M14 5l4 5-4 5M11.5 3.5l-3 13"/></g>
-<text x="662" y="274.65" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">程序查出谁用过它</text>
-<text x="636" y="295.15" font-size="13" fill="#5A6878" text-anchor="start">协作板记录了每条发现被谁引用</text>
-<rect x="624" y="364" width="198" height="84" rx="8" fill="#E3F2FB" stroke="#56ACDD" stroke-width="1.5"/>
-<g transform="translate(636 378)" fill="none" stroke="#2B7DAE" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="14" height="10.5" rx="3"/><path d="M10 6V2.5"/><circle cx="10" cy="2.2" r="1" fill="#2B7DAE"/><path d="M7.4 10.2v1.8M12.6 10.2v1.8"/></g>
-<text x="662" y="391.9" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">还在干活：乙</text>
-<text x="636" y="412.4" font-size="13" fill="#5A6878" text-anchor="start">收到通知，改用</text>
-<text x="636" y="431.9" font-size="13" fill="#5A6878" text-anchor="start">正确的数字</text>
-<rect x="838" y="364" width="198" height="84" rx="8" fill="#DDE7F4" stroke="#2A5290" stroke-width="1.5"/>
-<g transform="translate(850 378)" fill="none" stroke="#2A5290" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5 2 10l4 5M14 5l4 5-4 5M11.5 3.5l-3 13"/></g>
-<text x="876" y="391.9" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">已经交活：丙</text>
-<text x="850" y="412.4" font-size="13" fill="#5A6878" text-anchor="start">结果标上“引用的</text>
-<text x="850" y="431.9" font-size="13" fill="#5A6878" text-anchor="start">数字已更正”</text>
-<path d="M830 120 L830 156" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)"/>
-<path d="M830 214 L830 250" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)"/>
-<path d="M723 308 L723 364" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)"/>
-<path d="M937 308 L937 364" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)"/>
-<path d="M24 494H1056" stroke="#D5DCE4"/>
-<rect x="314.95" y="505" width="26" height="26" rx="6" fill="#DDE7F4" stroke="#2A5290" stroke-width="1.4"/>
-<g transform="translate(319.95 510) scale(.8)">
-<g transform="translate(0 0)" fill="none" stroke="#2A5290" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5 2 10l4 5M14 5l4 5-4 5M11.5 3.5l-3 13"/></g>
-</g>
-<text x="348.95" y="523" font-size="14" fill="#1E2A38" text-anchor="start">程序（确定的事）</text>
-<rect x="486.95" y="505" width="26" height="26" rx="6" fill="#E3F2FB" stroke="#56ACDD" stroke-width="1.4"/>
-<g transform="translate(491.95 510) scale(.8)">
-<g transform="translate(0 0)" fill="none" stroke="#2B7DAE" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="14" height="10.5" rx="3"/><path d="M10 6V2.5"/><circle cx="10" cy="2.2" r="1" fill="#2B7DAE"/><path d="M7.4 10.2v1.8M12.6 10.2v1.8"/></g>
-</g>
-<text x="520.95" y="523" font-size="14" fill="#1E2A38" text-anchor="start">写作 / 分析 Agent</text>
-<rect x="661.05" y="505" width="26" height="26" rx="6" fill="#FBF1DC" stroke="#C4994C" stroke-width="1.4"/>
-<g transform="translate(666.05 510) scale(.8)">
-<g transform="translate(0 0)" fill="none" stroke="#94702C" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="6" r="3.4"/><path d="M3.2 17.6c.6-4 3.3-6 6.8-6s6.2 2 6.8 6"/></g>
-</g>
-<text x="695.05" y="523" font-size="14" fill="#1E2A38" text-anchor="start">用户与交付</text>
+<defs><marker id="a" viewBox="0 0 8 8" refX="7.4" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 .8 8 4 0 7.2Z" fill="#5a6878"/></marker></defs>
+<style>.t{font-family:'Source Han Serif SC','Noto Serif SC','Songti SC','STSong','SimSun',Georgia,'Times New Roman',serif;font-weight:700;fill:#1e2a38}.n{font-family:-apple-system,'PingFang SC','Noto Sans SC','Microsoft YaHei','Helvetica Neue',Arial,sans-serif;fill:#5a6878}.m{font-family:'JetBrains Mono',Menlo,Consolas,monospace;fill:#1e2a38}.i{font-family:'Source Han Serif SC','Noto Serif SC','Songti SC','STSong','SimSun',Georgia,'Times New Roman',serif;font-style:italic;fill:#5a6878}</style>
+<rect width="1080" height="544" fill="#fbfbfa"/>
+<path d="M24 14L1056 14" stroke="#1e2a38" stroke-width="1.4" fill="none"/>
+<path d="M24 17.5L1056 17.5" stroke="#1e2a38" stroke-width="0.6" fill="none"/>
+<path d="M24 498L1056 498" stroke="#1e2a38" stroke-width="0.8" fill="none"/>
+<rect x="341.2" y="513" width="10" height="10" fill="#2e5f8f"/>
+<text x="359.25" y="522" class="n" font-size="12.5" text-anchor="start">程序（确定的事）</text>
+<rect x="493.2" y="513" width="10" height="10" fill="#93afc8"/>
+<text x="511.25" y="522" class="n" font-size="12.5" text-anchor="start">写作 / 分析 Agent</text>
+<rect x="658.2" y="513" width="10" height="10" fill="#b08650"/>
+<text x="676.25" y="522" class="n" font-size="12.5" text-anchor="start">用户与交付</text>
+<text x="24" y="46" class="t" font-size="16" text-anchor="start">(a) 有问题，问谁</text>
+<text x="594" y="46" class="t" font-size="16" text-anchor="start">(b) 数字错了，谁会知道</text>
+<path d="M566 34L566 480" stroke="#c6cfd8" stroke-width="1" fill="none"/>
+<rect x="24" y="220" width="152" height="84" fill="#fff" stroke="#c6cfd8"/>
+<rect x="24" y="220" width="3" height="84" fill="#93afc8"/>
+<text x="40" y="247.25" class="t" font-size="16" text-anchor="start">提问的成员</text>
+<text x="40" y="269.25" class="n" font-size="13" text-anchor="start">边等边做</text>
+<text x="40" y="288.75" class="n" font-size="13" text-anchor="start">别的事</text>
+<rect x="284" y="66" width="256" height="64" fill="#fff" stroke="#c6cfd8"/>
+<rect x="284" y="66" width="3" height="64" fill="#93afc8"/>
+<text x="300" y="93" class="t" font-size="16" text-anchor="start">正在干活的队友</text>
+<text x="300" y="115" class="n" font-size="13" text-anchor="start">放进信箱，下一步思考前读到</text>
+<path d="M230 262L230 98L283 98" fill="none" stroke="#5a6878" stroke-width="1" marker-end="url(#a)"/>
+<rect x="284" y="150" width="256" height="64" fill="#fff" stroke="#c6cfd8"/>
+<rect x="284" y="150" width="3" height="64" fill="#93afc8"/>
+<text x="300" y="177" class="t" font-size="16" text-anchor="start">已完成的队友</text>
+<text x="300" y="199" class="n" font-size="13" text-anchor="start">带着原来的记忆续答，不换新人</text>
+<path d="M230 262L230 182L283 182" fill="none" stroke="#5a6878" stroke-width="1" marker-end="url(#a)"/>
+<rect x="284" y="234" width="256" height="64" fill="#fff" stroke="#c6cfd8"/>
+<rect x="284" y="234" width="3" height="64" fill="#93afc8"/>
+<text x="300" y="261" class="t" font-size="16" text-anchor="start">一个角色</text>
+<text x="300" y="283" class="n" font-size="13" text-anchor="start">新派一位帮手</text>
+<rect x="284" y="318" width="256" height="64" fill="#fff" stroke="#c6cfd8"/>
+<rect x="284" y="318" width="3" height="64" fill="#93afc8"/>
+<text x="300" y="345" class="t" font-size="16" text-anchor="start">主 Agent</text>
+<text x="300" y="367" class="n" font-size="13" text-anchor="start">在忙就送信箱，否则转给用户</text>
+<path d="M230 262L230 350L283 350" fill="none" stroke="#5a6878" stroke-width="1" marker-end="url(#a)"/>
+<rect x="284" y="402" width="256" height="64" fill="#fff" stroke="#c6cfd8"/>
+<rect x="284" y="402" width="3" height="64" fill="#b08650"/>
+<text x="300" y="429" class="t" font-size="16" text-anchor="start">用户</text>
+<text x="300" y="451" class="n" font-size="13" text-anchor="start">出问题卡，写明默认假设</text>
+<path d="M230 262L230 434L283 434" fill="none" stroke="#5a6878" stroke-width="1" marker-end="url(#a)"/>
+<path d="M176 262L283 262" fill="none" stroke="#5a6878" stroke-width="1" marker-start="url(#a)" marker-end="url(#a)"/>
+<rect x="594" y="66" width="462" height="64" fill="#fff" stroke="#c6cfd8"/>
+<rect x="594" y="66" width="3" height="64" fill="#93afc8"/>
+<text x="610" y="93" class="t" font-size="16" text-anchor="start">成员甲写下一个数字</text>
+<text x="610" y="115" class="n" font-size="13" text-anchor="start">记在协作板上，带来源；乙和丙引用了它</text>
+<path d="M825 130L825 163" fill="none" stroke="#5a6878" stroke-width="1" marker-end="url(#a)"/>
+<rect x="594" y="164" width="462" height="64" fill="#fff" stroke="#c6cfd8"/>
+<rect x="594" y="164" width="3" height="64" fill="#93afc8"/>
+<text x="610" y="191" class="t" font-size="16" text-anchor="start">成员丁查原始申报，发现不对</text>
+<text x="610" y="213" class="n" font-size="13" text-anchor="start">写上正确的数字，并指明否定哪一条</text>
+<path d="M825 228L825 261" fill="none" stroke="#5a6878" stroke-width="1" marker-end="url(#a)"/>
+<rect x="594" y="262" width="462" height="64" fill="#fff" stroke="#c6cfd8"/>
+<rect x="594" y="262" width="3" height="64" fill="#2e5f8f"/>
+<text x="610" y="289" class="t" font-size="16" text-anchor="start">程序查出谁用过它</text>
+<text x="610" y="311" class="n" font-size="13" text-anchor="start">协作板记录了每条发现被谁引用</text>
+<path d="M702 326L702 381" fill="none" stroke="#5a6878" stroke-width="1" marker-end="url(#a)"/>
+<path d="M948 326L948 381" fill="none" stroke="#5a6878" stroke-width="1" marker-end="url(#a)"/>
+<rect x="594" y="382" width="216" height="84" fill="#fff" stroke="#c6cfd8"/>
+<rect x="594" y="382" width="3" height="84" fill="#93afc8"/>
+<text x="610" y="409.25" class="t" font-size="16" text-anchor="start">还在干活：乙</text>
+<text x="610" y="431.25" class="n" font-size="13" text-anchor="start">收到通知，改用</text>
+<text x="610" y="450.75" class="n" font-size="13" text-anchor="start">正确的数字</text>
+<rect x="840" y="382" width="216" height="84" fill="#fff" stroke="#c6cfd8"/>
+<rect x="840" y="382" width="3" height="84" fill="#2e5f8f"/>
+<text x="856" y="409.25" class="t" font-size="16" text-anchor="start">已经交活：丙</text>
+<text x="856" y="431.25" class="n" font-size="13" text-anchor="start">结果标上“引用的</text>
+<text x="856" y="450.75" class="n" font-size="13" text-anchor="start">数字已更正”</text>
 </svg>

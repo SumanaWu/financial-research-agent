@@ -1,127 +1,117 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 718" width="1080" height="718" role="img" aria-labelledby="t d" font-family="'Helvetica Neue',Arial,'PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 706" role="img" aria-labelledby="t d">
 <title id="t">为什么可信：时点和逐句核对</title>
 <desc id="d">上：只用截止时刻之前被 SEC 接受的申报，之后的一律排除。下：三个示例句子怎样经过程序核对和核验员核对。</desc>
-<defs><marker id="a" viewBox="0 0 10 10" refX="8.6" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 .8 9 5 0 9.2z" fill="#7C8B9A"/></marker><marker id="b" viewBox="0 0 10 10" refX="8.6" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 .8 9 5 0 9.2z" fill="#7C8B9A"/></marker></defs>
-<rect x=".7" y=".7" width="1078.6" height="716.6" rx="14" fill="#fff" stroke="#D5DCE4" stroke-width="1.4"/>
-<rect x="24" y="24" width="1032" height="200" rx="12" fill="#FAFBFC" stroke="#D5DCE4" stroke-width="1.3"/>
-<text x="40" y="49" font-size="16" font-weight="600" fill="#1E2A38" text-anchor="start">(a) 只用当时已经公开的申报</text>
-<text x="266.49" y="49" font-size="14" fill="#5A6878" text-anchor="start">截止时刻在创建时锁定，之后任何 Agent 都改不了</text>
-<rect x="48" y="114" width="592" height="64" rx="8" fill="#DDE7F4" fill-opacity=".7"/>
-<path d="M48 146H1026" stroke="#7C8B9A" stroke-width="1.7" marker-end="url(#a)"/>
-<circle cx="110" cy="146" r="8" fill="#2A5290" stroke="#fff" stroke-width="2"/>
-<text x="110" y="128" font-size="13" fill="#1E2A38" text-anchor="middle">年报 10-K</text>
-<circle cx="238" cy="146" r="8" fill="#2A5290" stroke="#fff" stroke-width="2"/>
-<text x="238" y="128" font-size="13" fill="#1E2A38" text-anchor="middle">季报 10-Q</text>
-<circle cx="366" cy="146" r="8" fill="#2A5290" stroke="#fff" stroke-width="2"/>
-<text x="366" y="128" font-size="13" fill="#1E2A38" text-anchor="middle">季报 10-Q</text>
-<circle cx="500" cy="146" r="8" fill="#2A5290" stroke="#fff" stroke-width="2"/>
-<text x="500" y="128" font-size="13" fill="#1E2A38" text-anchor="middle">业绩公告 8-K</text>
-<circle cx="600" cy="146" r="8" fill="#2A5290" stroke="#fff" stroke-width="2"/>
-<text x="600" y="128" font-size="13" fill="#1E2A38" text-anchor="middle">股价</text>
-<circle cx="730" cy="146" r="7.5" fill="#fff" stroke="#7C8B9A" stroke-width="1.7" stroke-dasharray="3 2.5"/>
-<text x="730" y="128" font-size="13" fill="#5A6878" text-anchor="middle">修订</text>
-<circle cx="830" cy="146" r="7.5" fill="#fff" stroke="#7C8B9A" stroke-width="1.7" stroke-dasharray="3 2.5"/>
-<text x="830" y="128" font-size="13" fill="#5A6878" text-anchor="middle">新季报</text>
-<path d="M640 94V190" stroke="#1E2A38" stroke-width="2.2"/>
-<text x="640" y="86" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="middle">截止时刻</text>
-<path d="M930 94V190" stroke="#7C8B9A" stroke-width="1.6" stroke-dasharray="5 4"/>
-<text x="930" y="86" font-size="14" fill="#5A6878" text-anchor="middle">更晚的截止时刻</text>
-<text x="344" y="208" font-size="14" fill="#1E2A38" text-anchor="middle">可以使用：每条证据都带申报编号和位置</text>
-<text x="740" y="208" font-size="14" fill="#5A6878" text-anchor="middle">一律排除</text>
-<text x="930" y="208" font-size="14" fill="#5A6878" text-anchor="middle">用新数据复核：另建一版</text>
-<rect x="24" y="244" width="1032" height="400" rx="12" fill="#FAFBFC" stroke="#D5DCE4" stroke-width="1.3"/>
-<text x="40" y="269" font-size="16" font-weight="600" fill="#1E2A38" text-anchor="start">(b) 一句话要过两道关：事实从严，分析放开</text>
-<text x="382.97" y="269" font-size="14" fill="#5A6878" text-anchor="start">示例为虚构数字</text>
-<rect x="44" y="286" width="286" height="100" rx="8" fill="#E3F2FB" stroke="#56ACDD" stroke-width="1.5"/>
-<g transform="translate(56 298.25)" fill="none" stroke="#2B7DAE" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="14" height="10.5" rx="3"/><path d="M10 6V2.5"/><circle cx="10" cy="2.2" r="1" fill="#2B7DAE"/><path d="M7.4 10.2v1.8M12.6 10.2v1.8"/></g>
-<text x="82" y="312.15" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">事实句</text>
-<text x="56" y="332.65" font-size="13" fill="#5A6878" text-anchor="start">“本季收入 120 亿美元，</text>
-<text x="56" y="352.15" font-size="13" fill="#5A6878" text-anchor="start">同比增长 20%。”</text>
-<text x="56" y="371.65" font-size="13" fill="#5A6878" text-anchor="start">引用：本季收入、去年同季收入</text>
-<rect x="366" y="286" width="206" height="100" rx="8" fill="#DDE7F4" stroke="#2A5290" stroke-width="1.5"/>
-<g transform="translate(378 298.25)" fill="none" stroke="#2A5290" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5 2 10l4 5M14 5l4 5-4 5M11.5 3.5l-3 13"/></g>
-<text x="404" y="312.15" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">程序核数字和引用</text>
-<text x="378" y="332.65" font-size="13" fill="#5A6878" text-anchor="start">引用存在</text>
-<text x="378" y="352.15" font-size="13" fill="#5A6878" text-anchor="start">120 = 所引数值</text>
-<text x="378" y="371.65" font-size="13" fill="#5A6878" text-anchor="start">120 ÷ 100 − 1 = 20%</text>
-<rect x="608" y="286" width="206" height="100" rx="8" fill="#D9F0E9" stroke="#1E8A6E" stroke-width="1.5"/>
-<g transform="translate(620 308)" fill="none" stroke="#1A7A61" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 1.8 17 4.4v5.2c0 4.2-3 7.2-7 8.6-4-1.4-7-4.4-7-8.6V4.4z"/><path d="m6.8 9.8 2.3 2.4 4.2-4.6"/></g>
-<text x="646" y="321.9" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">核验员：引用支撑</text>
-<text x="620" y="342.4" font-size="13" fill="#5A6878" text-anchor="start">同一家公司、同一季度、</text>
-<text x="620" y="361.9" font-size="13" fill="#5A6878" text-anchor="start">同一口径</text>
-<rect x="850" y="286" width="190" height="100" rx="8" fill="#FBF1DC" stroke="#C4994C" stroke-width="1.5"/>
-<g transform="translate(862 317.75)" fill="none" stroke="#94702C" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2h8l4 4v12H4z"/><path d="M12 2v4h4M7 10h6M7 13.5h6"/></g>
-<text x="888" y="331.65" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">写进报告</text>
-<text x="862" y="352.15" font-size="13" fill="#5A6878" text-anchor="start">点开能看到原文</text>
-<path d="M330 336 L366 336" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)"/>
-<path d="M572 336 L608 336" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)"/>
-<path d="M814 336 L850 336" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)"/>
-<rect x="44" y="404" width="286" height="100" rx="8" fill="#E3F2FB" stroke="#56ACDD" stroke-width="1.5"/>
-<g transform="translate(56 426)" fill="none" stroke="#2B7DAE" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="14" height="10.5" rx="3"/><path d="M10 6V2.5"/><circle cx="10" cy="2.2" r="1" fill="#2B7DAE"/><path d="M7.4 10.2v1.8M12.6 10.2v1.8"/></g>
-<text x="82" y="439.9" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">事实句</text>
-<text x="56" y="460.4" font-size="13" fill="#5A6878" text-anchor="start">“公司收入增长 35%。”</text>
-<text x="56" y="479.9" font-size="13" fill="#5A6878" text-anchor="start">引用：云业务分部的收入</text>
-<rect x="366" y="404" width="206" height="100" rx="8" fill="#DDE7F4" stroke="#2A5290" stroke-width="1.5"/>
-<g transform="translate(378 426)" fill="none" stroke="#2A5290" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5 2 10l4 5M14 5l4 5-4 5M11.5 3.5l-3 13"/></g>
-<text x="404" y="439.9" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">程序核数字和引用</text>
-<text x="378" y="460.4" font-size="13" fill="#5A6878" text-anchor="start">引用存在</text>
-<text x="378" y="479.9" font-size="13" fill="#5A6878" text-anchor="start">35% 算得对</text>
-<rect x="608" y="404" width="206" height="100" rx="8" fill="#D9F0E9" stroke="#1E8A6E" stroke-width="1.5" stroke-dasharray="5 4"/>
-<g transform="translate(620 426)" fill="none" stroke="#1A7A61" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 1.8 17 4.4v5.2c0 4.2-3 7.2-7 8.6-4-1.4-7-4.4-7-8.6V4.4z"/><path d="m6.8 9.8 2.3 2.4 4.2-4.6"/></g>
-<text x="646" y="439.9" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">核验员：不支撑</text>
-<text x="620" y="460.4" font-size="13" fill="#5A6878" text-anchor="start">所引的只是一个分部，</text>
-<text x="620" y="479.9" font-size="13" fill="#5A6878" text-anchor="start">不是全公司</text>
-<rect x="850" y="404" width="190" height="100" rx="8" fill="#E3F2FB" stroke="#56ACDD" stroke-width="1.5" stroke-dasharray="5 4"/>
-<g transform="translate(862 426)" fill="none" stroke="#2B7DAE" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="14" height="10.5" rx="3"/><path d="M10 6V2.5"/><circle cx="10" cy="2.2" r="1" fill="#2B7DAE"/><path d="M7.4 10.2v1.8M12.6 10.2v1.8"/></g>
-<text x="888" y="439.9" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">退回改一次</text>
-<text x="862" y="460.4" font-size="13" fill="#5A6878" text-anchor="start">改成“云业务收入增长”；</text>
-<text x="862" y="479.9" font-size="13" fill="#5A6878" text-anchor="start">仍不过就删去并写明</text>
-<path d="M330 454 L366 454" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)"/>
-<path d="M572 454 L608 454" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)"/>
-<path d="M814 454 L850 454" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" stroke-dasharray="5 4" marker-end="url(#a)"/>
-<rect x="44" y="522" width="286" height="100" rx="8" fill="#E3F2FB" stroke="#56ACDD" stroke-width="1.5"/>
-<g transform="translate(56 534.25)" fill="none" stroke="#2B7DAE" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="14" height="10.5" rx="3"/><path d="M10 6V2.5"/><circle cx="10" cy="2.2" r="1" fill="#2B7DAE"/><path d="M7.4 10.2v1.8M12.6 10.2v1.8"/></g>
-<text x="82" y="548.15" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">分析句</text>
-<text x="56" y="568.65" font-size="13" fill="#5A6878" text-anchor="start">“费用增得比收入慢，</text>
-<text x="56" y="588.15" font-size="13" fill="#5A6878" text-anchor="start">规模效应开始显现。”</text>
-<text x="56" y="607.65" font-size="13" fill="#5A6878" text-anchor="start">引用：两年的收入和费用</text>
-<rect x="366" y="522" width="206" height="100" rx="8" fill="#DDE7F4" stroke="#2A5290" stroke-width="1.5"/>
-<g transform="translate(378 544)" fill="none" stroke="#2A5290" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5 2 10l4 5M14 5l4 5-4 5M11.5 3.5l-3 13"/></g>
-<text x="404" y="557.9" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">程序核数字和引用</text>
-<text x="378" y="578.4" font-size="13" fill="#5A6878" text-anchor="start">引用存在</text>
-<text x="378" y="597.9" font-size="13" fill="#5A6878" text-anchor="start">引用的数字逐个核对</text>
-<rect x="608" y="522" width="206" height="100" rx="8" fill="#D9F0E9" stroke="#1E8A6E" stroke-width="1.5"/>
-<g transform="translate(620 544)" fill="none" stroke="#1A7A61" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 1.8 17 4.4v5.2c0 4.2-3 7.2-7 8.6-4-1.4-7-4.4-7-8.6V4.4z"/><path d="m6.8 9.8 2.3 2.4 4.2-4.6"/></g>
-<text x="646" y="557.9" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">核验员：推理成立</text>
-<text x="620" y="578.4" font-size="13" fill="#5A6878" text-anchor="start">前提有据，结论推得出；</text>
-<text x="620" y="597.9" font-size="13" fill="#5A6878" text-anchor="start">不要求来源有现成结论</text>
-<rect x="850" y="522" width="190" height="100" rx="8" fill="#FBF1DC" stroke="#C4994C" stroke-width="1.5"/>
-<g transform="translate(862 544)" fill="none" stroke="#94702C" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2h8l4 4v12H4z"/><path d="M12 2v4h4M7 10h6M7 13.5h6"/></g>
-<text x="888" y="557.9" font-size="15" font-weight="600" fill="#1E2A38" text-anchor="start">写进报告</text>
-<text x="862" y="578.4" font-size="13" fill="#5A6878" text-anchor="start">标明“分析”，</text>
-<text x="862" y="597.9" font-size="13" fill="#5A6878" text-anchor="start">和事实分开</text>
-<path d="M330 572 L366 572" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)"/>
-<path d="M572 572 L608 572" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)"/>
-<path d="M814 572 L850 572" fill="none" stroke="#7C8B9A" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#a)"/>
-<path d="M24 660H1056" stroke="#D5DCE4"/>
-<rect x="256.95" y="671" width="26" height="26" rx="6" fill="#E3F2FB" stroke="#56ACDD" stroke-width="1.4"/>
-<g transform="translate(261.95 676) scale(.8)">
-<g transform="translate(0 0)" fill="none" stroke="#2B7DAE" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="14" height="10.5" rx="3"/><path d="M10 6V2.5"/><circle cx="10" cy="2.2" r="1" fill="#2B7DAE"/><path d="M7.4 10.2v1.8M12.6 10.2v1.8"/></g>
-</g>
-<text x="290.95" y="689" font-size="14" fill="#1E2A38" text-anchor="start">写作 / 分析 Agent</text>
-<rect x="431.05" y="671" width="26" height="26" rx="6" fill="#DDE7F4" stroke="#2A5290" stroke-width="1.4"/>
-<g transform="translate(436.05 676) scale(.8)">
-<g transform="translate(0 0)" fill="none" stroke="#2A5290" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5 2 10l4 5M14 5l4 5-4 5M11.5 3.5l-3 13"/></g>
-</g>
-<text x="465.05" y="689" font-size="14" fill="#1E2A38" text-anchor="start">程序（确定的事）</text>
-<rect x="603.05" y="671" width="26" height="26" rx="6" fill="#D9F0E9" stroke="#1E8A6E" stroke-width="1.4"/>
-<g transform="translate(608.05 676) scale(.8)">
-<g transform="translate(0 0)" fill="none" stroke="#1A7A61" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 1.8 17 4.4v5.2c0 4.2-3 7.2-7 8.6-4-1.4-7-4.4-7-8.6V4.4z"/><path d="m6.8 9.8 2.3 2.4 4.2-4.6"/></g>
-</g>
-<text x="637.05" y="689" font-size="14" fill="#1E2A38" text-anchor="start">独立核验</text>
-<rect x="719.05" y="671" width="26" height="26" rx="6" fill="#FBF1DC" stroke="#C4994C" stroke-width="1.4"/>
-<g transform="translate(724.05 676) scale(.8)">
-<g transform="translate(0 0)" fill="none" stroke="#94702C" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="6" r="3.4"/><path d="M3.2 17.6c.6-4 3.3-6 6.8-6s6.2 2 6.8 6"/></g>
-</g>
-<text x="753.05" y="689" font-size="14" fill="#1E2A38" text-anchor="start">用户与交付</text>
+<defs><marker id="a" viewBox="0 0 8 8" refX="7.4" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 .8 8 4 0 7.2Z" fill="#5a6878"/></marker></defs>
+<style>.t{font-family:'Source Han Serif SC','Noto Serif SC','Songti SC','STSong','SimSun',Georgia,'Times New Roman',serif;font-weight:700;fill:#1e2a38}.n{font-family:-apple-system,'PingFang SC','Noto Sans SC','Microsoft YaHei','Helvetica Neue',Arial,sans-serif;fill:#5a6878}.m{font-family:'JetBrains Mono',Menlo,Consolas,monospace;fill:#1e2a38}.i{font-family:'Source Han Serif SC','Noto Serif SC','Songti SC','STSong','SimSun',Georgia,'Times New Roman',serif;font-style:italic;fill:#5a6878}</style>
+<rect width="1080" height="706" fill="#fbfbfa"/>
+<path d="M24 14L1056 14" stroke="#1e2a38" stroke-width="1.4" fill="none"/>
+<path d="M24 17.5L1056 17.5" stroke="#1e2a38" stroke-width="0.6" fill="none"/>
+<path d="M24 660L1056 660" stroke="#1e2a38" stroke-width="0.8" fill="none"/>
+<rect x="290.2" y="675" width="10" height="10" fill="#93afc8"/>
+<text x="308.25" y="684" class="n" font-size="12.5" text-anchor="start">写作 / 分析 Agent</text>
+<rect x="455.2" y="675" width="10" height="10" fill="#2e5f8f"/>
+<text x="473.25" y="684" class="n" font-size="12.5" text-anchor="start">程序（确定的事）</text>
+<rect x="607.2" y="675" width="10" height="10" fill="#4d7f70"/>
+<text x="625.25" y="684" class="n" font-size="12.5" text-anchor="start">独立核验</text>
+<rect x="709.2" y="675" width="10" height="10" fill="#b08650"/>
+<text x="727.25" y="684" class="n" font-size="12.5" text-anchor="start">用户与交付</text>
+<text x="24" y="46" class="t" font-size="16" text-anchor="start">(a) 只用当时已经公开的申报</text>
+<text x="262" y="45.5" class="n" font-size="13" text-anchor="start">截止时刻在创建时锁定，之后任何 Agent 都改不了</text>
+<rect x="24" y="104" width="616" height="66" fill="#eef3f8"/>
+<path d="M24 137L1050 137" stroke="#1e2a38" stroke-width="1" marker-end="url(#a)"/>
+<rect x="91" y="132" width="10" height="10" fill="#2e5f8f"/>
+<text x="96" y="122" class="n" font-size="13" text-anchor="middle" fill="#1e2a38" style="fill:#1e2a38">年报 10-K</text>
+<rect x="223" y="132" width="10" height="10" fill="#2e5f8f"/>
+<text x="228" y="122" class="n" font-size="13" text-anchor="middle" fill="#1e2a38" style="fill:#1e2a38">季报 10-Q</text>
+<rect x="355" y="132" width="10" height="10" fill="#2e5f8f"/>
+<text x="360" y="122" class="n" font-size="13" text-anchor="middle" fill="#1e2a38" style="fill:#1e2a38">季报 10-Q</text>
+<rect x="487" y="132" width="10" height="10" fill="#2e5f8f"/>
+<text x="492" y="122" class="n" font-size="13" text-anchor="middle" fill="#1e2a38" style="fill:#1e2a38">业绩公告 8-K</text>
+<rect x="593" y="132" width="10" height="10" fill="#2e5f8f"/>
+<text x="598" y="122" class="n" font-size="13" text-anchor="middle" fill="#1e2a38" style="fill:#1e2a38">股价</text>
+<rect x="727" y="132" width="10" height="10" fill="#fbfbfa" stroke="#a3adb8"/>
+<text x="732" y="122" class="n" font-size="13" text-anchor="middle">修订</text>
+<rect x="829" y="132" width="10" height="10" fill="#fbfbfa" stroke="#a3adb8"/>
+<text x="834" y="122" class="n" font-size="13" text-anchor="middle">新季报</text>
+<path d="M640 86L640 184" stroke="#1e2a38" stroke-width="1.6" fill="none"/>
+<text x="640" y="78" class="t" font-size="14.5" text-anchor="middle">截止时刻</text>
+<path d="M940 92L940 178" stroke="#5a6878" stroke-width="1" fill="none" stroke-dasharray="4 3"/>
+<text x="940" y="82" class="n" font-size="13" text-anchor="middle">更晚的截止时刻</text>
+<text x="332" y="194" class="n" font-size="13" text-anchor="middle" fill="#1e2a38" style="fill:#1e2a38">可以使用：每条证据都带申报编号和位置</text>
+<text x="783" y="194" class="n" font-size="13" text-anchor="middle">一律排除</text>
+<text x="940" y="194" class="n" font-size="13" text-anchor="middle">用新数据复核：另建一版</text>
+<path d="M24 220L1056 220" stroke="#c6cfd8" stroke-width="1" fill="none"/>
+<text x="24" y="252" class="t" font-size="16" text-anchor="start">(b) 一句话要过两道关：事实从严，分析放开</text>
+<text x="372" y="251.5" class="n" font-size="13" text-anchor="start">示例为虚构数字</text>
+<text x="26" y="284" class="i" font-size="13" text-anchor="start">句子</text>
+<text x="342" y="284" class="i" font-size="13" text-anchor="start">程序</text>
+<text x="596" y="284" class="i" font-size="13" text-anchor="start">两位核验员</text>
+<text x="852" y="284" class="i" font-size="13" text-anchor="start">结果</text>
+<path d="M24 293L1056 293" stroke="#1e2a38" stroke-width="0.8" fill="none"/>
+<rect x="24" y="308" width="290" height="96" fill="#fff" stroke="#c6cfd8"/>
+<rect x="24" y="308" width="3" height="96" fill="#93afc8"/>
+<text x="40" y="341.25" class="t" font-size="16" text-anchor="start">事实句</text>
+<text x="40" y="363.25" class="n" font-size="13" text-anchor="start">“本季收入 120 亿美元，同比增长 20%。”</text>
+<text x="40" y="382.75" class="n" font-size="13" text-anchor="start">引用：本季收入、去年同季收入</text>
+<rect x="340" y="308" width="220" height="96" fill="#fff" stroke="#c6cfd8"/>
+<rect x="340" y="308" width="3" height="96" fill="#2e5f8f"/>
+<text x="356" y="341.25" class="t" font-size="16" text-anchor="start">核数字和引用</text>
+<text x="356" y="363.25" class="n" font-size="13" text-anchor="start">引用存在；120 等于所引数值</text>
+<text x="356" y="382.75" class="n" font-size="13" text-anchor="start">120 ÷ 100 − 1 = 20%</text>
+<rect x="594" y="308" width="220" height="96" fill="#fff" stroke="#c6cfd8"/>
+<rect x="594" y="308" width="3" height="96" fill="#4d7f70"/>
+<text x="610" y="341.25" class="t" font-size="16" text-anchor="start">引用支撑</text>
+<text x="610" y="363.25" class="n" font-size="13" text-anchor="start">同一公司、同一季度、</text>
+<text x="610" y="382.75" class="n" font-size="13" text-anchor="start">同一口径</text>
+<rect x="850" y="308" width="206" height="96" fill="#fff" stroke="#c6cfd8"/>
+<rect x="850" y="308" width="3" height="96" fill="#b08650"/>
+<text x="866" y="351" class="t" font-size="16" text-anchor="start">写进报告</text>
+<text x="866" y="373" class="n" font-size="13" text-anchor="start">点开能看到原文</text>
+<path d="M314 356L339 356" fill="none" stroke="#5a6878" stroke-width="1" marker-end="url(#a)"/>
+<path d="M560 356L593 356" fill="none" stroke="#5a6878" stroke-width="1" marker-end="url(#a)"/>
+<path d="M814 356L849 356" fill="none" stroke="#5a6878" stroke-width="1" marker-end="url(#a)"/>
+<rect x="24" y="420" width="290" height="96" fill="#fff" stroke="#c6cfd8"/>
+<rect x="24" y="420" width="3" height="96" fill="#93afc8"/>
+<text x="40" y="453.25" class="t" font-size="16" text-anchor="start">事实句</text>
+<text x="40" y="475.25" class="n" font-size="13" text-anchor="start">“公司收入增长 35%。”</text>
+<text x="40" y="494.75" class="n" font-size="13" text-anchor="start">引用：云业务分部的收入</text>
+<rect x="340" y="420" width="220" height="96" fill="#fff" stroke="#c6cfd8"/>
+<rect x="340" y="420" width="3" height="96" fill="#2e5f8f"/>
+<text x="356" y="463" class="t" font-size="16" text-anchor="start">核数字和引用</text>
+<text x="356" y="485" class="n" font-size="13" text-anchor="start">引用存在；35% 算得对</text>
+<rect x="594" y="420" width="220" height="96" fill="#fff" stroke="#c6cfd8" stroke-dasharray="4 3"/>
+<rect x="594" y="420" width="3" height="96" fill="#4d7f70"/>
+<text x="610" y="453.25" class="t" font-size="16" text-anchor="start">任一位说不支撑</text>
+<text x="610" y="475.25" class="n" font-size="13" text-anchor="start">所引的只是一个分部，</text>
+<text x="610" y="494.75" class="n" font-size="13" text-anchor="start">不是全公司</text>
+<rect x="850" y="420" width="206" height="96" fill="#fff" stroke="#c6cfd8" stroke-dasharray="4 3"/>
+<rect x="850" y="420" width="3" height="96" fill="#93afc8"/>
+<text x="866" y="453.25" class="t" font-size="16" text-anchor="start">退回改一次</text>
+<text x="866" y="475.25" class="n" font-size="13" text-anchor="start">改成“云业务收入增长”；</text>
+<text x="866" y="494.75" class="n" font-size="13" text-anchor="start">仍不过就删去并写明</text>
+<path d="M314 468L339 468" fill="none" stroke="#5a6878" stroke-width="1" marker-end="url(#a)"/>
+<path d="M560 468L593 468" fill="none" stroke="#5a6878" stroke-width="1" marker-end="url(#a)"/>
+<path d="M814 468L849 468" fill="none" stroke="#5a6878" stroke-width="1" stroke-dasharray="4 3" marker-end="url(#a)"/>
+<rect x="24" y="532" width="290" height="96" fill="#fff" stroke="#c6cfd8"/>
+<rect x="24" y="532" width="3" height="96" fill="#93afc8"/>
+<text x="40" y="565.25" class="t" font-size="16" text-anchor="start">分析句</text>
+<text x="40" y="587.25" class="n" font-size="13" text-anchor="start">“费用增得比收入慢，规模效应显现。”</text>
+<text x="40" y="606.75" class="n" font-size="13" text-anchor="start">引用：两年的收入和费用</text>
+<rect x="340" y="532" width="220" height="96" fill="#fff" stroke="#c6cfd8"/>
+<rect x="340" y="532" width="3" height="96" fill="#2e5f8f"/>
+<text x="356" y="575" class="t" font-size="16" text-anchor="start">核数字和引用</text>
+<text x="356" y="597" class="n" font-size="13" text-anchor="start">引用存在；数字逐个核对</text>
+<rect x="594" y="532" width="220" height="96" fill="#fff" stroke="#c6cfd8"/>
+<rect x="594" y="532" width="3" height="96" fill="#4d7f70"/>
+<text x="610" y="565.25" class="t" font-size="16" text-anchor="start">推理成立</text>
+<text x="610" y="587.25" class="n" font-size="13" text-anchor="start">前提有据，结论推得出；</text>
+<text x="610" y="606.75" class="n" font-size="13" text-anchor="start">不要求来源有现成结论</text>
+<rect x="850" y="532" width="206" height="96" fill="#fff" stroke="#c6cfd8"/>
+<rect x="850" y="532" width="3" height="96" fill="#b08650"/>
+<text x="866" y="565.25" class="t" font-size="16" text-anchor="start">写进报告</text>
+<text x="866" y="587.25" class="n" font-size="13" text-anchor="start">标明“分析”，</text>
+<text x="866" y="606.75" class="n" font-size="13" text-anchor="start">和事实分开</text>
+<path d="M314 580L339 580" fill="none" stroke="#5a6878" stroke-width="1" marker-end="url(#a)"/>
+<path d="M560 580L593 580" fill="none" stroke="#5a6878" stroke-width="1" marker-end="url(#a)"/>
+<path d="M814 580L849 580" fill="none" stroke="#5a6878" stroke-width="1" marker-end="url(#a)"/>
 </svg>
