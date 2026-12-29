@@ -144,10 +144,14 @@
   // cites: free to infer and weigh, never to invent a premise. Its figures and
   // citations go through the program like any other sentence's.
   const VIEW = 'A claim marked "view": true is your own interpretation, the part a reader cannot get from the tables: what drives a result, which facts confirm or strain each other, what matters most, what would show it wrong. It may infer, weigh and take a side; the mark already says it is yours, so open with the point itself, not with a label such as "view" or "analysis", in one or two sentences. Cite every fact it rests on, keep its figures to those sources, never put it in the mouth of the company or a filing, and do not forecast a price. In a claim without the mark, state no cause the evidence does not state.'
+  // A figure no source prints: the writer shows the sum and the program does it again.
+  const CALC = 'A figure you work out yourself from cited ones (a sum, a difference, a share, a ratio, "less than 1% of revenue") comes with its calculation in "calc", made of the figures as the cited sources give them: "calc": ["59.53 + 34.81 = 94.34 亿美元", "94.34 / 91.83 - 1 = 2.7%"]. The program does each sum again. A figure a table already gives needs none.'
+  const VERIFY_CALC = 'A claim\'s "calc" is the writer\'s own arithmetic, which the program has done again: judge only whether it works out what the sentence says it is.'
   const EMPTY_LABEL = /^(?:我的|研究员)?(?:视角|看法|解读|读数|观点|分析|判断|推断)[：:]\s*/
   const VERIFY_VIEW = 'A claim marked "view": true is the writer\'s own interpretation and is held to another standard: pass it when the facts it rests on are supported and the conclusion reasonably follows, even though no source states that conclusion. Fail it when a premise is wrong or uncited, when the evidence gives a different reason or contradicts it, when it presents a guess as something the company said, when it takes a part for the whole, or when the conclusion does not follow. A claim without the mark gets none of this latitude: its figures, period, scope (which company, segment or part) and direction must all be what its sources say.'
 
-  const VERIFY_ASK = (label) => `Check the draft "${label}" below claim by claim: does each cited paragraph or value really support the sentence; does any sentence go beyond the evidence (causes, forecasts, comparisons without a source); does any number disagree with the evidence above; does any sentence contradict the passed sentences listed as context? The program has already found the problems listed; confirm or add to them.`
+  const VERIFY_ASK = (label) => `Check the draft "${label}" below claim by claim: does each cited paragraph or value really support the sentence; does any sentence go beyond the evidence (causes, forecasts, comparisons without a source); does any number disagree with the evidence above; does any sentence contradict the passed sentences listed as context? Every cited ID exists: the program has looked each one up, and may show a table's short ID as the filing values it stands for, so never fail a sentence because its ID is not in the material. The program has already found the problems listed; confirm or add to them.`
+  const worked = (rows) => rows.some(([, item]) => item && Array.isArray(item.calc) && item.calc.length)
   const marked = (rows) => rows.some(([, item]) => item && item.view === true)
 
   // Verify `rows` ([index, item] pairs). The verifier sees them numbered 0..n-1;
@@ -158,7 +162,7 @@
   const verify = async (unit, rows, programIssues = [], round = 1, extra = {}, context = '') => {
     const send = (subset, issues, tries) => {
       const prompt = `${unit.evidence}${unit.supplementText || ''}\n${taskNote({
-        goal: `${unit.verifyAsk || VERIFY_ASK(unit.label)}${marked(subset) ? ` ${VERIFY_VIEW}` : ''}`,
+        goal: `${unit.verifyAsk || VERIFY_ASK(unit.label)}${marked(subset) ? ` ${VERIFY_VIEW}` : ''}${worked(subset) ? ` ${VERIFY_CALC}` : ''}`,
         deliverable: '{"results": [{"claim": <index>, "ok": true|false, "problem"}], "issues": [{"problem"}]}',
         acceptance: '每句恰好一个结论；只核事实和引用，不评价文笔；不通过的写出依据',
       })}\nThe material above is the evidence the writer had.${unit.verifyContext ? `\n${unit.verifyContext}` : ''}${context ? `\n## 已通过的句子（只作对照，不用核）\n${context}` : ''}\n## 草稿（第 ${round} 稿）\n${subset.map(([, item], k) => `${k}. ${JSON.stringify(item)}`).join('\n')}\n## 程序发现的问题\n${JSON.stringify(issues)}\nReturn {"results": [{"claim": 0, "ok": true, "problem": ""}, ...], "issues": []}: one result for every claim above, in order. "issues" holds only problems of the part as a whole (something missing). List as not ok only problems that make a sentence wrong.`
@@ -211,7 +215,7 @@
       // as a reading, nor a reading as a fact.
       if (at !== null) {
         const { view, ...rest } = item
-        items[at] = { ...rest, ...(items[at].view === true ? { view: true } : {}), ...(unit.keep ? unit.keep(items[at], item) : {}) }
+        items[at] = { ...(items[at].calc ? { calc: items[at].calc } : {}), ...rest, ...(items[at].view === true ? { view: true } : {}), ...(unit.keep ? unit.keep(items[at], item) : {}) }
       }
       else if (!unit.mayAdd || unit.mayAdd(item, items.concat(added))) added.push(item)
     }
@@ -361,7 +365,7 @@
 
   Object.defineProperty(globalThis, 'gate', {
     value: Object.freeze({
-      HOW_TO_REPORT, VIEW,
+      HOW_TO_REPORT, VIEW, CALC,
       roles: Object.freeze(roles), roleOf, attempt, ask, taskNote,
       STATUS, claimsSchema, VERDICT, FIXES, list, strings,
       validCitations, textOf, numbered, mergeFixes, receiptOf, verify, REVISE, applyFixes, freshRecord, verified,

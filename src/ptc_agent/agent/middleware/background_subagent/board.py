@@ -42,7 +42,7 @@ from typing import Any
 
 import structlog
 
-from src.company_research.check import SUM_WORDS, matches, text_numbers
+from src.company_research.check import CALC, CALC_SIGNS, SUM_WORDS, arithmetic, matches, text_numbers
 
 from ptc_agent.core.source_grade import grade
 
@@ -588,9 +588,7 @@ def _near(number: dict[str, Any], values: Iterable[float], slack: float = 0.0) -
     return any(abs(abs(v) - target) <= number["precision"] * 1.001 + slack + (0.0 if amount else 0.0005 * abs(v)) for v in values)
 
 
-#: ``(9,804 - 7,210) / 7,210 = 36.0%``, as a claim's ``calc`` states it.
-_CALC = re.compile(r"^(?P<work>[^=＝≈]+)[=＝≈](?P<result>[^=＝≈]+)$")
-#: The same inside a sentence: "博通 (11,826+7,948)÷106,531=18.6%".
+#: A calculation inside a sentence: "博通 (11,826+7,948)÷106,531=18.6%".
 _INLINE = re.compile(
     r"[(（]*\d[\d,]*(?:\.\d+)?%?(?:\s?[)）]*\s?[-+−–×÷*/]\s?[(（]*\d[\d,]*(?:\.\d+)?%?)+[)）]*\s?[=＝≈]\s?[-−]?\d[\d,]*(?:\.\d+)?\s?(?:%|倍)?"
 )
@@ -602,10 +600,10 @@ def worked(calc: str) -> tuple[float, dict[str, Any], list[float]] | None:
     """``(value, result, operands)`` of a written calculation: what the
     program makes of its left side, the figure on its right, and the numbers it
     starts from. None when it is not plain arithmetic."""
-    match = _CALC.match(_SPACES.sub(" ", str(calc or "")).strip()[:300])
+    match = CALC.match(_SPACES.sub(" ", str(calc or "")).strip()[:300])
     if not match:
         return None
-    work = _CALC_WORDS.sub("", match["work"]).translate(str.maketrans("×÷−–（）xX", "*/--()**"))
+    work = _CALC_WORDS.sub("", match["work"]).translate(CALC_SIGNS)
     operands: list[float] = []
 
     def number(found: re.Match[str]) -> str:
@@ -614,7 +612,7 @@ def worked(calc: str) -> tuple[float, dict[str, Any], list[float]] | None:
         return repr(value)
 
     try:
-        value = _arithmetic(ast.parse(_CALC_NUMBER.sub(number, work).strip(), mode="eval").body)
+        value = arithmetic(ast.parse(_CALC_NUMBER.sub(number, work).strip(), mode="eval").body)
     except (SyntaxError, ValueError, ZeroDivisionError, OverflowError, RecursionError):
         return None
     shown = match["result"].strip()
@@ -626,26 +624,6 @@ def worked(calc: str) -> tuple[float, dict[str, Any], list[float]] | None:
         return None
     decimals = len(shown.split(".")[1].rstrip(" 倍x")) if "." in shown else 0
     return value, {"text": shown, "kind": "amount", "value": plain[0], "precision": 0.5 * 10 ** -decimals, "points": False}, operands
-
-
-def _arithmetic(node: ast.AST) -> float:
-    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
-        return float(node.value)
-    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
-        return -_arithmetic(node.operand) if isinstance(node.op, ast.USub) else _arithmetic(node.operand)
-    if isinstance(node, ast.BinOp):
-        x, y = _arithmetic(node.left), _arithmetic(node.right)
-        if isinstance(node.op, ast.Add):
-            return x + y
-        if isinstance(node.op, ast.Sub):
-            return x - y
-        if isinstance(node.op, ast.Mult):
-            return x * y
-        if isinstance(node.op, ast.Div):
-            return x / y
-        if isinstance(node.op, ast.Pow) and abs(y) <= 40:
-            return float(x**y)
-    raise ValueError("not plain arithmetic")
 
 
 def calculations(calcs: Any, cited: list[dict[str, Any]]) -> tuple[list[float], list[str]]:

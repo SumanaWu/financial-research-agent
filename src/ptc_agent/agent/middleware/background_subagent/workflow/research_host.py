@@ -32,6 +32,7 @@ from ptc_agent.agent.capabilities import (
 from src.company_research.core import ANALYSIS_SECTIONS as _BASE
 from src.company_research.core import OPTIONAL_SECTIONS as _OPTIONAL
 from src.company_research.briefs import needs_path
+from src.company_research.check import MAX_CALCS
 
 # Action -> sandbox timeout in seconds.
 RESEARCH_ACTIONS: dict[str, int] = {
@@ -93,6 +94,13 @@ def _sources(refs):
     return list(dict.fromkeys(refs))
 
 
+def _calc(item: dict[str, Any]) -> dict[str, list[str]]:
+    """The arithmetic a claim shows for the figures its writer worked out."""
+    lines = item.get("calc")
+    kept = [line[:300] for line in lines if isinstance(line, str)][:MAX_CALCS] if isinstance(lines, list) else []
+    return {"calc": kept} if kept else {}
+
+
 def _clean_claims(value: Any) -> list[dict[str, Any]] | None:
     """Shape-check one section; content checks happen in ``finalize``."""
     if not isinstance(value, list):
@@ -109,6 +117,7 @@ def _clean_claims(value: Any) -> list[dict[str, Any]] | None:
                 "text": text[:MAX_CLAIM_CHARS],
                 "sources": _sources(refs),
                 **({"view": True} if claim.get("view") is True else {}),
+                **_calc(claim),
             }
         )
     return claims
@@ -130,7 +139,7 @@ def _clean_judgments(value: Any) -> list[dict[str, Any]]:
                 )
                 for key in ("base_id", "statement", "verdict", "reason", "proposed_statement", "sources")
                 if key in item and item[key] is not None
-            }
+            } | _calc(item)
         )
     return cleaned
 

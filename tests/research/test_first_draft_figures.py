@@ -13,13 +13,14 @@ from src.company_research.check import (
     calculated,
     check_and_repair,
     check_claims,
+    cited_line,
     coverage_items,
     fact_aliases,
     paragraph_numbers,
     text_numbers,
     wrong_way,
 )
-from src.company_research.core import calculate, company_fiscal_years, industry_from
+from src.company_research.core import calculate, company_fiscal_years, filter_analysis, filter_judgments, industry_from
 from src.company_research.evidence import parse_document
 
 
@@ -285,3 +286,16 @@ def test_one_measure_is_added_up_over_the_years_cited(tmp_path) -> None:
     ids = [f"a:{m}:{end}" for m, end, _ in facts]
     assert _wrong(refs, "2023 至 2025 年分红合计 59.25 亿美元，高于同期净利润 36.55 亿美元", *ids) == []
     assert _wrong(refs, "2023 至 2025 年分红合计 58.25 亿美元", *ids)
+
+
+def test_a_calculation_stays_with_its_sentence_to_the_sealed_report() -> None:
+    from ptc_agent.agent.middleware.background_subagent.workflow.research_host import _clean_claims, _clean_judgments
+
+    calc = ["(310 + 225) / 1247 = 42.9%"]
+    claims = _clean_claims([{"text": "两州占 42.9%", "sources": ["a"], "calc": calc}, {"text": "其他", "sources": ["a"], "calc": "bad"}])
+    assert [c.get("calc") for c in claims] == [calc, None]
+    assert filter_analysis({"business": claims}, {"a"})[0]["business"][0]["calc"] == calc
+    drafts = _clean_judgments([{"statement": "两州占 42.9%", "sources": ["a"], "calc": calc}])
+    assert filter_judgments(drafts, [], {"a"})[0][0]["calc"] == calc
+    assert cited_line({"sources": ["a"], "calc": calc}) == "〔来源：a；算式：(310 + 225) / 1247 = 42.9%〕"
+    assert cited_line({"sources": ["a"]}) == "〔来源：a〕"
