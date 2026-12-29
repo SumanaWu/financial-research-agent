@@ -61,7 +61,10 @@ MAX_OUTPUT_TOKENS = 65_536
 # How long a closed-book reply may go silent before the call is given up and
 # sent again. Without tools every token is streamed, so the pause a long tool
 # call makes (``STREAM_CHUNK_TIMEOUT_S``) cannot happen: in 12 real calls the
-# longest was 21 seconds, with the provider slow, and under one otherwise.
+# longest was 21 seconds, with the provider slow, and under one otherwise. The
+# bound on chunks starts with the first byte of the answer, so the request
+# carries the same one: a call the provider never began to answer once held a
+# section for six minutes, and its second try took 13 seconds.
 STALLED_AFTER_S = 60.0
 # JSON output mode for replies with a schema. Off because nothing needs it: in
 # 274 real dispatches 2 replies (0.7%) had the wrong form, and both came right
@@ -185,7 +188,10 @@ class ClosedBookMiddleware(AgentMiddleware):
         if not isinstance(current, int) or current > MAX_OUTPUT_TOKENS:
             settings["max_tokens"] = MAX_OUTPUT_TOKENS
         messages = [m for m in (request.messages or []) if not is_runtime_row(m)]
-        changes: dict[str, Any] = {"tools": [], "model_settings": settings, "model": gives_up_sooner(request.model)}
+        model = gives_up_sooner(request.model)
+        if model is not request.model:
+            settings["timeout"] = STALLED_AFTER_S
+        changes: dict[str, Any] = {"tools": [], "model_settings": settings, "model": model}
         if messages and len(messages) != len(request.messages or []):
             changes["messages"] = messages
         changes.update(shared_prefix(request, messages))
