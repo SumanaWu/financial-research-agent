@@ -22,6 +22,7 @@ from .core import (
     facts_profile,
     tag_table,
     ANALYSIS_SECTIONS,
+    QUARTERLY_FORMS,
     OPTIONAL_SECTIONS,
     ResearchRequest,
     allowed_references,
@@ -48,7 +49,7 @@ from .core import (
 from .briefs import build_briefs, needs_path, supplement
 from .check import run_check
 from .memo import MEMO_WORK
-from .statements import corrected, misread, name_lines, read_statement, statement_pages
+from .statements import corrected, misread, name_lines, quarters_on_statements, read_statement, statement_pages, years_dated_as_quarters
 from .evidence import build_evidence, evidence_ids, evidence_sources, exhibit_needed, paragraph_lookup
 
 # A filing document larger than this is not read (its XBRL figures still are):
@@ -190,8 +191,13 @@ def file_sha256(path):
     return h.hexdigest()
 
 
+def quarter_filings(series):
+    """The filings the quarterly figures were taken from."""
+    return {part["accession"] for q in series["quarters"] for value in q["values"].values() for part in value["parts"]}
+
+
 def read_statements(cik, accessions, identity, cache):
-    """The lines of the primary statements of each annual filing, by accession.
+    """The lines of the primary statements of each filing, by accession.
     A filing never changes, so what was read is kept; one whose pages cannot be
     fetched is left out, and its figures stay as their tags give them."""
     def one(accession):
@@ -295,22 +301,31 @@ def collect(spec, root, identity, *, documents=True):
     annual = sorted({o["accession"] for o in observations}, key=lambda a: max(o["end"] for o in observations if o["accession"] == a))
     statements = read_statements(spec.cik, annual if documents else annual[-1:], identity, cache)
     taxonomy = facts_profile(facts)["taxonomy"]
+    facts, redated = years_dated_as_quarters(facts, taxonomy, tag_table(taxonomy), statements)
+    if redated:
+        observations = [o for o in select_facts(facts, filings, cutoff(spec)) if o["end"] in periods]
     corrections = misread(observations, statements, tag_table(taxonomy))
     if corrections:
         facts = corrected(facts, taxonomy, tag_table(taxonomy), corrections)
         observations = [o for o in select_facts(facts, filings, cutoff(spec)) if o["end"] in periods]
     lines = name_lines(observations, statements, tag_table(taxonomy))
+    # So are the quarterly figures, against the quarterly reports as well. A
+    # company that files none (a foreign one) has no such report to read.
+    def series_of(held):
+        return quarterly_series(held, filings, cutoff(spec), start=spec.start)
+
+    forms = {f["accessionNumber"]: f.get("form") for f in filings}
+    series, by_quarter = series_of(facts), {}
+    reports = sorted(a for a in quarter_filings(series) if forms.get(a) in QUARTERLY_FORMS) if documents else []
+    interim = read_statements(spec.cik, reports, identity, cache)
+    if interim:
+        series, by_quarter = quarters_on_statements(facts, series_of, {**statements, **interim}, tag_table(taxonomy))
+        by_quarter |= {"read": sorted(interim), "unread": sorted(set(reports) - set(interim))}
     quarterly = select_facts(facts, filings, cutoff(spec), annual=False)
     latest_quarter = max((o["end"] for o in quarterly), default=None)
     quarterly = [o for o in quarterly if o["end"] == latest_quarter]
-    series = quarterly_series(facts, filings, cutoff(spec), start=spec.start)
     write(root / "quarters.json", series)
-    accessions = {o["accession"] for o in observations + quarterly} | {
-        part["accession"]
-        for q in series["quarters"]
-        for value in q["values"].values()
-        for part in value["parts"]
-    }
+    accessions = {o["accession"] for o in observations + quarterly} | quarter_filings(series)
     sources = []
     for accession in sorted(accessions):
         filing = next(f for f in filings if f["accessionNumber"] == accession)
@@ -360,7 +375,8 @@ def collect(spec, root, identity, *, documents=True):
             "filer": filer_kind(submissions),
             "fiscal_years": company_fiscal_years(facts, {f["accessionNumber"] for f in filings}),
             "skipped_documents": sorted(skipped),
-            "statements": {**lines, "read": sorted(statements), "unread": sorted(set(annual if documents else annual[-1:]) - set(statements)), "corrected": corrections},
+            "statements": {**lines, "read": sorted(statements), "unread": sorted(set(annual if documents else annual[-1:]) - set(statements)), "corrected": corrections, "redated": redated,
+                           **({"quarters": by_quarter} if by_quarter else {})},
             "facts_sha256": facts_sha256,
         },
     )

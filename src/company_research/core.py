@@ -1215,6 +1215,7 @@ def _fact_versions(companyfacts, eligible, end):
                         "form": filing["form"],
                         "published_at": filing["acceptanceDateTime"],
                         "source_id": fact["accn"] + ":" + fact.get("tag", tag) + ":" + fact["end"],
+                        **({"derived": fact["derived"]} if fact.get("derived") else {}),
                     }
                 )
     for key in [k for k in versions if k[0] == "_lse"]:
@@ -1224,7 +1225,7 @@ def _fact_versions(companyfacts, eligible, end):
             continue
         equity = {v["accession"]: v for v in versions.get(("equity", key[1], key[2]), [])}
         derived = [
-            {**v, "value": v["value"] - equity[v["accession"]]["value"]}
+            {**v, "value": v["value"] - equity[v["accession"]]["value"], "derived": f"{v['tag']} − equity"}
             for v in totals
             if v["accession"] in equity
         ]
@@ -1242,6 +1243,7 @@ def _part(fact, start, end):
         "start": start,
         "end": end,
         "accession": fact["accession"],
+        **({"derived": fact["derived"]} if fact.get("derived") else {}),
     }
 
 

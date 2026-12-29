@@ -866,7 +866,7 @@ def _pending_name(key, quality):
 
 
 def statement_check(found) -> list[str]:
-    """How many of the annual figures stand on the company's own statements."""
+    """How many of the annual and quarterly figures stand on the company's own statements."""
     if not found or not found.get("read"):
         return []
     rows = [f"年度数据里，{found.get('stated', 0)} 个数已对回公司正式报表（资产负债表、利润表、现金流量表）上的同一行。"]
@@ -875,6 +875,15 @@ def statement_check(found) -> list[str]:
         rows.append(f"另有 {len(noted)} 个数不在正式报表上，取自附注或公司的汇总披露：{'、'.join(names)}。")
     for metric, tags in (found.get("corrected") or {}).items():
         rows.append(f"{metric_name(metric)}：" + ("标准标签指向了报表上的另一行，已改用公司报表里的这一行。" if tags else "公司报表没有单列这一项，不采用附注里相近的数。"))
+    if redated := found.get("redated"):
+        rows.append(f"{'、'.join(dict.fromkeys(metric_name(x.split(':')[0]) for x in redated))}：年报的申报数据把全年数的日期标成了最后一季，已按全年数读取。")
+    if quarters := found.get("quarters"):
+        rows.append(f"季度数据里，{quarters.get('stated', 0)} 个数已对回季报和年报的正式报表；公司没有单独披露的季度由累计数相减得出，核对的是相减的两个数。")
+        for key, said in (("replaced", "申报数据里的数不在正式报表上，已改用报表上的数"), ("noted", "不在正式报表上，取自附注或权益变动表")):
+            if items := quarters.get(key):
+                rows.append(f"另有 {len(items)} 个季度数{said}：{'、'.join(dict.fromkeys(metric_name(x.split(':')[0]) for x in items))}。")
+        if unread := quarters.get("unread"):
+            rows.append(f"有 {len(unread)} 份季报的报表页没有取到，其中的数没有核对。")
     return rows
 
 

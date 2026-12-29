@@ -1,7 +1,16 @@
 """Figures are held against the statements themselves: the line, not the tag, says what a figure is."""
 
 from src.company_research.core import tag_table
-from src.company_research.statements import corrected, misread, name_lines, read_statement, statement_pages
+from src.company_research.statements import (
+    corrected,
+    misread,
+    name_lines,
+    over,
+    quarters_on_statements,
+    read_statement,
+    statement_pages,
+    years_dated_as_quarters,
+)
 
 ACC, END, BEFORE = "0001-26-1", "2025-12-28", "2024-12-29"
 
@@ -201,3 +210,109 @@ def test_a_notes_debt_below_the_balance_sheets_is_one_loan() -> None:
     page = _page("Balance - USD ($)<br> $ in Millions", _row("LongTermDebtNoncurrent", "Long-term debt", "1,765", "1,832"))
     assert misread([_seen("debt", "LongTermDebt", 150e6)], {ACC: _lines(balance=page)}, TAGS) == {"debt": ["LongTermDebtNoncurrent"]}
     assert misread([_seen("debt", "LongTermDebt", 1600e6)], {ACC: _lines(balance=page)}, TAGS) == {}
+
+
+QUARTER, YEAR_START = "2025-09-28", "2024-12-30"
+TWO_SPANS = ('<tr><th class="tl" colspan="1" rowspan="2"><strong>Income - USD ($)<br> $ in Millions</strong></th><th class="th" colspan="1">3 Months Ended</th>'
+             '<th class="th" colspan="1">9 Months Ended</th></tr><tr><th class="th"><div>Sep. 28, 2025</div></th><th class="th"><div>Sep. 28, 2025</div></th></tr>')
+
+
+def _fact(value, start, end=QUARTER, accn=ACC, **more):
+    return {"accn": accn, "start": start, "end": end, "val": value, **more}
+
+
+def test_a_quarter_and_the_year_so_far_are_read_apart() -> None:
+    lines = _lines(income=_page("", _row("Revenues", "Net revenues", "30", "85"), head=TWO_SPANS))
+    assert lines[0]["values"] == {} and lines[0]["shorter"] == {"3": {QUARTER: 30e6}, "9": {QUARTER: 85e6}}
+    assert over(lines, 3)[0]["values"] == {QUARTER: 30e6} and over(lines, 9)[0]["values"] == {QUARTER: 85e6}
+    # A first quarter of sixteen weeks is close to the three months of its heading; half a year is not.
+    assert over(lines, 4)[0]["values"] == {QUARTER: 30e6} and over(lines, 6) == []
+
+
+def _quarters(facts, statements):
+    from datetime import UTC, datetime
+
+    from src.company_research.core import quarterly_series
+
+    filings = [{"accessionNumber": a, "form": form, "acceptanceDateTime": f"{day}T21:00:00.000Z"}
+               for a, form, day in (("0001-25-2", "10-Q", "2025-08-01"), (ACC, "10-Q", "2025-11-01"), ("0001-26-9", "10-K", "2026-02-20"))]
+    return quarters_on_statements({"facts": {"us-gaap": {tag: {"units": {"USD": rows}} for tag, rows in facts.items()}}},
+                                  lambda held: quarterly_series(held, filings, datetime(2026, 3, 1, tzinfo=UTC)), statements, TAGS)
+
+
+def test_a_quarters_figure_off_the_statements_gives_way_to_the_line_on_them() -> None:
+    # The segments' total carries a tag of the company's revenue in one report.
+    start = "2025-06-30"
+    facts = {"Revenues": [_fact(28e6, "2025-03-31", "2025-06-29", "0001-25-2"), _fact(40e6, start, accn="0001-25-3"), _fact(40e6, start)], "NetIncomeLoss": [_fact(3e6, start)]}
+    page = _lines(income=_page("", _row("SalesRevenueNet", "Net sales", "30", "85"), _row("NetIncomeLoss", "Net earnings", "3", "8"), head=TWO_SPANS))
+    series, told = _quarters({**facts, "SalesRevenueNet": [_fact(30e6, start)]}, {ACC: page})
+    assert [q["values"]["revenue"]["value"] for q in series["quarters"]] == [28e6, 30e6] and series["revisions"] == []
+    assert series["quarters"][-1]["values"]["revenue"]["sources"] == [f"{ACC}:SalesRevenueNet:{QUARTER}"]
+    # The quarter before is in a filing that was not read: neither counted nor touched.
+    assert told == {"stated": 2, "noted": [], "replaced": [f"revenue:{QUARTER}"]}
+    # Nothing on a statement to take instead: the figure stays, and is said to be from elsewhere.
+    series, told = _quarters(facts, {ACC: page})
+    assert series["quarters"][-1]["values"]["revenue"]["value"] == 40e6 and told["noted"] == [f"revenue:{QUARTER}"] and told["replaced"] == []
+
+
+def test_a_whole_year_tagged_as_the_fourth_quarter_gives_way_to_the_difference() -> None:
+    year = "0001-26-9"
+    facts = {"NetIncomeLoss": [_fact(8e6, YEAR_START), _fact(3e6, "2025-06-30"), _fact(11e6, YEAR_START, END, year), _fact(11e6, "2025-09-29", END, year)]}
+    interim = _lines(income=_page("", _row("NetIncomeLoss", "Net earnings", "3", "8"), head=TWO_SPANS))
+    annual = _lines(income=_page("Income - USD ($)<br> $ in Millions", _row("NetIncomeLoss", "Net earnings", "11", "9")))
+    series, told = _quarters(facts, {ACC: interim, year: annual})
+    fourth = series["quarters"][-1]["values"]["net_income"]
+    assert (fourth["value"], fourth["basis"]) == (3e6, "derived") and told == {"stated": 2, "noted": [], "replaced": [f"net_income:{END}"]}
+
+
+def test_the_report_says_how_the_quarters_were_checked() -> None:
+    from src.company_research.report import statement_check
+
+    found = {"read": [ACC], "stated": 9, "noted": []}
+    assert len(statement_check(found)) == 1  # a company without quarterly reports
+    rows = statement_check({**found, "quarters": {"stated": 55, "noted": ["equity:2025-03-31"], "replaced": [f"net_income:{END}"], "unread": []}})
+    assert "55 个数" in rows[1] and "已改用报表上的数：净利润" in rows[2] and len(rows) == 4
+
+
+def test_a_year_an_annual_report_dates_as_its_last_quarter_is_the_years() -> None:
+    title, tag = "Income - USD ($)<br> $ in Millions", REVENUE_TAGS[0]
+    # The total's cell is blank for the year; the part below it is not.
+    blank = f"""<tr><td class="pl"><a onclick="Show.showAR( this, 'defref_us-gaap_{tag}', window );">Revenue</a></td><td class="text"></td><td class="nump">213<span></span></td></tr>"""
+    page = _page(title, blank, _row(tag, "Products", "154", "151"), _row("NetIncomeLoss", "Net income", "16", "15"))
+
+    def held(*rows):
+        return {"facts": {"us-gaap": {tag: {"units": {"USD": list(rows)}}, "NetIncomeLoss": {"units": {"USD": [_fact(16e6, YEAR_START, END)]}}}}}
+
+    def told(facts, page=page):
+        out, moved = years_dated_as_quarters(facts, "us-gaap", TAGS, {ACC: _lines(income=page)})
+        return out["facts"]["us-gaap"][tag]["units"]["USD"][0]["start"], moved
+
+    assert told(held(_fact(219e6, "2025-09-29", END))) == (YEAR_START, [f"revenue:{END}"])
+    # The other checks find it on the line it belongs to, not on the part below.
+    lines = {ACC: _lines(income=page)}
+    out, _ = years_dated_as_quarters(held(_fact(219e6, "2025-09-29", END)), "us-gaap", TAGS, lines)
+    seen = {**_seen("revenue", tag, 219e6), "start": YEAR_START}
+    assert misread([seen], lines, TAGS) == {} and name_lines([seen], lines, TAGS)["stated"] == 1 and seen["line"] == "Revenue"
+    # A quarter told in a note, a year that is there, a line without a blank: as filed.
+    assert told(held(_fact(56e6, "2025-09-29", END)))[1] == told(held(_fact(219e6, "2025-09-29", END), _fact(219e6, YEAR_START, END)))[1] == []
+    assert told(held(_fact(219e6, "2025-09-29", END)), _page(title, _row(tag, "Revenue", "219", "213")))[1] == []
+
+
+def test_a_quarter_worked_out_of_two_figures_stands_when_both_do() -> None:
+    def part(value, end, **more):
+        return {"source_id": f"{ACC}:NetCashProvidedByUsedInOperatingActivities:{end}", "value": value, "start": YEAR_START, "end": end, "accession": ACC, **more}
+
+    head = TWO_SPANS.replace("3 Months", "6 Months").replace("Sep. 28", "Jun. 29", 1)
+    page = {ACC: _lines(cash=_page("", _row("NetCashProvidedByUsedInOperatingActivities", "Net cash from operations", "50", "80"), head=head))}
+    parts = [part(80e6, QUARTER), part(50e6, "2025-06-29")]
+    series = {"quarters": [{"start": "2025-06-30", "end": QUARTER, "values": {"operating_cashflow": {"value": 30e6, "parts": parts}}}]}
+
+    def told(statements=page):
+        return quarters_on_statements({"facts": {}}, lambda held: series, statements, TAGS)[1]
+
+    assert told() == {"stated": 1, "noted": [], "replaced": []}
+    parts[1]["value"] = 44e6
+    assert told()["noted"] == [f"operating_cashflow:{QUARTER}"]
+    # A figure the program worked out, or from a filing not read, is not counted.
+    parts[1]["derived"] = "a − b"
+    assert told() == told({}) == {"stated": 0, "noted": [], "replaced": []}

@@ -10,7 +10,7 @@ import html
 import re
 
 from .core import CONTRACT_REVENUE, RESTRICTED_CASH
-from datetime import datetime
+from datetime import date, datetime
 
 _LEFT_OUT = re.compile(r"parenthe|(?:changes in|statements? of).*(?:equity|capital|deficit|net assets)", re.I)
 _BALANCE = re.compile(r"balance sheet|financial (?:position|condition)|assets and liabilities", re.I)
@@ -49,8 +49,9 @@ def _day(text: str) -> str | None:
 
 
 def read_statement(page: str) -> list[dict]:
-    """The lines of one statement page: tag, label and {period end: value}. Only
-    whole-year columns count where the page also shows shorter ones."""
+    """The lines of one statement page: tag, label and {period end: value} of the
+    whole-year columns or, on a balance sheet, of the day. What shorter columns
+    hold stands apart, under ``shorter``: {months: {period end: value}}."""
     table = re.search(r'<table class="report".*?</table>', page, re.S)
     if not table:
         return []
@@ -78,16 +79,34 @@ def read_statement(page: str) -> list[dict]:
         cells = [c for c in cells if re.search(r'class="(?:nump?|text)"', c[0])]
         if not tag or len(cells) != len(columns):
             continue
-        values = {}
+        values, shorter = {}, {}
         for k, (attrs, cell) in enumerate(cells):
             text = _text(cell)
             number = re.search(r"\d[\d,]*(?:\.\d+)?", text)
-            if 'class="nump"' not in attrs and 'class="num"' not in attrs or not number or (months[k] is not None and months[k] < 11):
+            if 'class="nump"' not in attrs and 'class="num"' not in attrs or not number:
                 continue
             value = float(number[0].replace(",", "")) * scale
-            values.setdefault(columns[k], -value if "(" in text else value)
-        if values:
-            out.append({"tag": tag[2], "standard": tag[1] in ("us-gaap", "ifrs-full"), "label": _text(label[1]), "values": values})
+            held = values if months[k] is None or months[k] >= 11 else shorter.setdefault(str(months[k]), {})
+            held.setdefault(columns[k], -value if "(" in text else value)
+        if values or shorter:
+            out.append({"tag": tag[2], "standard": tag[1] in ("us-gaap", "ifrs-full"), "label": _text(label[1]), "values": values, **({"shorter": shorter} if shorter else {})})
+    return out
+
+
+def _months(start: str, end: str) -> int:
+    return round((date.fromisoformat(end) - date.fromisoformat(start)).days / 30.4)
+
+
+def over(lines: list[dict], months: int) -> list[dict]:
+    """The lines as they stand for a period of about ``months``: quarters of
+    twelve or sixteen weeks are headed by the months they come closest to."""
+    out = []
+    for line in lines:
+        if line["kind"] != "balance":
+            near = min(line.get("shorter") or {}, key=lambda m: abs(int(m) - months), default=None)
+            line = {**line, "values": line["shorter"][near] if near and abs(int(near) - months) <= 1 else {}}
+        if line["values"]:
+            out.append(line)
     return out
 
 
@@ -207,6 +226,107 @@ def corrected(companyfacts: dict, taxonomy: str, tags: dict[str, list[str]], cor
         if units:
             group[tags[metric][0]] = {"units": units}
     return {**companyfacts, "facts": {**companyfacts["facts"], taxonomy: group}}
+
+
+def years_dated_as_quarters(companyfacts: dict, taxonomy: str, tags: dict[str, list[str]], statements: dict[str, list[dict]]) -> tuple[dict, list[str]]:
+    """The facts with a year's figure that an annual report dated as its last
+    quarter given the year's dates, and what was put right. It shows on the
+    statement: the line has its other years, and a blank for this one, which is
+    filled in ``statements``."""
+    group, moved = (companyfacts.get("facts") or {}).get(taxonomy) or {}, []
+    years = {
+        (fact.get("accn"), fact["end"]): fact["start"]
+        for held in group.values() for rows in (held.get("units") or {}).values() for fact in rows
+        if fact.get("accn") in statements and fact.get("start") and 11 <= _months(fact["start"], fact["end"]) <= 13
+    }
+    dated = {}
+    for metric, known in tags.items():
+        for tag in known:
+            for unit, rows in ((group.get(tag) or {}).get("units") or {}).items():
+                for at, fact in enumerate(rows):
+                    accession, end = fact.get("accn"), fact.get("end")
+                    if not fact.get("start") or (accession, end) not in years or _months(fact["start"], end) > 4:
+                        continue
+                    # The first of them: further down stand the parts.
+                    line = next((x for x in statements[accession] if x["kind"] != "balance" and x["tag"] == tag and x["values"]), None)
+                    before = line and max((day for day in line["values"] if day < end), default=None)
+                    # Near the size of a year, and not a quarter told in a note.
+                    if (not before or end in line["values"] or abs(fact["val"]) < abs(line["values"][before]) / 2
+                            or any(f is not fact and (f.get("accn"), f.get("end")) == (accession, end) for f in rows)):
+                        continue
+                    dated[(tag, unit, at)] = years[(accession, end)]
+                    line["values"][end] = fact["val"]
+                    moved.append(f"{metric}:{end}")
+    if not dated:
+        return companyfacts, []
+    facts = {
+        tag: {**held, "units": {unit: [{**f, "start": dated[(tag, unit, at)]} if (tag, unit, at) in dated else f for at, f in enumerate(rows)] for unit, rows in held["units"].items()}}
+        if any(key[0] == tag for key in dated) else held
+        for tag, held in group.items()
+    }
+    return {**companyfacts, "facts": {**companyfacts["facts"], taxonomy: facts}}, list(dict.fromkeys(moved))
+
+
+def _stands(metric: str, value: dict, statements: dict[str, list[dict]], tags: dict[str, list[str]]) -> list[bool] | None:
+    """Which parts of a quarterly figure stand on a statement read; None where
+    that cannot be told. Any report will do: a later one repeats a past quarter
+    in its statement of equity only, the quarter's own has the line."""
+    if any(part["accession"] not in statements or part.get("derived") for part in value["parts"]):
+        return None
+    out = []
+    for part in value["parts"]:
+        months = _months(part["start"], part["end"]) if part["start"] else 0
+        seen = [{**part, "metric": metric, "tag": part["source_id"].split(":")[1]}]
+        out.append(any(name_lines(seen, {part["accession"]: lines if months >= 11 else over(lines, months)}, tags)["stated"] for lines in statements.values()))
+    return out
+
+
+def quarters_on_statements(facts: dict, series_of, statements: dict[str, list[dict]], tags: dict[str, list[str]]) -> tuple[dict, dict]:
+    """The quarterly series, and how much of it stands on the statements. A
+    figure on none of them gives way to one that is, if there is any: a filing
+    can tag a segment's sum, or the whole year, as the company's quarter. Equity
+    stays: a later report restates it in the statement of equity, not read here.
+    ``series_of`` builds the series from facts."""
+    def stands(metric, value):
+        parts = _stands(metric, value, statements, tags)
+        return None if parts is None else all(parts)
+
+    series, left, replaced = series_of(facts), facts, []
+    again = series
+    for _ in range(3):  # a second tag may be off the statements too
+        off = {
+            (part["accession"], part["source_id"].split(":")[1], part["start"], part["end"])
+            for quarter in again["quarters"] for metric, value in quarter["values"].items()
+            for part, on in zip(value["parts"], _stands(metric, value, statements, tags) or (), strict=False) if not on
+        }
+        if not off:
+            break
+        left = _without(left, off)
+        again = series_of(left)
+        others = {(quarter["start"], quarter["end"]): quarter["values"] for quarter in again["quarters"]}
+        for quarter in series["quarters"]:
+            for metric, value in quarter["values"].items():
+                other = others.get((quarter["start"], quarter["end"]), {}).get(metric)
+                if metric != "equity" and other and stands(metric, value) is False and stands(metric, other):
+                    quarter["values"][metric] = other
+                    replaced.append(f"{metric}:{quarter['end']}")
+    # What gave way was no later version of the figure.
+    series["revisions"] = [x for x in series.get("revisions", []) if f"{x['metric']}:{x['end']}" not in replaced]
+    told = {f"{metric}:{quarter['end']}": stands(metric, value) for quarter in series["quarters"] for metric, value in quarter["values"].items()}
+    return series, {"stated": sum(x is True for x in told.values()), "noted": [key for key, x in told.items() if x is False], "replaced": replaced}
+
+
+def _without(companyfacts: dict, dropped: set[tuple]) -> dict:
+    """The facts less those of these filings, tags and periods."""
+    facts = {
+        taxonomy: {
+            tag: {**held, "units": {unit: [f for f in rows if (f.get("accn"), f.get("tag", tag), f.get("start"), f.get("end")) not in dropped] for unit, rows in held["units"].items()}}
+            if held.get("units") else held
+            for tag, held in group.items()
+        }
+        for taxonomy, group in companyfacts["facts"].items()
+    }
+    return {**companyfacts, "facts": facts}
 
 
 def name_lines(observations: list[dict], statements: dict[str, list[dict]], tags: dict[str, list[str]]) -> dict:
