@@ -38,7 +38,9 @@ BASE_METRICS = (
     ("d_and_a", "折旧摊销"),
     ("cash", "现金及短期投资"),
     ("debt", "债务"),
-    ("buybacks", "股份回购"),
+    # The cash line also holds shares withheld for staff taxes and shares bought
+    # for staff plans; a filer can report it and say it bought nothing back.
+    ("buybacks", "买入本公司股票的现金（可能是员工股票代扣税或员工持股计划买入，是不是公司回购以申报原文为准）"),
     ("dividends", "分红"),
     ("sbc", "股权激励"),
 )
@@ -54,7 +56,7 @@ DERIVED = (
     ("ebitda", "EBITDA", ("operating_income", "d_and_a"), "营业利润 + 折旧摊销"),
     ("net_debt", "净债务", ("debt", "debt_current", "short_borrowings", "other_short_borrowings", "cash", "short_investments"), "债务 − 现金及短期投资"),
     ("roe", "ROE", ("net_income", "equity"), "净利润 / 期末股东权益"),
-    ("payout_of_fcf", "回购加分红占自由现金流", ("buybacks", "dividends", "operating_cashflow", "capex"), "不是分红单独占比"),
+    ("payout_of_fcf", "回购加分红占自由现金流", ("buybacks", "dividends", "operating_cashflow", "capex"), "买入本公司股票的现金 + 分红，再除以自由现金流；不是分红单独占比"),
     ("sbc_ratio", "股权激励占收入", ("sbc", "revenue"), "股权激励 / 收入"),
 )
 RATIOS = {
@@ -232,6 +234,15 @@ def _own_years(root, metrics, observations) -> str:
             "读原文时按这个对应，写进句子的年份一律用本简报的叫法。")
 
 
+def cash_label(source_ids) -> str:
+    """What the cash row holds: many filers tag no total that includes short-term investments."""
+    ids = list(source_ids)
+    combined = [("CashCashEquivalentsAndShortTermInvestments" in x) for x in ids]
+    if not any(combined):
+        return "现金及等价物（不含短期投资）"
+    return "现金及短期投资" if all(combined) else "现金（有的期间含短期投资，见申报）"
+
+
 def annual_table(metrics, observations, kind: str = "general") -> tuple[list[str], set[str]]:
     from .core import INDUSTRY_MEASURES, INDUSTRY_METRICS, INDUSTRY_NOT_APPLICABLE, measure_inputs
 
@@ -281,6 +292,8 @@ def annual_table(metrics, observations, kind: str = "general") -> tuple[list[str
             alias = f"fact:{key}:{fy}"
             clean = alias in aliases and set(aliases[alias]["sources"]) == set(refs)
             shown.append((number(key, row.get(key)), alias if clean else None, refs) if row.get(key) is not None or refs else None)
+        if key == "cash":
+            label = cash_label(ref for item in shown if item for ref in item[2])
         line("fact", key, label, shown)
     for key, label, inputs, formula in [*DERIVED, *extra_derived]:
         if key in skip:
@@ -327,6 +340,8 @@ def quarter_table(series, kind: str = "general") -> tuple[list[str], set[str]]:
                 continue
             refs = list(value.get("sources") or [])
             ids.update(refs)
+            if key == "cash":
+                label = cash_label(refs)
             basis = {"reported": "直接披露", "derived": "由累计值相减"}.get(value.get("basis"), value.get("basis") or "")
             short = f"fact:{key}:{str(quarter.get('label') or '').replace(' ', '')}"
             cite = short if short in aliases else ", ".join(refs)
