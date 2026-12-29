@@ -47,6 +47,7 @@ _EN_NUMBER = re.compile(
 _EN_WORD_RATIO = re.compile(r"\b(one|two|three|four|five|six|seven|eight|nine|ten)[ -](?:percent(?:age)?)\b", re.IGNORECASE)
 _EN_WORDS = {w: i for i, w in enumerate("one two three four five six seven eight nine ten".split(), 1)}
 _EN_FALL = re.compile(r"decreas|declin|down\b|fell\b|lower|reduc|drop", re.IGNORECASE)
+_EN_RISE = re.compile(r"increas|grew|grow|rose|rise|higher|\bup\b|improv|gain|expan|offset|loss|unfavorabl|outflow|used in", re.IGNORECASE)
 _EN_RANGE = re.compile(
     r"(?P<first>\$?\d[\d,]*(?:\.\d+)?)(?P<to>\s*(?:-|–|—|to|and)\s*)(?P<second>\$?\d[\d,]*(?:\.\d+)?)\s*(?P<unit>trillion|billion|million|%)", re.IGNORECASE)
 # "a decrease in accounts payable and other liabilities of $691 million"
@@ -82,7 +83,7 @@ def text_numbers(text: str) -> list[dict]:
         decimals = len(raw.split(".")[1]) if "." in raw else 0
         unit = match.group("unit")
         prefix = text[max(0, match.start() - 8):match.start()].rstrip()
-        negative = (bool(match.group("sign")) or bool(re.search(r"(?:下降|下滑|减少|降低|回落|亏损|收缩|萎缩|缩减|缩水|下跌|跌|降|减)(?:约|了|达)?$", prefix))
+        negative = (bool(match.group("sign")) or bool(re.search(r"(?:下降|下滑|减少|降低|回落|亏损|收缩|萎缩|缩减|缩水|下跌|跌|降|减|(?<![至不])少)(?:约|了|达)?$", prefix))
                     or bool(_FALL_AFTER.match(text, match.end())))
         if unit in ("%", "％", "个百分点"):
             kind, scale = "ratio", 0.01
@@ -106,28 +107,33 @@ def text_numbers(text: str) -> list[dict]:
     return found
 
 
-def paragraph_numbers(text: str) -> list[float]:
+def paragraph_numbers(text: str, told: bool = False) -> list[float]:
     """Values an English evidence paragraph states, scaled to USD or fractions.
     A figure beside a word of decline ("decreased 8%", "decreasing $275
-    million") is also a change of minus that much."""
+    million") is also a change of minus that much, and with ``told`` only that,
+    unless a word of increase stands there too."""
     # "USD 1 394 million": thousands parted with a space, as some foreign issuers write.
     text = re.sub(r"(?<![\d.,])\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?=[ \u00a0](?:million|billion|thousand)\b)",
                   lambda m: re.sub(r"\D", "", m[0]), text or "")
 
+    # "$(56.0) million": the bracket is a minus, set after the currency sign.
+    text = re.sub(r"\$\s?\((\d[\d,]*(?:\.\d+)?)\)(?=\s*(?:trillion|billion|million)\b)", r"$-\1", text)
     # "between $10.325 and $10.365 billion": the unit is told once, after both.
     text = _EN_RANGE.sub(lambda m: f"{m['first']} {m['unit']}{m['to']}{m['second']} {m['unit']}", text)
 
     def add(value: float, start: int, end: int) -> None:
-        values.append(value)
         around = re.split(r"[.;]\s", text[max(0, start - 40): start])[-1] + " " + re.split(r"[.;,]", text[end: end + 16])[0]
-        if value and (_EN_FALL.search(around) or _EN_FALL_OF.search(text[max(0, start - 120): start])):
+        fell = value > 0 and (_EN_FALL.search(around) or _EN_FALL_OF.search(text[max(0, start - 120): start]))
+        if not (told and fell and not _EN_RISE.search(text[max(0, start - 120): end + 60])):
+            values.append(value)
+        if fell:
             values.append(-value)
 
     values = []
     # A slide says its unit once, "($M)", and sets its figures bare.
     slide = {m[1].upper()[0] for m in _SLIDE_UNIT.finditer(text)}
     if len(slide) == 1:
-        scale = {"M": 1e6, "B": 1e9}[slide.pop()]
+        scale = {"M": 1e6, "B": 1e9, "K": 1e3, "T": 1e3}[slide.pop()]
         values += [(-1 if m[1] else 1) * float(m[2].replace(",", "")) * scale for m in _SLIDE_FIGURE.finditer(text)
                    if not re.fullmatch(r"(?:19|20)\d\d", m[2])]
     for match in _EN_NUMBER.finditer(text or ""):
@@ -141,17 +147,21 @@ def paragraph_numbers(text: str) -> list[float]:
         except ValueError:
             continue
         if unit in _EN_SCALE:
-            add(value * _EN_SCALE[unit], match.start(), match.end())
+            minus = text[max(0, match.start() - 2): match.start()] == "$-"
+            add(value * _EN_SCALE[unit] * (-1 if minus else 1), match.start(), match.end())
         else:
             add(value / (1e4 if unit.startswith(("basis", "bps")) else 100), match.start(), match.end())
     # "midpoint growth rates of (3.0)%": a minus set in brackets, in prose too.
     values += [-float(m[1]) / 100 for m in re.finditer(r"\((\d{1,3}(?:\.\d+)?)\)\s?%", text)]
+    # "a 2.2x net leverage ratio", "6.0 times", "4.75 to 1.00", "0.67:1"
+    values += [float(m[1]) for m in _EN_MULTIPLE.finditer(text)]
     for match in _EN_WORD_RATIO.finditer(text):
         add(_EN_WORDS[match.group(1).lower()] / 100, match.start(), match.end())
     return values
 
 
-_SLIDE_UNIT = re.compile(r"\(\s*(?:US)?\$\s*(?:in\s+)?(MM?|B|millions?|billions?)\s*\)", re.I)
+_EN_MULTIPLE = re.compile(r"(?<![\w.,$])(\d{1,3}(?:\.\d+)?)\s?(?:[x×](?!\w)|(?:times|turns)\b|(?:\s?to\s|\s?:\s?)1(?:\.0+)?(?![\d.,:]*\d|\w))")
+_SLIDE_UNIT = re.compile(r"\(\s*(?:US)?\$\s*(?:in\s+)?(MM?|B|K|millions?|billions?|thousands?)\s*(?:,\s*except[^()]{0,60})?\)", re.I)
 _SLIDE_FIGURE = re.compile(r"(?<![\w.,/-])(\()?\$?\s?(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)(?![\w,%/-]|\.\d| (?:million|billion|bps|basis))")
 _DASH = re.compile(r"[$€]?\s*[—–-]\s*%?")
 _NUMERIC_CELL = re.compile(r"^[\(\-−—+$€£]*\s*[\d,]+(\.\d+)?\s*(?:[%\)]*|[x×])$")
@@ -313,11 +323,13 @@ def unsigned_rates(rows: list[list[str]], headed: bool = False) -> list[list[lis
     on its own, as a whole table holds too many of them to tell a wrong one);
     rows that lack a cell are not read so, since their columns cannot be told."""
     out, signed, changes, width = [], {}, set(), 0
-    for row in rows:
+    for at, row in enumerate(rows):
         heads = {c for c, cell in enumerate(row) if _RATE_COLUMN.search(str(cell)) and len(str(cell)) < 40}
         if len(row) > 1 and heads and not any(_NUMERIC_CELL.match(str(c).strip()) and not re.fullmatch(r"(19|20)\d\d", str(c).strip()) for c in row):
-            # The corner above the row names is empty and dropped, or names the unit.
-            corner = 0 if heads and _corner(row) else 1
+            # The corner above the row names names them or the unit, or is empty
+            # and dropped: then the rows under it are one cell longer.
+            below = max((len(under) for under in rows[at + 1: at + 40]), default=0)
+            corner = 0 if _corner(row) or below == len(row) else 1
             changes, width = {c + corner for c in heads}, len(row) + corner
         named, read = bool(_RATIO_ROW.search(str(row[0]))) if row else False, []
         for c, cell in enumerate(row):
@@ -735,7 +747,7 @@ class References:
                     values += table_numbers(text, 1.0)
                 for v in with_magnitude(row, values + rates[r - 1][c - 1]):
                     self.values.setdefault(ref, []).append(v)
-                    self._fact(ref, str(row[0]).strip().casefold(), f"{paragraph['id']}:c{c}", v)
+                    self._fact(ref, str(row[0]).strip().casefold(), f"{paragraph['id']}:c{c}-{len(row) - c}", v)
                 self.kind_of[ref] = "cell"
                 self.paragraph_dates[ref] = report_date
 
@@ -770,8 +782,9 @@ class References:
                 return min(same_tag, key=lambda r: (abs(_days(r.split(":")[2], end)), r))
         return None
 
-    def cited_values(self, refs: list[str]) -> list[float]:
+    def cited_values(self, refs: list[str], told: bool = False) -> list[float]:
         """Every distinct value the cited IDs carry, each ID's own value first.
+        ``told``: a fall a paragraph tells is the minus only.
 
         A fact's own value leads, then the year's derived ratios and the
         numbers a paragraph states.
@@ -786,7 +799,7 @@ class References:
                 if self.kind_of.get(ref) in ("paragraph:table", "paragraph:notetable", "paragraph:presstable"):
                     rest.extend(table_values(self.paragraphs[ref], *self.table_scale.get(ref, (1e6, 1e6))))
                 else:
-                    rest.extend(paragraph_numbers(self.paragraphs[ref]))
+                    rest.extend(paragraph_numbers(self.paragraphs[ref], told))
         seen, values = set(), []
         for value in primary + rest:
             if isinstance(value, (int, float)) and value not in seen:
@@ -802,10 +815,24 @@ def _calendar(point: str) -> str:
     return point.rsplit(":", 1)[0] if ":" in point else "quarter" if "/" in point else "year"
 
 
-def table_neighbours(refs: "References", ref: str, amounts: list[dict]) -> list[float]:
+def _one_column(p1: str, p2: str) -> bool:
+    """Whether two points are one time, or one column of a table. Evidence keeps
+    no empty cells: a total row that leaves the columns of words out is shorter,
+    and its figures line up with the others from the right."""
+    if p1 == p2:
+        return True
+    a, b = _COLUMN.fullmatch(p1), _COLUMN.fullmatch(p2)
+    return bool(a and b and a[1] == b[1] and (a[2] == b[2] or a[3] == b[3]))
+
+
+_COLUMN = re.compile(r"(.+:c)(\d+)-(\d+)")
+
+
+def table_neighbours(refs: "References", ref: str, amounts: list[dict], text: str = "") -> list[float]:
     """What one step makes of a table's figure that the text states: its
     change from the next cells of its row, and its share of the others of its
-    column. The table's other pairs are nothing the text spoke of."""
+    column. The table's other pairs are nothing the text spoke of. A row the
+    text names ("Kesimpta 增长 49%") also gives the rates of its change columns."""
     rows = [[f[2] for f in refs.facts.get(f"{ref}:r{r}c{c}", [])][:1] for r, row in enumerate(refs.tables[ref], 1) for c in range(1, len(row) + 1)]
     width = max((len(row) for row in refs.tables[ref]), default=0)
     grid, at = [], 0
@@ -814,13 +841,20 @@ def table_neighbours(refs: "References", ref: str, amounts: list[dict]) -> list[
         at += len(row)
     percent = any("%" in str(cell) for row in refs.tables[ref][:3] for cell in row if not _NUMERIC_CELL.match(str(cell).strip()))
     out = []
+    lengths = [len(row) for row in refs.tables[ref]]
+    for row, rates in zip(refs.tables[ref], unsigned_rates(refs.tables[ref], headed=True)):
+        name = re.sub(r"\s*\(?\d*\)?$", "", str(row[0]).strip()) if row else ""
+        if re.search(r"[A-Za-z]{2}", name) and re.search(rf"(?<![A-Za-z]){re.escape(name)}(?![A-Za-z])", text, re.I):
+            out += [v for rate in rates for v in rate]
     for r, row in enumerate(grid):
         for c, value in enumerate(row):
             if not value or not matches_any(amounts, value):
                 continue
             beside = [v for v in row[:c][::-1] if v][:1] + [v for v in row[c + 1:] if v][:1]
             out += [x for v in beside for x in (value / v - 1, v / value - 1, value - v, v - value)]
-            out += [value / other[c] for other in grid if other[c] and other is not row]
+            for other, length in zip(grid, lengths):
+                ends = length - lengths[r] + c  # the same column, counted from the right
+                out += [value / other[k] for k in {c, ends} if other is not row and 0 <= k < length and other[k]]
             # A "% change" column prints its figures bare.
             if percent:
                 cells = [str(cell).strip() for cell in refs.tables[ref][r]]
@@ -851,7 +885,7 @@ def worked_values(refs: "References", known: list[str], text: str) -> list[float
     sums, of_cost = bool(SUM_WORDS.search(text)), bool(_GROSS_MARGIN.search(text))
     for (m1, p1, a, own1), (m2, p2, b, own2) in combinations(facts, 2):
         one_measure = m1 == m2 and p1 != p2
-        if not (one_measure or (own1 and own2 and (p1 == p2 or _calendar(p1) != _calendar(p2)))):
+        if not (one_measure or (own1 and own2 and (_one_column(p1, p2) or _calendar(p1) != _calendar(p2)))):
             continue
         out += [a - b, b - a]
         for x, y in ((a, b), (b, a)):
@@ -863,10 +897,14 @@ def worked_values(refs: "References", known: list[str], text: str) -> list[float
             out.append(a + b)
         if of_cost and own1 and own2 and p1 == p2 and min(a, b) > 0:
             out.append(1 - min(a, b) / max(a, b))
+    if sums:
+        single = list(dict.fromkeys(value for ref in known for _m, _p, value, first in refs.facts.get(ref, [])[:1] if first))
+        if len(single) <= 8:
+            out += [sum(group) for size in (3, 4) for group in combinations(single, size)]
     amounts = [n for n in text_numbers(text) if n["kind"] == "amount"]
     for ref in known:
         if ref in refs.tables:
-            out += table_neighbours(refs, ref, amounts)
+            out += table_neighbours(refs, ref, amounts, text)
     stated = [n["value"] for n in amounts][:MAX_SHOWN]
     out += [a / b for a in stated for _m, _p, b, own in facts if own and b]
     return out
@@ -953,6 +991,7 @@ _LOSS = re.compile(r"亏|负|赤字|逆差|缺口|流出")
 _LOSS_BESIDE = re.compile(r"占用|损失|降幅|跌幅|净现金|扣除|减去|抵减|冲减")
 
 
+_GAIN = re.compile(r"收益|利得|和解款|退税|得益")
 _ASSET_ROSE = re.compile(r"(?:应收|存货|库存|预付|其他[^，、,；;。]{0,10}资产)[^，、,；;。]{0,16}(?:增加|净增|上升|增)(?:了|约)?\s*$")
 
 
@@ -961,17 +1000,33 @@ def _cash_flow_table(refs, ref: str) -> bool:
     return any(re.search(r"\boperating activities\b", str(cell), re.I) for row in rows for cell in row[:1])
 
 
+def _taken_off(refs, known: list[str]) -> list[float]:
+    """The minuses of cited cells whose row cannot itself be a loss: not "Gain
+    (loss) on hedges", nor a result."""
+    cells = [cell for ref in known for cell in ([ref] if ref not in refs.tables else
+             [f"{ref}:r{r}c{c}" for r, row in enumerate(refs.tables[ref], 1) for c in range(2, len(row) + 1)])]
+    return [value for cell in cells if "#" in cell for name, _p, value, _own in refs.facts.get(cell, [])
+            if value < 0 and not re.search(r"\(loss|\bloss(?:es)?\b(?! recover)|\bnet (?:income|earnings)\b", re.sub(r"\(gains?\)\s*/?\s*loss(?:es)?", "", name))]
+
+
 def _match_number(refs, known, number, values, worked):
     """A duration fact and a single-quarter fact can share an accession/tag/end ID."""
     context = number["context"]
     direct = matches(number, values) or matches(number, worked, REL_TOLERANCE)
     after = number.get("after") or ""
-    if not direct and (_LOSS.search(context[-40:] + after) or _LOSS_BESIDE.search(re.split(r"[，、,]", context)[-1][-14:] + after)):
+    # "被扣除的收益由 0.54 亿扩大至 1.39 亿": the word stands before the first of the row.
+    clause = re.split(r"[，,]", context)[-1]
+    series = re.match(r"(.*?)[从由](?=.*\d)", clause)
+    beside = [part[-14:] for part in (re.split(r"[，、,]", context)[-1], series[1] if series else "")]
+    if not direct and (_LOSS.search(context[-40:] + after) or any(_LOSS_BESIDE.search(part) for part in (beside[0] + after, beside[1]))):
         # A loss or an outflow is written as a size, and filed as a minus.
         direct = matches({**number, "value": abs(number["value"])}, [abs(v) for v in values + worked])
     if not direct and _ASSET_ROSE.search(context) and any(_cash_flow_table(refs, s) for s in known):
         # Cash put into receivables or stock is a minus of the cash flow statement.
         direct = matches({**number, "value": -number["value"]}, values)
+    if not direct and number["value"] > 0 and _GAIN.search(clause[-24:] + after):
+        # A measure "before one-off items" takes a gain off: a gain is named by its size.
+        direct = matches({**number, "value": -number["value"]}, _taken_off(refs, known))
     if number["kind"] != "amount":
         return direct, None
     summed = bool(re.search(r"按季相加|单季相加|逐季求和|各季合计|季度加总", context))
@@ -1012,12 +1067,16 @@ def matches(number: dict, values: list[float], slack: float = 0.0) -> bool:
     return False
 
 
-_CHANGE_WORDS = re.compile(r"增加|增长|增至|减少|提高|提升|改善|下降|回落|回升|收窄|扩大|高出|低于|多出|少于|相差|差额|相距|剩|调整")
+_CHANGE_WORDS = re.compile(r"增加|增长|增至|减少|提高|提升|改善|下降|回落|回升|收窄|扩大|高出|低于|多出|少于|相差|差额|相距|剩|调整|剔除|扣除|除去|不含|隐含|仅多|只多|多了|少了")
 _ABOVE = re.compile(r"(?:高于|超过|超出|逾|突破|大于|站上)\s*$")
 _BELOW = re.compile(r"(?:低于|不足|小于|不到|跌破)\s*$")
 
 
-def _follows(number: dict, matched: list[dict]) -> bool:
+_RISE_BESIDE = re.compile(r"(?:增长|增加|上升|提高|提升|上涨|大增|增|升)(?:了|约|近|达)?\s*$")
+_LEFT_OUT = re.compile(r"剔除|扣除|除去|不含|不计")
+
+
+def _follows(number: dict, matched: list[dict], cited: list[float] = ()) -> bool:
     """Whether a figure follows from others of the same text that match their
     sources: the difference of two of them ("由 15.39 亿增至 28.08 亿，增加
     12.69 亿"), their ratio, change or share ("78 亿，占 503 亿的 15.5%"), the rest
@@ -1030,6 +1089,8 @@ def _follows(number: dict, matched: list[dict]) -> bool:
         made = [x for a, b in permutations(amounts, 2) for x in (a / b, abs(a / b - 1))]
         if number["value"] < 0:  # told as a fall: a rise of that size is not one
             made = [-x for a, b in permutations(amounts, 2) if (x := a / b - 1) < 0]
+        elif _RISE_BESIDE.search(number["context"]):  # nor a fall one told as a rise
+            made = [x for a, b in permutations(amounts, 2) for x in (a / b, a / b - 1) if x > 0]
         if re.search(r"占|比重|份额", number["context"]):
             made += [a / (a + b) for a, b in permutations(amounts, 2)]
         if SUM_WORDS.search(number["context"]):
@@ -1042,6 +1103,10 @@ def _follows(number: dict, matched: list[dict]) -> bool:
         for a, b in combinations(same, 2):
             if abs(abs(a["value"] - b["value"]) - target) <= number["precision"] + a["precision"] + b["precision"]:
                 return True
+    if number["kind"] == "amount" and _LEFT_OUT.search(number["context"][-12:]):
+        # "剔除后约 34.52 亿": what a cited total leaves without a part the text states.
+        if any(abs(whole - abs(m["value"]) - target) <= number["precision"] + m["precision"] for whole in cited for m in same):
+            return True
     after = number.get("after") or ""
     above = _ABOVE.search(number["context"]) or after.startswith("以上")
     below = _BELOW.search(number["context"]) or after.startswith("以下")
@@ -1051,32 +1116,91 @@ def _follows(number: dict, matched: list[dict]) -> bool:
     return bool(near) and all(v >= target if above else v <= target for v in near)
 
 
-_WENT = re.compile(
-    r"^[^，。；、,;]{0,12}?(?:(?P<up>增至|增加[至到]|增长[至到]|升[至到]|上升[至到]|提高[至到]|提升[至到]|扩大[至到]|涨[至到])"
-    r"|(?P<down>降[至到]|下降[至到]|减[至到]|减少[至到]|下滑[至到]|回落[至到]|收窄[至到]|跌[至到]|缩减[至到]))(?:约|了)?\s*$")
+_RISE = r"增至|增[到]|增加[至到]|增长[至到]|升[至到]|上升[至到]|提高[至到]|提升[至到]|扩大[至到]|回升[至到]|攀升[至到]|跳升[至到]|涨[至到]"
+_FALL = r"降[至到]|下降[至到]|降低[至到]|减[至到]|减少[至到]|下滑[至到]|回落[至到]|收窄[至到]|缩小[至到]|跌[至到]|缩减[至到]"
+# A time, as it stands between two figures of one measure: "2023财年", "2026年9月末", "三季度", "截至日".
+_TIME = (r"(?:\s|约|的|在|为|到|于|FY\s*\d{4}(?:\s*Q\d)?|\d{4}\s*(?:财年|年度|年)?(?:\s*Q\d)?|\d{1,2}\s*月(?:\d{1,2}\s*日)?|第?[一二三四1-4]季度?|[上下]半年|前[一二三]季度?"
+         r"|[年月季]?末|年底|截止日|截至日|同期|当前|目前|今年|去年|上年|本年|本季|上季)*")
+_ONWARD = r"(?:后|，|、|,|；|;|\s|又|再|则|并|而|随后|此后|之后|进一步|继续|小幅|大幅|略|微|仅|逐年|逐步|但|已)*"
+_WENT = re.compile(rf"^{_TIME}{_ONWARD}{_TIME}{_ONWARD}(?:(?P<up>{_RISE})|(?P<down>{_FALL})){_TIME}(?:了)?\s*$")
+_THAN = re.compile(rf"^{_ONWARD}(?:远|明显|显著|仍|均|都|也|稍)*(?:(?P<up>高于|超过|大于|高出)|(?P<down>低于|小于|不及)){_TIME}\s*$")
+# "净利率 30.03%、ROE 11.45%，均高于 2023 年的 25.96% 和 10.91%": figures compared in
+# pairs, so the two that stand side by side are not each other's.
+_LISTED_BEFORE = re.compile(r"\d\s*(?:[%％倍]|个百分点|[万亿]*(?:" + _CURRENCY + r")?)\s*(?:和|与|及|、|，)[^，。；;\d]{0,16}$")
+_LISTED_AFTER = re.compile(r"^\s*(?:和|与|及|、)[^，。；;\d]{0,16}\d")
+_FLIPS = re.compile(r"亏|负(?!债)|赤字|逆差|缺口|流出|[-−]\s*\d")
+# "收入 100 亿（同比增 6.7%）", "升至98.72亿、同比增6.70%": a rate told of the figure before it.
+_ASIDE = re.compile(r"[（(][^（）()]*[）)]|[，、,]?\s*(?:同比|环比)(?:大幅|小幅)?(?:增长|增加|上升|下降|下滑|减少|增|升|降|减|跌)?(?:了|约)?\s*[-+−]?\d[\d.]*\s*[%％]")
 
 
 def wrong_way(text: str) -> list[tuple[dict, dict]]:
     """Pairs of figures a sentence sets against its own word: "从 100 亿降至
-    106 亿". Both figures match their sources, so nothing else would tell."""
-    found = []
-    numbers = text_numbers(text)
-    for a, b in zip(numbers, numbers[1:]):
-        between = re.sub(r"[（(][^（）()]*[）)]", "", text[a["at"][1]: b["at"][0]])
-        went = _WENT.match(between) if a["kind"] == b["kind"] and min(a["value"], b["value"]) > 0 else None
-        if went and re.search(r"[从由自][^，。；,;]{0,24}$", text[: a["at"][0]]) and (
-                a["value"] - b["value"] if went["up"] else b["value"] - a["value"]) > 0:
+    106 亿", "FY2024 为 98.72 亿，FY2025 降至 110.35 亿", "119 亿，低于上年的 90
+    亿". Both figures match their sources, so nothing else would tell. Read
+    only where nothing but times and connectives stands between the two."""
+    text = re.sub(r"(?<![\d.,A-Za-z])(?!(?:19|20)\d\d(?![\d.,]))(\d[\d,]*(?:\.\d+)?)(?=\s*(?:" + _RISE + "|" + _FALL + r"|、)[^，。；,;]{0,24}?\d[\d,]*(?:\.\d+)?\s*(万亿|亿)(" + _CURRENCY + "?))",
+                  lambda m: m[1] + m[2], str(text))  # "由 533.35 增至 577.69 亿": the unit is told once
+    found, numbers = [], text_numbers(text)
+    for i, b in enumerate(numbers):
+        a = next((x for x in reversed(numbers[:i]) if x["kind"] == b["kind"] and not _is_aside(text, x)), None)
+        if a is None or min(a["value"], b["value"]) <= 0 or _FLIPS.search(text[max(0, a["at"][0] - 16): b["at"][1]]) or _is_aside(text, b):
+            continue
+        between = _ASIDE.sub("", text[a["at"][1]: b["at"][0]])
+        went = _WENT.match(between) or _THAN.match(between)
+        if not went or went.re is _THAN and (_LISTED_BEFORE.search(text[:a["at"][0]]) or _LISTED_AFTER.match(text[b["at"][1]:])):
+            continue
+        rose = b["value"] > a["value"] if went.re is _WENT else a["value"] > b["value"]
+        if a["value"] != b["value"] and rose != bool(went["up"]):
             found.append((a, b))
     return found
+
+
+def _is_aside(text: str, number: dict) -> bool:
+    start = number["at"][0]
+    return any(m.start() <= start < m.end() for m in _ASIDE.finditer(text))
+
+
+# What tells a fall, a loss or an outflow beside a figure written by its size.
+_TOLD_MINUS = re.compile(r"亏|负|赤字|逆差|缺口|流出|占用|消耗|损失|下降|下滑|减少|降|跌|回落|收缩|萎缩|缩减|收窄|拖累|转弱|少|低于|扣除|抵减|冲减|净现金")
+
+
+def sign_lost(refs: "References", known: list[str], number: dict) -> bool:
+    """Whether a figure is one of the reported or calculated figures cited, with
+    its minus gone ("自由现金流 3.56 亿" of a year that burned it) or one put
+    before it. A paragraph beside it tells an outflow by its size too, so a
+    look-up alone finds the size and is content."""
+    facts = [value for ref in known if "#" not in ref for _m, _p, value, _own in refs.facts.get(ref, [])]
+    if not number["value"] or matches(number, facts) or not matches({**number, "value": -number["value"]}, facts):
+        return False
+    if number["value"] < 0:
+        # A rate that fell may be the size of another that rose: its own source tells.
+        return number["text"][0] in "-−" and not matches(number, refs.cited_values(known, told=True))
+    before = re.split(r"[；;]", number["context"])[-1]
+    return not _TOLD_MINUS.search(max(before[-24:], re.split(r"[，,]", before)[-1], key=len) + (number.get("after") or ""))
 
 
 def match_text(refs, known, text) -> list[tuple[dict, bool, dict | None]]:
     """Each number of ``text`` with whether its sources carry it, and the
     quarterly sum it was read as, if any."""
     values, worked = refs.cited_values(known), worked_values(refs, known, str(text)) + year_on_year_sums(refs, known)
-    rows = [(number, *_match_number(refs, known, number, values, worked)) for number in text_numbers(str(text))]
+    def reversed_fall(number: dict) -> bool:
+        """A rise where the filing tells a fall of that size, and nothing cited a rise."""
+        if number["value"] <= 0 or not _RISE_BESIDE.search(number["context"]) or not matches(number, values):
+            return False
+        falls = refs.cited_values(known, told=True)
+        return not matches(number, falls) and matches({**number, "value": -number["value"]}, falls) and not matches(number, worked, REL_TOLERANCE)
+
+    rows = [(number, *((False, None) if sign_lost(refs, known, number) or reversed_fall(number) else _match_number(refs, known, number, values, worked))) for number in text_numbers(str(text))]
     held = [number for number, ok, _ in rows if ok]
-    return [(number, ok or _follows(number, held), calculation) for number, ok, calculation in rows]
+    own = [abs(value) for ref in known for _m, _p, value, first in refs.facts.get(ref, []) if first]
+    own += [abs(entry["value"]) for alias, entry in (getattr(refs, "aliases", None) or {}).items() if alias.endswith(":sum") and set(known).issuperset(entry["sources"])]
+    out = []
+    for number, ok, calculation in rows:
+        if not ok and _follows(number, held, own):
+            ok = True
+            held.append(number)  # a figure worked out may lead to the next
+        out.append((number, ok, calculation))
+    return out
 
 
 # --- coverage ---------------------------------------------------------------
@@ -1166,6 +1290,8 @@ def coverage_items(refs: References, section: str, *, new_filings=(), financial=
     the same rule the final check uses."""
     kind = _kind(kind, financial)
     metrics = set(refs.metric_of.values())
+    years = sorted({o["end"] for o in getattr(refs, "observations", None) or []})[-2:]
+    current = {o["metric"] for o in getattr(refs, "observations", None) or [] if o["end"] in years} | {m for q in refs.quarters for m in q.get("values") or {}}
     items = []
     for key, label in COVERAGE.get(section, []):
         applicable, reason = True, None
@@ -1177,10 +1303,11 @@ def coverage_items(refs: References, section: str, *, new_filings=(), financial=
         elif key in METRIC_ITEMS:
             # Asked for only when the filings carry the figures: a company
             # that never tags capex cannot be asked to cite it.
+            # And still does: a line last reported years ago has nothing to follow.
             applicable = any(all(m in metrics for m in group) for group in METRIC_ITEMS[key])
             reason = None if applicable else "公司没有披露对应的结构化数据"
-        elif False:
-            applicable, reason = False, "该行业不适用"
+            if applicable and years and not any(all(m in current for m in group) for group in METRIC_ITEMS[key]):
+                applicable, reason = False, "公司近两年没有再披露对应的数据"
         elif key in KIND_ITEMS:
             kinds, needs = KIND_ITEMS[key]
             if kind not in kinds:
@@ -1417,6 +1544,11 @@ def _counted_without_names(refs: References, claim: dict, sources: list[str]) ->
     return {"sources": repaired, "replaced": replaced}
 
 
+def _holds_words(refs: References, cell: re.Match) -> bool:
+    rows, r, c = refs.tables.get(cell[2]) or [], int(cell[1][len(cell[2]) + 2:-1]), int(cell[3])
+    return 0 < r <= len(rows) and 1 < c <= len(rows[r - 1])
+
+
 def repair_citations(refs: References, claims) -> list[dict]:
     """Citations the program can correct on its own, without the writer.
 
@@ -1435,6 +1567,11 @@ def repair_citations(refs: References, claims) -> list[dict]:
         moved = _counted_without_names(refs, claim, sources) or _counted_a_missing_name(refs, claim, sources)
         if moved:
             fixes.append({"claim": index, **moved})
+            continue
+        # A cell of words ("2031") is no figure to cite: its table is.
+        words = {s: m[2] for s in sources if not refs.exists(s) and (m := _CELL_REF.fullmatch(s)) and _holds_words(refs, m)}
+        if words and not any(_check_text(refs, index, text, list(dict.fromkeys(words.get(s, s) for s in sources))) for _field, text in _fields(claim)):
+            fixes.append({"claim": index, "sources": list(dict.fromkeys(words.get(s, s) for s in sources)), "replaced": words})
             continue
         unknown = [s for s in sources if not refs.exists(s)]
         if not unknown or any(s.count(":") != 2 for s in unknown):
