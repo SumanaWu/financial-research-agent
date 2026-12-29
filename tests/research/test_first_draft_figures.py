@@ -306,3 +306,45 @@ def test_a_calculation_stays_with_its_sentence_to_the_sealed_report() -> None:
     assert filter_judgments(drafts, [], {"a"})[0][0]["calc"] == calc
     assert cited_line({"sources": ["a"], "calc": calc}) == "〔来源：a；算式：(310 + 225) / 1247 = 42.9%〕"
     assert cited_line({"sources": ["a"]}) == "〔来源：a〕"
+
+
+def _read(text):
+    return [(n["kind"], pytest.approx(n["value"])) for n in text_numbers(text)]
+
+
+def test_a_unit_told_once_after_a_list_belongs_to_each_of_its_figures() -> None:
+    assert _read("Q1 至 Q3 收入为 4.26、4.25、-4.31 亿美元") == [("amount", 4.26e8), ("amount", 4.25e8), ("amount", -4.31e8)]
+    assert _read("市销率从 7.75 升至 8.60 倍") == [("multiple", 7.75), ("multiple", 8.60)]
+    assert _read("现金 40.66→10.99亿美元") == [("amount", 40.66e8), ("amount", 10.99e8)]
+    # A year or a rank has no decimal; words between two figures part them.
+    assert _read("2024、2025 年收入 5.10 亿美元") == [("amount", 5.10e8)]
+    assert _read("每股 1.30，收入 5.10 亿美元") == [("amount", 5.10e8)]
+
+
+def test_basis_points_and_traditional_characters_are_read() -> None:
+    assert _read("毛利率升 190 个基点") == [("ratio", 0.019)] and text_numbers("升 50基点")[0]["points"]
+    assert _read("市值 1377.13億美元") == [("amount", 1377.13e8)]
+
+
+def test_a_wrong_figure_in_a_list_is_found(tmp_path) -> None:
+    refs = _folder(tmp_path, [("revenue", "2023-12-31", 426e6), ("revenue", "2024-12-31", 425e6), ("revenue", "2025-12-31", 431e6)])
+    cited = [f"a:revenue:{y}-12-31" for y in (2023, 2024, 2025)]
+    assert _wrong(refs, "收入依次为 4.26、4.25、4.31 亿美元", *cited) == []
+    assert any("4.52" in p for p in _wrong(refs, "收入依次为 4.26、4.52、4.31 亿美元", *cited))
+
+
+def test_the_number_of_things_must_stand_in_the_source(tmp_path) -> None:
+    refs = _folder(tmp_path, rows=[["State", "Branches", "Employees (in thousands)"], ["Florida", "270", "17.9"], ["Tennessee", "194", "12.3"]])
+    assert _wrong(refs, "佛罗里达 270 家、田纳西 194 家网点，约 1.79 万名员工", "a#table-p1") == []
+    assert any("280 家" in p for p in _wrong(refs, "佛罗里达 280 家网点", "a#table-p1"))
+    assert _wrong(refs, "佛罗里达 270 家网点", "a#table-p1:r2c2") == []
+    # Few enough for the writer to have counted, or no things at all.
+    assert _wrong(refs, "两州共 2 家子公司，3 家合资公司", "a#table-p1") == []
+    claim = {"text": "两州合计 464 家网点", "sources": ["a#table-p1"], "calc": ["270 + 194 = 464"]}
+    assert check_claims(refs, "trends", [claim]) == []
+
+
+def test_a_sum_named_as_a_fact_is_the_calculated_one(tmp_path) -> None:
+    quarters = [{"label": f"FY2025 Q{n}", "end": f"2025-0{3 * n}-30", "values": {"revenue": {"value": 1e8 * n, "sources": [f"q{n}"]}}} for n in (1, 2, 3)]
+    aliases = fact_aliases([], {}, quarters)
+    assert aliases["fact:revenue:FY2025Q1-Q3:sum"]["value"] == aliases["calc:revenue:FY2025Q1-Q3:sum"]["value"] == 6e8

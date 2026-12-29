@@ -38,8 +38,13 @@ _CN_NUMBER = re.compile(
     r"(?P<sign>(?<![\d%％亿万元倍])[-−负])?\s*(?P<num>\d[\d,]*(?:，\d{3}(?!\d))*(?:\.\d+)?)\s*(?P<unit>(?P<scale>万亿|亿)" + _CURRENCY + r"?|(?P<scale2>十亿|百万|千|万)?" + _CURRENCY
     # Without a currency a million may count people or tons: read only where no noun follows.
     + r"|(?P<scale3>十亿|百万)(?=\s*(?:[，。、；：,;（(）)和与及升降增减至]|$))"
-    + r"|%|％|个百分点|倍(?!数)|x|X)"
+    + r"|%|％|个百分点|个?基点|倍(?!数)|x|X)"
 )
+# "收入为 4.26、4.25、4.31 亿美元", "从 7.75 升至 8.60 倍": the unit is told once,
+# after the last. Only figures with a decimal: a whole number there may be a
+# year, a quarter or a rank.
+_CN_LISTED = re.compile(
+    r"(?<![\d.,])(?P<sign>[-−])?(?P<num>\d[\d,]*\.\d+)(?=\s*(?:[、→/~～–—-]|和|及|与|至|到|(?:再|又|并|小幅|大幅)?(?:回升|回落|上升|下降|升|降|增|减|扩大|收窄|提高|提升|增加|减少|上涨|下跌)(?:至|到))\s*[-−]?\d)")
 # English amounts inside evidence paragraphs: "$94.9 billion", "12%".
 _EN_NUMBER = re.compile(
     r"\(?\$?\s*(?P<num>\d[\d,]*(?:\.\d+)?)\s*(?P<unit>trillion|billion|million|%|percentage points?|percent|basis points?|bps|points?)?",
@@ -83,7 +88,8 @@ _FALL_AFTER = re.compile(r"\s*的(?:同比|环比)?(?:下降|下滑|降幅|跌�
 def text_numbers(text: str) -> list[dict]:
     """Amounts (USD), ratios (fractions) and multiples written in a claim."""
     found = []
-    for match in _CN_NUMBER.finditer(text or ""):
+    text = (text or "").translate(_SIMPLIFIED)
+    for match in _CN_NUMBER.finditer(text):
         raw = match.group("num").replace(",", "").replace("，", "")
         try:
             value = float(raw)
@@ -96,6 +102,8 @@ def text_numbers(text: str) -> list[dict]:
                     or bool(_FALL_AFTER.match(text, match.end())))
         if unit in ("%", "％", "个百分点"):
             kind, scale = "ratio", 0.01
+        elif unit in ("基点", "个基点"):
+            kind, scale = "ratio", 0.0001
         elif unit in ("倍", "x", "X"):
             kind, scale = "multiple", 1.0
         else:
@@ -110,11 +118,73 @@ def text_numbers(text: str) -> list[dict]:
                 "value": (-value if negative else value) * scale,
                 # Half a unit of the last digit written, in the value's scale.
                 "precision": 0.5 * 10 ** (-decimals) * scale * (1 + 1e-6),
-                "points": unit == "个百分点",
+                "points": unit in ("个百分点", "基点", "个基点"),
                 "at": match.span(),
+                "scale": scale,
             }
         )
+    return _with_listed(text, found)
+
+
+_SIMPLIFIED = str.maketrans("億萬個", "亿万个")
+
+
+def _listed(number: dict) -> bool:
+    """Sorts the figures of a list behind those that carry their own unit."""
+    return bool(number.get("listed"))
+
+
+def _with_listed(text: str, found: list[dict]) -> list[dict]:
+    """``found`` with the figures that take their unit from the one after them."""
+    at = {n["at"][0]: n for n in found}
+    starts = sorted(at)
+    for match in reversed(list(_CN_LISTED.finditer(text))):
+        if any(n["at"][0] <= match.start("num") < n["at"][1] for n in at.values()):
+            continue
+        after = next((s for s in starts if s >= match.end()), None)
+        # Nothing but the word between them.
+        if after is None or re.search(r"\d|[，。；,;（(]", text[match.end():after]):
+            continue
+        unit = at[after]
+        raw = match["num"].replace(",", "")
+        decimals = len(raw.split(".")[1])
+        at[match.start()] = {
+            **unit, "listed": True, "text": match[0], "context": re.split(r"[。；;\n]", text[:match.start()])[-1][-100:],
+            "after": re.split(r"[，。；、,;（(\n]", text[match.end(): match.end() + 9])[0], "named": "",
+            "value": (-1 if match["sign"] else 1) * float(raw) * unit["scale"],
+            "precision": 0.5 * 10 ** (-decimals) * unit["scale"] * (1 + 1e-6), "at": match.span(),
+        }
+        starts = sorted(at)
+    return [at[s] for s in starts]
+
+
+# "2,474 家门店", "17.9 万人": how many there are of something. A small whole
+# number is left alone: the writer may have counted ("3 家子公司").
+_COUNT = re.compile(r"(?<![\d.,A-Za-z-])(?P<num>\d[\d,]*(?:\.\d+)?)\s*(?P<scale>亿|百万|万|千)?\s*(?:多|余)?(?:家|人|名|户|套|辆|台|架|艘|间|座|口|吨|所|桶|件|股(?![权东价息本份票市利])|例)")
+MIN_COUNT = 100
+
+
+def counts(text: str) -> list[dict]:
+    """The numbers of things a claim gives: shops, people, cars."""
+    found = []
+    for match in _COUNT.finditer((text or "").translate(_SIMPLIFIED)):
+        raw = match["num"].replace(",", "")
+        scale = _CN_SCALE[match["scale"]]
+        value = float(raw) * scale
+        if value >= MIN_COUNT:
+            decimals = len(raw.split(".")[1]) if "." in raw else 0
+            found.append({"text": match[0], "kind": "amount", "value": value, "precision": 0.5 * 10 ** (-decimals) * scale * (1 + 1e-6)})
     return found
+
+
+_PLAIN_NUMBER = re.compile(r"(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?:\s*(thousand|million|billion|mn|bn|[km])\b)?", re.I)
+_PLAIN_SCALE = {"thousand": 1e3, "k": 1e3, "million": 1e6, "mn": 1e6, "m": 1e6, "billion": 1e9, "bn": 1e9}
+
+
+def plain_numbers(text: str, scale: float = 1.0) -> list[float]:
+    """Every number as the filing prints it; ``scale`` is the unit of those
+    with none beside them: a table says once that its shares are in thousands."""
+    return [float(m[1].replace(",", "") + (m[2] or "")) * (_PLAIN_SCALE[m[3].lower()] if m[3] else scale) for m in _PLAIN_NUMBER.finditer(text or "")]
 
 
 def paragraph_numbers(text: str, told: bool = False, bare: float = 0) -> list[float]:
@@ -576,6 +646,7 @@ def fact_aliases(observations, metrics, quarters) -> dict[str, dict]:
         other = f"{'calc' if kind == 'fact' else 'fact'}:{rest}"
         if alias.endswith(":sum"):
             out.setdefault(alias.removesuffix(":sum"), entry)
+            out.setdefault(other, entry)
         elif other not in clash:
             out.setdefault(other, entry)
     return out
@@ -949,7 +1020,7 @@ def worked_values(refs: "References", known: list[str], text: str) -> list[float
     for ref in known:
         if ref in refs.tables:
             out += table_neighbours(refs, ref, amounts, text)
-    stated = [n["value"] for n in amounts][:MAX_SHOWN]
+    stated = [n["value"] for n in sorted(amounts, key=_listed)][:MAX_SHOWN]
     out += [a / b for a in stated for _m, _p, b, own in facts if own and b]
     return out
 
@@ -959,8 +1030,8 @@ def worked_values(refs: "References", known: list[str], text: str) -> list[float
 CALC = re.compile(r"^(?P<work>[^=＝≈]+)[=＝≈](?P<result>[^=＝≈]+)$")
 _CALC_PARTS = re.compile(r"[=＝≈]")
 CALC_SIGNS = str.maketrans("×÷−–（）xX", "*/--()**")
-_CALC_FIGURE = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(%|％|个百分点|万亿|十亿|亿|百万|万|千(?=美元|元)|billion|million|bn|mn)?\s*(?:" + _CURRENCY + r"|USD|US\$|\$|倍)?", re.I)
-_CALC_SCALES = {**_CN_SCALE, **_EN_SCALE, "bn": 1e9, "mn": 1e6, "%": 0.01, "％": 0.01, "个百分点": 0.01}
+_CALC_FIGURE = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(%|％|个百分点|个?基点|万亿|十亿|亿|百万|万|千(?=美元|元)|billion|million|bn|mn)?\s*(?:" + _CURRENCY + r"|USD|US\$|\$|倍)?", re.I)
+_CALC_SCALES = {**_CN_SCALE, **_EN_SCALE, "bn": 1e9, "mn": 1e6, "%": 0.01, "％": 0.01, "个百分点": 0.01, "基点": 0.0001, "个基点": 0.0001}
 
 
 def arithmetic(node: ast.AST) -> float:
@@ -1119,7 +1190,7 @@ def year_on_year_sums(refs, known: list[str]) -> list[float]:
     """How the quarters added up so far changed on the same quarters of the
     year before, where a claim cites both years' quarters."""
     cited, out = set(known), []
-    sums = {alias: entry for alias, entry in (getattr(refs, "aliases", None) or {}).items() if alias.endswith(":sum") and cited.issuperset(entry["sources"])}
+    sums = {alias: entry for alias, entry in (getattr(refs, "aliases", None) or {}).items() if alias.startswith("calc:") and alias.endswith(":sum") and cited.issuperset(entry["sources"])}
     for alias, entry in sums.items():
         name = re.fullmatch(r"(calc:[a-z_]+:FY)(\d{4})(.*)", alias)
         before = sums.get(f"{name[1]}{int(name[2]) - 1}{name[3]}")
@@ -1226,7 +1297,7 @@ def _follows(number: dict, matched: list[dict], cited: list[float] = ()) -> bool
     same = [m for m in matched if m["kind"] == number["kind"]]
     target = abs(number["value"])
     if number["kind"] != "amount":
-        amounts = [abs(m["value"]) for m in matched if m["kind"] == "amount" and m["value"]][:MAX_SHOWN]
+        amounts = [abs(m["value"]) for m in sorted(matched, key=_listed) if m["kind"] == "amount" and m["value"]][:MAX_SHOWN]
         slack = max(number["precision"], REL_TOLERANCE * target)
         made = [x for a, b in permutations(amounts, 2) for x in (a / b, abs(a / b - 1))]
         if number["value"] < 0:  # told as a fall: a rise of that size is not one
@@ -1770,6 +1841,15 @@ def _only_place(refs: References, cited: list[str], numbers: list[dict]) -> str 
     return places[0] if len(places) == 1 else None
 
 
+def _printed(refs: References, ref: str) -> str:
+    """The words of a cited paragraph or table, or of the row a cited cell stands in."""
+    if ref in refs.paragraphs:
+        return refs.paragraphs[ref]
+    match = re.fullmatch(r"(.+):r(\d+)(?:c\d+)?", ref)
+    rows = refs.tables.get(match[1]) if match else None
+    return " | ".join(map(str, rows[int(match[2]) - 1])) if rows and 0 < int(match[2]) <= len(rows) else ""
+
+
 def _check_text(refs: References, index, text, sources, calcs=None):
     issues = []
     sources = [s for s in sources if isinstance(s, str)]
@@ -1795,6 +1875,16 @@ def _check_text(refs: References, index, text, sources, calcs=None):
     issues += [{"claim": index, "problem": f"方向写反：从「{a['text']}」到「{b['text']}」与句中的升降相反", "fix": "核对两个数字的先后和升降，改正其一"}
                for a, b in wrong_way(str(text))]
     checked = match_text(refs, known, text, calcs)
+    things = counts(str(text))
+    if things:
+        printed = "\n".join(_printed(refs, s) for s in known)
+        told, shown = [abs(v) for v in values], []
+        for scale in (1.0, 1e3, 1e6):
+            as_printed = plain_numbers(printed, scale)
+            told += as_printed
+            shown += calculated(as_printed, calcs) if calcs else []
+        issues += [{"claim": index, "problem": f"数量「{n['text']}」在所引用的来源里找不到", "fix": "改引写有这个数量的段落，或改正数字；是算出来的，就在 \"calc\" 里写出算式"}
+                   for n in things if not matches(n, told + shown)]
     whole = "若是表里的变动率，引它所在的单元格；若是由表里的两个数算出来的，改引那两个单元格。" if any(s in refs.tables for s in known) else ""
     where = _only_place(refs, sources, [number for number, matched, _ in checked if not matched])
     for number, matched, _ in checked:
