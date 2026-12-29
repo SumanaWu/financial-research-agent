@@ -1,6 +1,8 @@
 """Write paths for conversation_threads: creation, status/metadata updates, deletion."""
 
+import asyncio
 import logging
+import random
 from datetime import datetime
 from typing import Optional, List, Dict, Any
 
@@ -171,7 +173,9 @@ async def create_thread(
         RETURNING {returning_str}
     """
 
-    max_retries = 3
+    # Creates at the same moment read the same highest index and all but one
+    # lose it, each round: enough rounds for a burst, spread by a short wait.
+    max_retries = 12
     for attempt in range(max_retries):
         # Calculate thread_index if not provided, or recalculate on retry
         if thread_index is None or attempt > 0:
@@ -223,6 +227,8 @@ async def create_thread(
             logger.warning(
                 f"thread_index conflict (attempt {attempt + 1}/{max_retries}), retrying for workspace {workspace_id}"
             )
+            if conn is None:
+                await asyncio.sleep(random.uniform(0, 0.02 * (attempt + 1)))
             continue
 
         except Exception as e:

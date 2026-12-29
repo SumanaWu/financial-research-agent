@@ -135,6 +135,26 @@ async def test_create_thread(mock_db_connection, mock_cursor):
     assert result["workspace_id"] == "ws-1"
 
 
+@pytest.mark.asyncio
+async def test_a_burst_of_creates_all_get_a_place(mock_db_connection, mock_cursor):
+    """Losing the race for the next index several times over is not an error."""
+    import psycopg
+
+    from src.server.database.conversation import create_thread
+
+    lost = {"left": 5}
+
+    async def execute(sql, params=None):
+        if sql.lstrip().startswith("INSERT") and lost["left"]:
+            lost["left"] -= 1
+            raise psycopg.errors.UniqueViolation("thread index taken")
+
+    mock_cursor.execute.side_effect = execute
+    mock_cursor.fetchone.return_value = {"next_index": 0, **_thread_row(thread_id="t-1", workspace_id="ws-1")}
+    result = await create_thread(conversation_thread_id="t-1", workspace_id="ws-1", current_status="in_progress", msg_type="ptc")
+    assert result["conversation_thread_id"] == "t-1" and lost["left"] == 0
+
+
 def _insert_values(sql, params):
     """The INSERT's columns paired with the values each one binds.
 
