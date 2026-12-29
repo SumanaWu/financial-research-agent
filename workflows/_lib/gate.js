@@ -305,7 +305,7 @@
       const listed = unit.items.map((item, i) => [i, item])
       const needs = unit.needs && unit.needs.length
         ? `\n## 你上一稿说缺少\n${JSON.stringify(unit.needs)}${extra ? '\n上面的补充证据是现有材料里能找到的相关内容。' : '\n现有材料里没有找到更多相关内容。'}` : ''
-      const prompt = `${unit.write()}${extra ? `\n${extra.text}` : ''}\n## 你的上一稿（已通过的句子不要改）\n${numbered(listed.filter(([i]) => !open.has(i)))}\n## 待修改\n${numbered(listed.filter(([i]) => open.has(i))) || '（无，只需补写缺少的内容）'}\n## 核对发现的问题（程序和核验员）\n${JSON.stringify(failures.filter((x) => x.claim != null).concat(whole))}${needs}\n${REVISE(unit.fields || '"text", "sources", "view"?')}`
+      const prompt = `${unit.write()}${extra ? `\n${extra.text}` : ''}\n## 你的上一稿（已通过的句子不要改）\n${numbered(listed.filter(([i]) => !open.has(i)))}\n## 待修改\n${numbered(listed.filter(([i]) => open.has(i))) || '（无，只需补写缺少的内容）'}\n## 核对发现的问题（程序和核验员）\n${JSON.stringify(failures.filter((x) => x.claim != null).concat(whole))}${needs}\n${REVISE(unit.fields || '"text", "sources", "view"?, "calc"?')}`
       const before = unit.items.slice()
       const writer = unit.writer || {}
       const revised = await ask(prompt, roleOf(writer.agentType, { label: `Revise ${unit.label}`, timeout: 240, ...writer, schema: FIXES }), (reply) => {

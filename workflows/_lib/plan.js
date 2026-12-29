@@ -172,13 +172,13 @@
         goal: step.goal,
         inputs: material ? '上面的材料' : '没有前置材料',
         scope: closed ? '只用本消息里的材料（没有工具，不能打开文件），不联网' : '可以使用你自己的工具；只做这一步，不要重做前面步骤已经完成的工作',
-        deliverable: wants === 'claims' ? '{"status", "claims": [{"text", "sources", "view"?}], "open_questions", "needs"}'
+        deliverable: wants === 'claims' ? '{"status", "claims": [{"text", "sources", "view"?, "calc"?}], "open_questions", "needs"}'
           : wants === 'findings' ? '{"status", "summary", "findings", "files", "needs", "conflicts"}'
             : wants === 'text' ? '正文文字' : '符合下面 JSON Schema 的结果',
         acceptance: (step.acceptance || []).join('；') || (wants === 'claims' ? '每个数字和判断都引用上面材料里的编号；证据不够就写进 needs' : '每条事实都有真实来源；数字带单位、期间和数据时点'),
       })
       const rules = wants === 'claims'
-        ? 'Write in the language of the goal (Simplified Chinese when it is Chinese). Each claim is one or two plain sentences; put the IDs of the material that supports it in "sources", never inside the text. Every number must come from a cited ID. ' + gate.VIEW + (mode === 'board' ? CELLS : '')
+        ? 'Write in the language of the goal (Simplified Chinese when it is Chinese). Each claim is one or two plain sentences; put the IDs of the material that supports it in "sources", never inside the text. Every number must come from a cited ID. ' + gate.VIEW + ' ' + gate.CALC + (mode === 'board' ? CELLS : '')
         : wants === 'findings' ? FINDINGS_NOTE : ''
       const prompt = [material, note, rules].filter(Boolean).join('\n')
       const label = step.title || step.id
