@@ -370,6 +370,10 @@ def _name_the_rest(result):
         others, held = at.get(("noncontrolling_interest", end)), at.get(("mezzanine_equity", end))
         rest = assets - liabilities - equity - sum(r["value"] for r in (others, held) if r)
         slack = max(1, assets * 1e-6, rounding(assets, liabilities, equity))
+        if held and abs(rest) > slack and abs(rest + held["value"]) <= slack:
+            # The sheet balances without it: a value told in a note, such as what
+            # units kept inside equity could be redeemed for.
+            out, held, rest = [r for r in out if r is not held], None, 0
         everyone = at.get(("_all_equity", end))
         share = everyone["value"] - equity if everyone and everyone["accession"] == found[0]["accession"] else 0
         if not others and abs(rest) > slack and abs(rest - share) < abs(rest):

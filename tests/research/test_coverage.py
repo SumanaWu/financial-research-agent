@@ -165,6 +165,18 @@ def test_an_item_between_liabilities_and_equity_without_a_tag_is_a_gap_not_a_fai
     assert not errors and found["noncontrolling_interest"]["value"] == 120 * m and "mezzanine_equity" not in found
 
 
+def test_a_redemption_value_told_in_a_note_is_no_line_of_the_balance_sheet() -> None:
+    m = 1e6
+    sheet = {"Assets": 2_920.7 * m, "Liabilities": 1_290.9 * m, "MinorityInterest": 2.1 * m, "LiabilitiesAndStockholdersEquity": 2_920.7 * m,
+             "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest": 1_629.8 * m}
+    _, found, errors = _balance(**sheet, RedeemableNoncontrollingInterestEquityRedemptionValue=2.6 * m)
+    assert not errors and "mezzanine_equity" not in found and found["noncontrolling_interest"]["value"] == 2.1 * m
+    # One the sheet needs stays, and one that fits neither way still stops the report.
+    _, found, errors = _balance(**{**sheet, "Liabilities": 1_288.3 * m}, RedeemableNoncontrollingInterestEquityRedemptionValue=2.6 * m)
+    assert not errors and found["mezzanine_equity"]["value"] == 2.6 * m
+    assert _balance(**sheet, RedeemableNoncontrollingInterestEquityRedemptionValue=900 * m)[1].get("mezzanine_equity") is None
+
+
 def test_a_large_or_negative_remainder_still_stops_the_report() -> None:
     m = 1e6
     assert _balance(Assets=1_000 * m, Liabilities=500 * m, StockholdersEquity=300 * m, LiabilitiesAndStockholdersEquity=1_000 * m)[2]
