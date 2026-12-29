@@ -821,6 +821,17 @@ def claim_is_supported(claim, allowed):
     )
 
 
+def counter_of(claim, allowed):
+    """The evidence against a disputed conclusion, as the claim carries it:
+    ``{}`` when it has none, None when what it has cannot be shown."""
+    if "counter" not in claim:
+        return {}
+    counter = claim["counter"]
+    if not claim_is_supported(counter, allowed):
+        return None
+    return {"counter": {"text": counter["text"].strip(), "sources": list(dict.fromkeys(counter["sources"]))}}
+
+
 def filter_analysis(analysis, allowed):
     """Keep only claims whose every reference exists; count what was dropped."""
     kept, dropped = {}, 0
@@ -833,9 +844,9 @@ def filter_analysis(analysis, allowed):
             continue
         good = [
             {"text": c["text"].strip(), "sources": list(dict.fromkeys(c["sources"])), **({"view": True} if c.get("view") is True else {}),
-             **({"calc": c["calc"]} if c.get("calc") else {})}
+             **({"calc": c["calc"]} if c.get("calc") else {}), **counter_of(c, allowed)}
             for c in claims[:100]
-            if claim_is_supported(c, allowed)
+            if claim_is_supported(c, allowed) and counter_of(c, allowed) is not None
         ]
         dropped += len(claims) - len(good)
         kept[section] = good
@@ -866,6 +877,7 @@ def validate_analysis(analysis, observations, sources, evidence_ids=()):
                 not isinstance(refs, list)
                 or not refs
                 or not all(isinstance(ref, str) and ref in allowed for ref in refs)
+                or counter_of(claim, allowed) is None
             ):
                 errors.append("missing_evidence:" + section)
     return errors
@@ -1407,7 +1419,7 @@ def filter_judgments(candidates, reviews, allowed, base_judgments=()):
     for candidate in (candidates or [])[:8]:
         statement = candidate.get("statement") if isinstance(candidate, dict) else None
         sources = candidate.get("sources") if isinstance(candidate, dict) else None
-        if isinstance(statement, str) and statement.strip() and sources and _refs(sources, allowed):
+        if isinstance(statement, str) and statement.strip() and sources and _refs(sources, allowed) and counter_of(candidate, allowed) is not None:
             items.append(
                 {
                     "id": f"J{offset + len([i for i in items if i['kind'] == 'new']) + 1}",
@@ -1415,6 +1427,7 @@ def filter_judgments(candidates, reviews, allowed, base_judgments=()):
                     "statement": statement.strip(),
                     "sources": list(dict.fromkeys(sources)),
                     **({"calc": candidate["calc"]} if candidate.get("calc") else {}),
+                    **counter_of(candidate, allowed),
                 }
             )
         else:

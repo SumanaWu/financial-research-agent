@@ -243,6 +243,7 @@
       "adopt": "Adopt",
       "reject": "Reject",
       "keepOld": "Keep original",
+      "counter": "Evidence against: {{text}}",
       "adoptAll": "Adopt all",
       "pending": "{{count}} awaiting your decision; confirmed judgments carry into the next review.",
       "allDecided": "Confirmed: {{count}} formal judgments.",

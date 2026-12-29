@@ -370,3 +370,13 @@ def test_the_points_after_two_rates_are_their_difference(tmp_path) -> None:
     refs = _folder(tmp_path, rows=[["", "2023", "2025"], ["Debt ratio", "88.5%", "88.0%"]])
     assert _wrong(refs, "资产负债率由 88.5% 降至 88.0%（-0.5 个百分点）", "a#table-p1") == []
     assert _wrong(refs, "资产负债率由 88.5% 降至 88.0%（-1.5 个百分点）", "a#table-p1")
+
+
+def test_the_figures_of_the_evidence_against_are_checked_too(tmp_path) -> None:
+    from src.company_research.check import check_claims
+
+    refs = _folder(tmp_path, [("debt", "2025-12-31", 5.0e9), ("cash", "2025-12-31", 2.0e9)])
+    claim = {"text": "现金 20.00 亿美元", "sources": ["a:cash:2025-12-31"], "view": True}
+    fine, wrong = ({**claim, "counter": {"text": f"债务 {n} 亿美元", "sources": ["a:debt:2025-12-31"]}} for n in ("50.00", "56.00"))
+    assert check_claims(refs, "trends", [fine]) == []
+    assert [i["field"] for i in check_claims(refs, "trends", [wrong])] == ["counter"]

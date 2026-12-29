@@ -285,6 +285,7 @@ for (const unit of units) {
     writer: { agentType: unit.agentType, timeout: TIMEOUT.write },
     verifier: { timeout: TIMEOUT.verify },
     fields: FIELDS[unit.kind],
+    disputes: !reviews,
     max: MAX_ITEMS[unit.kind],
     check: programCheck(unit),
     normalize,
@@ -549,6 +550,7 @@ const quality = {
   verifier_issues: units.reduce((n, u) => n + (u.q.verifier || 0), 0),
   revised: units.filter((u) => u.q.revised).map((u) => u.key),
   removed: units.flatMap((u) => u.q.removed),
+  disputed: units.flatMap((u) => u.q.disputed || []),
   unchecked: units.flatMap((u) => u.q.unchecked),
   open_questions: Object.fromEntries(units.filter((u) => u.open && u.open.length).map((u) => [u.key, u.open])),
   uncovered: Object.fromEntries(units.filter((u) => (u.q.uncovered || []).length).map((u) => [u.key, u.q.uncovered])),
@@ -631,12 +633,14 @@ function judgmentUnit() { return units.find((u) => u.kind === 'judgments') }
 // cover, written from its brief. One write and one check each, in parallel;
 // nothing is retried past that.
 const fillIn = []
+// A disputed conclusion stays in its own part: the summary leaves it out.
+const settled = (rows) => rows.map((c, i) => [c, i]).filter(([c]) => !c.counter)
 const finalListing = Object.entries(analysis).filter(([k]) => !['summary', 'focus'].includes(k)).map(([section, rows]) =>
-  `### ${section}\n` + rows.map((c, i) => `${section}:${i} ${JSON.stringify(c)}`).join('\n')).join('\n') +
-  '\n### judgments\n' + judgments.candidates.map((j, i) => `J${i + 1} ${JSON.stringify(j)}`).join('\n')
+  `### ${section}\n` + settled(rows).map(([c, i]) => `${section}:${i} ${JSON.stringify(c)}`).join('\n')).join('\n') +
+  '\n### judgments\n' + settled(judgments.candidates).map(([j, i]) => `J${i + 1} ${JSON.stringify(j)}`).join('\n')
 const finalRows = new Map()
-for (const [section, rows] of Object.entries(analysis)) if (!['summary', 'focus'].includes(section)) rows.forEach((c, i) => finalRows.set(`${section}:${i}`, c))
-judgments.candidates.forEach((j, i) => finalRows.set(`J${i + 1}`, { text: j.statement, sources: j.sources, ...calcOf([j]) }))
+for (const [section, rows] of Object.entries(analysis)) if (!['summary', 'focus'].includes(section)) settled(rows).forEach(([c, i]) => finalRows.set(`${section}:${i}`, c))
+settled(judgments.candidates).forEach(([j, i]) => finalRows.set(`J${i + 1}`, { text: j.statement, sources: j.sources, ...calcOf([j]) }))
 const wantSummary = prepared.fingerprint && !analysis.summary && finalRows.size > 0
 const wantFocus = prepared.focus && !analysis.focus && finalRows.size > 0
 const gaps = units.filter((u) => u.kind === 'claims' && (u.q.uncovered || []).length && analysis[u.key])

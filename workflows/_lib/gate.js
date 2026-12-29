@@ -128,15 +128,17 @@
       if (!Number.isInteger(claim) || claim < 0 || claim >= count) continue
       const ok = row.ok === true || (row.ok !== false && String(row.ok) === 'true') || (row.ok === false && remarkOnly(row))
       const problem = String(row.problem || '').trim() || '核验员判定这句没有被证据支撑'
+      const against = { text: String(row.counter || '').trim(), sources: Array.isArray(row.counter_sources) ? row.counter_sources : [] }
+      const counter = !ok && against.text && against.sources.length && validCitations(against) ? against : null
       const before = verdicts.get(claim)
       if (before && before.ok !== ok) verdicts.set(claim, { ok: false, problem: before.ok ? problem : before.problem })
-      else if (!before) verdicts.set(claim, { ok, problem })
+      else if (!before) verdicts.set(claim, { ok, problem, ...(counter ? { counter } : {}) })
     }
     const issues = []
     const confirmed = new Set()
     for (const [claim, v] of verdicts) {
       if (v.ok) confirmed.add(claim)
-      else issues.push({ claim, problem: v.problem })
+      else issues.push({ claim, problem: v.problem, ...(v.counter ? { counter: v.counter } : {}) })
     }
     for (const x of Array.isArray(reply.issues) ? reply.issues : []) {
       if (x && typeof x === 'object' && String(x.problem || '').trim() && !remarkOnly(x)) issues.push({ claim: null, problem: String(x.problem) })
@@ -156,6 +158,9 @@
   const EMPTY_LABEL = /^(?:我的|研究员)?(?:视角|看法|解读|读数|观点|分析|判断|推断)[：:]\s*/
   const VERIFY_VIEW = 'A claim marked "view": true is the writer\'s own interpretation and is held to another standard: pass it when the facts it rests on are supported and the conclusion reasonably follows, even though no source states that conclusion. Fail it when a premise is wrong or uncited, when the evidence gives a different reason or contradicts it, when it presents a guess as something the company said, when it takes a part for the whole, or when the conclusion does not follow. A claim without the mark gets none of this latitude: its figures, period, scope (which company, segment or part) and direction must all be what its sources say.'
 
+  // The last word on a reading whose facts are right: the reader gets both sides.
+  const VERIFY_COUNTER = 'When every figure, period, source and premise of a "view": true claim is right and only its conclusion is open to dispute, it is not deleted: the reader gets it together with the evidence against it. Return it as "ok": false with "counter", one Chinese sentence stating that evidence and nothing else, and "counter_sources", the IDs in the material it comes from. Never give a counter for a claim with a wrong figure, period, source or premise.'
+
   const VERIFY_ASK = (label) => `Check the draft "${label}" below claim by claim: does each cited paragraph or value really support the sentence; does any sentence go beyond the evidence (causes, forecasts, comparisons without a source); does any number disagree with the evidence above; does any sentence contradict the passed sentences listed as context? Every cited ID exists: the program has looked each one up, and may show a table's short ID as the filing values it stands for, so never fail a sentence because its ID is not in the material. The program has already found the problems listed; confirm or add to them.`
   const worked = (rows) => rows.some(([, item]) => item && Array.isArray(item.calc) && item.calc.length)
   const marked = (rows) => rows.some(([, item]) => item && item.view === true)
@@ -166,10 +171,12 @@
   // claims only. A claim still without a verdict is reported in `missing`.
   // unit: {label, evidence, supplementText?, verifyAsk?, verifyContext?, verifier?}
   const verify = async (unit, rows, programIssues = [], round = 1, extra = {}, context = '') => {
+    // Only after a revision: the writer first gets to answer the objection.
+    const disputable = (subset) => Boolean(unit.disputes) && round > 1 && marked(subset)
     const send = (subset, issues, tries) => {
       const prompt = `${unit.evidence}${unit.supplementText || ''}\n${taskNote({
-        goal: `${unit.verifyAsk || VERIFY_ASK(unit.label)}${marked(subset) ? ` ${VERIFY_VIEW}` : ''}${worked(subset) ? ` ${VERIFY_CALC}` : ''}`,
-        deliverable: '{"results": [{"claim": <index>, "ok": true|false, "problem"}], "issues": [{"problem"}]}',
+        goal: `${unit.verifyAsk || VERIFY_ASK(unit.label)}${marked(subset) ? ` ${VERIFY_VIEW}` : ''}${worked(subset) ? ` ${VERIFY_CALC}` : ''}${disputable(subset) ? ` ${VERIFY_COUNTER}` : ''}`,
+        deliverable: `{"results": [{"claim": <index>, "ok": true|false, "problem"${disputable(subset) ? ', "counter"?, "counter_sources"?' : ''}}], "issues": [{"problem"}]}`,
         acceptance: '每句恰好一个结论；只核事实和引用，不评价文笔；不通过的写出依据',
       })}\nThe material above is the evidence the writer had.${unit.verifyContext ? `\n${unit.verifyContext}` : ''}${context ? `\n## 已通过的句子（只作对照，不用核）\n${context}` : ''}\n## 草稿（第 ${round} 稿）\n${subset.map(([, item], k) => `${k}. ${JSON.stringify(shown(item))}`).join('\n')}\n## 程序发现的问题\n${JSON.stringify(issues)}\nReturn {"results": [{"claim": 0, "ok": true, "problem": ""}, ...], "issues": []}: one result for every claim above, in order. "issues" holds only problems of the part as a whole (something missing). List as not ok only problems that make a sentence wrong.`
       const opts = roleOf('verifier', { label: `Verify ${unit.label}${round > 1 ? ' (revised)' : ''}`, schema: VERDICT, timeout: 150, ...(unit.verifier || {}), ...extra })
@@ -246,6 +253,27 @@
       if (fix.expanded) unit.q.expanded += 1
     })
     return { issues: (report.issues || []).slice(), ok: report.ok !== false }
+  }
+
+  // A reading the verifier still disputes, with every fact right, stays with
+  // the evidence against it, once the program accepts that evidence's own
+  // figures and sources. Otherwise it goes like any other failed claim.
+  const attachCounters = async (unit, rows, issues, bad) => {
+    const field = unit.field || 'text'
+    const open = rows.map(([i, item]) => [i, item, issues.filter((x) => x.claim === i)])
+      .filter(([, item, found]) => item.view === true && found.length === 1 && found[0].counter)
+    if (!open.length) return
+    const against = open.map(([, , [x]]) => ({ [field]: x.counter.text, sources: x.counter.sources }))
+    const report = await unit.check(against)
+    if (!report || report.ok === false) return
+    const wrong = new Set((report.issues || []).map((x) => x.claim))
+    const checked = mergeFixes(against, report.fixes)
+    open.forEach(([i, item], k) => {
+      if (wrong.has(k)) return
+      unit.items[i] = { ...item, counter: { text: checked[k][field], sources: checked[k].sources } }
+      bad.delete(i)
+      unit.q.disputed = [...(unit.q.disputed || []), note(unit, item, { counter: checked[k][field] })]
+    })
   }
 
   const freshRecord = () => ({ program: 0, verifier: 0, revised: false, removed: [], unchecked: [], uncovered: [], autofixed: [], expanded: 0 })
@@ -349,6 +377,7 @@
         else if (!receipt2.confirmed.has(i)) bad.set(i, ['核验员没有给出结论'])
       }
       if (!receipt2 && rows2.length) q.unchecked.push(unit.key)
+      if (receipt2 && unit.disputes) await attachCounters(unit, rows2, receipt2.issues, bad)
       // What the checklist still lacks is pending; what the verifier adds about
       // the part as a whole is a note for the reader, not a missing item.
       q.uncovered = second.issues.filter((x) => x.claim == null).map((x) => x.problem)

@@ -121,6 +121,39 @@ async def test_a_reading_is_judged_as_reasoning_and_no_claim_changes_its_kind() 
     assert "held to another standard" not in plain.prompts[0]
 
 
+_DISPUTE = """
+const unit = { key: 'a', label: 'A', evidence: 'E', max: 5, disputes: DISPUTES, write: () => 'W',
+  items: [{ text: '看似稳健', sources: ['s'], view: true }],
+  check: async (items) => ({ ok: true, issues: items.flatMap((x, i) => x.text.includes('错数') ? [{ claim: i, problem: 'wrong figure' }] : []) }) };
+await gate.verified(unit);
+return { items: unit.items, removed: unit.q.removed.length, disputed: (unit.q.disputed || []).length, frozen: unit.frozen.size };
+"""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("disputes", "counter", "sources", "kept"), [
+    ("true", "债务同期上升", ["t"], True),
+    ("true", "债务错数上升", ["t"], False),  # the program refuses the evidence itself
+    ("true", "债务同期上升", [], False),
+    ("true", "", ["t"], False),  # a wrong premise comes without a counter
+    ("false", "债务同期上升", ["t"], False),
+])
+async def test_a_disputed_reading_stays_only_with_checked_evidence_against_it(disputes, counter, sources, kept) -> None:
+    host = Host([
+        gives({"results": [{"claim": 0, "ok": False, "problem": "结论不成立", "counter": "早了", "counter_sources": ["t"]}]}),
+        gives({"fixes": [{"index": 0, "text": "仍算稳健", "sources": ["s"]}]}),
+        gives({"results": [{"claim": 0, "ok": False, "problem": "仍有争议", "counter": counter, "counter_sources": sources}]}),
+    ])
+    out = await _run(_DISPUTE.replace("DISPUTES", disputes), host)
+    assert '"counter"' not in host.prompts[0]  # the writer answers first
+    assert ('"counter"' in host.prompts[2]) is (disputes == "true")
+    if kept:
+        assert out["items"][0]["counter"] == {"text": counter, "sources": sources}
+        assert (out["removed"], out["disputed"], out["frozen"]) == (0, 1, 0)
+    else:
+        assert out["items"] == [] and out["removed"] == 1 and out["disputed"] == 0
+
+
 @pytest.mark.asyncio
 async def test_the_verifier_sees_the_ids_the_writer_cited() -> None:
     host = Host([gives({"results": [{"claim": 0, "ok": True}, {"claim": 1, "ok": True}]})])

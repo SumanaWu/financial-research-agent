@@ -36,6 +36,8 @@ export interface JudgmentItem {
   verdict?: Verdict;
   reason?: string;
   proposed_statement?: string;
+  /** The evidence against a conclusion the verifier disputed. */
+  counter?: { text: string; sources: string[] };
 }
 
 export interface ConfirmedJudgment { id: string; statement: string; sources: string[]; verdict?: Verdict }

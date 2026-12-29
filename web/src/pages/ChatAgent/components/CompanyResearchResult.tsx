@@ -317,6 +317,7 @@ function JudgmentCard({ item, decision, busy, onDecide }: { item: JudgmentItem; 
         : <p className="text-sm text-(--color-text-primary)">{item.statement}</p>}
       {changed && <p className="mt-1 text-sm text-(--color-text-primary)">{item.proposed_statement}</p>}
       {item.reason && <p className="mt-1.5 text-sm leading-6 text-(--color-text-secondary)">{item.reason}</p>}
+      {item.counter && <p className="mt-1.5 text-sm leading-6 text-(--color-text-secondary)">{t('companyResearch.judgment.counter', { text: item.counter.text })}</p>}
       <div className="mt-2.5 flex items-center gap-2">
         <Button size="sm" variant={decision === 'adopted' ? 'default' : 'outline'} className="min-h-9 gap-1 px-2.5 text-xs" disabled={busy || (review && !item.sources.length)} aria-pressed={decision === 'adopted'} onClick={() => onDecide(decision === 'adopted' ? null : 'adopted')}>
           <Check className="size-3" aria-hidden />{t('companyResearch.judgment.adopt')}

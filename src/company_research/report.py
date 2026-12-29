@@ -418,9 +418,15 @@ def claim_text(text):
     return f'<span class="lead">{esc(lead[1])}</span>{esc(text[lead.end():])}' if lead else esc(text)
 
 
+def _counter(item, sources):
+    """The evidence against a conclusion the verifier disputed, under it."""
+    counter = item.get("counter")
+    return f'<div class="reason">反面证据：{esc(counter["text"])}{sources.cite(counter["sources"])}</div>' if counter else ""
+
+
 def _claim_list(claims, sources, mark=False):
     return '<ul class="claims">' + "".join(
-        f"<li>{'<span class=\"tag view\">分析</span>' if mark and c.get('view') else ''}{claim_text(c['text'])}{sources.cite(c['sources'])}</li>" for c in claims
+        f"<li>{'<span class=\"tag view\">分析</span>' if mark and c.get('view') else ''}{claim_text(c['text'])}{sources.cite(c['sources'])}{_counter(c, sources)}</li>" for c in claims
     ) + "</ul>"
 
 
@@ -444,7 +450,7 @@ def render_judgments(judgments, sources):
     out = '<p class="note">以下是研究提出的判断建议，在结果卡片中逐条采纳后才成为正式判断。</p><ul class="claims">'
     for item in items:
         if item["kind"] == "new":
-            out += f'<li class="judgment">{claim_text(item["statement"])}{sources.cite(item["sources"])}</li>'
+            out += f'<li class="judgment">{claim_text(item["statement"])}{sources.cite(item["sources"])}{_counter(item, sources)}</li>'
             continue
         name, tone = VERDICTS.get(item["verdict"], (item["verdict"], "muted"))
         if not item.get("sources"):

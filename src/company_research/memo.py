@@ -73,6 +73,8 @@ def memo_brief(root: Path) -> dict:
         for claim in claims:
             if isinstance(claim, dict) and claim.get("text"):
                 out.append(f"- {'【分析】' if claim.get('view') is True else ''}{claim['text']}  {cited_line(claim)}")
+                if claim.get("counter"):
+                    out.append(f"  - 反面证据：{claim['counter']['text']}  {cited_line(claim['counter'])}")
                 count += 1
         out.append("")
     judgments = (_load(root / "judgments.json") or {}).get("items") or []
@@ -84,6 +86,8 @@ def memo_brief(root: Path) -> dict:
             statement = item.get("proposed_statement") or item.get("statement")
             verdict = f"（复核：{item['verdict']}）" if item.get("verdict") else ""
             out.append(f"- {item.get('id')}：{statement}{verdict}  {cited_line(item)}")
+            if item.get("counter"):
+                out.append(f"  - 反面证据：{item['counter']['text']}  {cited_line(item['counter'])}")
         out.append("")
     quality = _load(root / "quality.json") or {}
     if quality.get("removed"):

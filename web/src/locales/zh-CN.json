@@ -243,6 +243,7 @@
       "adopt": "采纳",
       "reject": "不采纳",
       "keepOld": "保留原判断",
+      "counter": "反面证据：{{text}}",
       "adoptAll": "全部采纳",
       "pending": "还有 {{count}} 条等你确认，确认后的判断会带到下一次复核。",
       "allDecided": "已确认，当前共 {{count}} 条正式判断。",

@@ -1742,6 +1742,9 @@ def check_claims(refs, section, claims):
             for wrong in yoy_issues(refs, text, claim.get("sources") or []):
                 issues.append({"claim": index, "field": field, "problem": f"同比与这个数字不是同一口径：“{wrong}”",
                                "fix": "改用这个数字自己的同比，或改写成那个同比对应的金额和口径"})
+        # The evidence against a disputed conclusion is printed too.
+        if isinstance(counter := claim.get("counter"), dict):
+            issues += [{**issue, "field": "counter"} for issue in _check_text(refs, index, counter.get("text") or "", counter.get("sources") or [])]
     return issues
 
 
