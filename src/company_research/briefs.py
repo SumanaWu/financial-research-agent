@@ -737,17 +737,21 @@ TASK_TITLES = {
 
 def evidence_entry(p: dict, prefix: str = "") -> str:
     """One piece of evidence as a writer reads it. A table is its caption, then
-    one numbered row per line, so one cell can be cited (<ID>:r<row>c<column>)."""
+    one numbered row per line; each figure carries its column, so a cell is cited
+    (<ID>:r<row>c<column>) by copying, never by counting."""
     heading = f"〔{p['heading']}〕" if p.get("heading") else ""
     if not p.get("rows"):
         return f"[{p['id']}] {prefix}{heading}{p['text']}"
-    rows = [f"r{r}: " + " | ".join(row) for r, row in enumerate(p["rows"][:MAX_BRIEF_ROWS], 1)]
+    rows = [
+        f"r{r}: " + " | ".join(f"c{c}: {cell}" if c > 1 and re.search(r"\d", cell) else cell for c, cell in enumerate(row, 1))
+        for r, row in enumerate(p["rows"][:MAX_BRIEF_ROWS], 1)
+    ]
     if len(p["rows"]) > MAX_BRIEF_ROWS:
         rows.append(f"（后面还有 {len(p['rows']) - MAX_BRIEF_ROWS} 行未列出）")
     return f"[{p['id']}] {prefix}表格{heading}\n" + "\n".join(rows)
 
 
-CELL_NOTE = "表格里的单个数字可以按单元格引用：表格 ID 后加 :r行c列（行号见每行开头，列按“|”分隔从 1 数），例如 …#notetable-p3:r2c4。"
+CELL_NOTE = "表格里的单个数字可以按单元格引用：表格 ID 后加 :r行c列（行号在每行开头，列号在每个数字前面，照抄即可），例如 …#notetable-p3:r2c4。"
 
 
 def task_brief(task, title, paragraphs, left, common_ids, checklist=()):

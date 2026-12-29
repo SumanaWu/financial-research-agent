@@ -193,7 +193,7 @@ def test_a_table_is_shown_with_numbered_rows_wherever_a_writer_reads_it():
     from src.company_research.briefs import MAX_BRIEF_ROWS, evidence_entry
 
     table = {"id": "a#table-p1", "heading": "Assets", "text": "x", "rows": [["In billions", "2025"], ["Total", "472"]]}
-    assert evidence_entry(table, "10-K 2025-12-31 ").splitlines()[1:] == ["r1: In billions | 2025", "r2: Total | 472"]
+    assert evidence_entry(table, "10-K 2025-12-31 ").splitlines()[1:] == ["r1: In billions | c2: 2025", "r2: Total | c2: 472"]
     long = evidence_entry({**table, "rows": [["a", "1"]] * (MAX_BRIEF_ROWS + 4)})
     assert "还有 4 行" in long.splitlines()[-1]
     assert evidence_entry({"id": "a#mdna-p1", "text": "Sales grew."}) == "[a#mdna-p1] Sales grew."
